@@ -7,6 +7,7 @@ import * as S from './core/store.js';
 import { unlockAudio, setVolume } from './core/audio.js';
 import { initVoice, unlockVoice } from './core/voice.js';
 import { Player } from './player/player.js';
+import { FormStudio } from './player/studio.js';
 import { GUARDS, SCHOOLS } from '../data/course.js';
 
 S.load();
@@ -29,9 +30,13 @@ addEventListener('pointerdown', unlock, { once: true, capture: true });
 addEventListener('keydown', unlock, { once: true, capture: true });
 
 function parseHash() {
-  const raw = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  const [path, qs] = raw.split('?');
-  return { parts: path.split('/').filter(Boolean), params: new URLSearchParams(qs || '') };
+  const raw = location.hash.replace(/^#\/?/, '');
+  const q = raw.indexOf('?');
+  const path = q >= 0 ? raw.slice(0, q) : raw;
+  const qs = q >= 0 ? raw.slice(q + 1) : '';
+  let p = path;
+  try { p = decodeURIComponent(path); } catch (e) { /* keep raw */ }
+  return { parts: p.split('/').filter(Boolean), params: new URLSearchParams(qs) };
 }
 
 function renderView(v) {
@@ -84,10 +89,10 @@ function freeTitle(params) {
   return 'Free pads' + (g ? ' · ' + GUARDS[g] : sch ? ' · ' + SCHOOLS[sch]?.short : '');
 }
 
-function openPlayer(opts, fallbackHref) {
+function openPlayer(opts, fallbackHref, Kind = Player) {
   if (player) player.close('replace');
   const cameFromApp = navCount > 1;
-  player = new Player({
+  player = new Kind({
     ...opts,
     next: nextOf,
     onClose: (reason) => {
@@ -112,6 +117,24 @@ function route() {
     if (!lastViewRoute) renderView(V.viewLesson(l.id));
     S.setLast(`${a === 'demo' ? 'l' : a}/${l.id}`, l.name);
     openPlayer({ mode: a, lesson: l }, '#/l/' + l.id);
+    return;
+  }
+  if (a === 'form') {
+    let opts, fallback;
+    if (b) {
+      const l = L.lesson(b);
+      if (!l) { renderView(V.viewNotFound()); return; }
+      if (!lastViewRoute) renderView(V.viewLesson(l.id));
+      opts = { lesson: l }; fallback = '#/l/' + l.id;
+      S.setLast('form/' + l.id, 'Perfect form · ' + l.name);
+    } else {
+      const seq = params.get('seq') || '';
+      if (!seq) { location.replace('#/m/technique'); return; }
+      if (!lastViewRoute) renderView(V.viewModule('technique'));
+      opts = { seq, guard: params.get('guard') || 'high', name: params.get('name') || seq };
+      fallback = '#/m/technique';
+    }
+    openPlayer(opts, fallback, FormStudio);
     return;
   }
   if (a === 'free') {

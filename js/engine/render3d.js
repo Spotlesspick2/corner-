@@ -144,7 +144,7 @@ function geo(name) {
     case 'sphereLo': g = new THREE.SphereGeometry(1, 10, 8); break;
     case 'hairShort': g = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52); break;
     case 'hairBack': g = new THREE.SphereGeometry(1, 20, 12, Math.PI * 0.15, Math.PI * 1.7, 0, Math.PI * 0.7); break;
-    case 'helmet': g = new THREE.SphereGeometry(1, 22, 14, Math.PI * 0.62, Math.PI * 1.76, 0, Math.PI * 0.78); break;
+    case 'helmet': g = new THREE.SphereGeometry(1, 26, 14, Math.PI * 0.79, Math.PI * 1.42, 0, Math.PI * 0.74); break; // open face (about 100°)
     case 'capVisor': g = new THREE.CylinderGeometry(1, 1, 0.12, 20, 1, false, -Math.PI * 0.45, Math.PI * 0.9); break;
     case 'cyl': g = new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0); break;
     case 'box': g = new THREE.BoxGeometry(1, 1, 1); break;
@@ -264,7 +264,7 @@ export class Person3D {
       hadd('sphereLo', skin, 4.8, -1.2, 6.8, 2.6, 2.2, 2.4); hadd('sphereLo', skin, -4.8, -1.2, 6.8, 2.6, 2.2, 2.4);
     }
     if (style.headgear) {
-      const hg = mat(style.headgear, { rough: 0.45, lambert: lam });
+      const hg = mat(style.headgear, { rough: 0.45, lambert: lam, side: THREE.DoubleSide });
       hadd('helmet', hg, 0, 1.3, -0.4, 10.6, 12, 11.4, true);
       hadd('sphere', hg, 7.2, -2.5, 4.8, 3.2, 5.2, 4.2); hadd('sphere', hg, -7.2, -2.5, 4.8, 3.2, 5.2, 4.2);
       hadd('box', hg, 0, 7.6, 7.2, 10, 3, 2.6);
@@ -330,6 +330,18 @@ export class Person3D {
   }
 
   setVisible(v) { this.group.visible = v; }
+  // fade the whole figure (form demos: see through the opponent)
+  setOpacity(a) {
+    if (this._opacity === a) return;
+    this._opacity = a;
+    const solid = a >= 0.99;
+    this.group.traverse((o) => {
+      if (!o.isMesh) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) { m.transparent = !solid; m.opacity = a; m.depthWrite = solid; m.needsUpdate = true; }
+      o.castShadow = solid && !this.low;
+    });
+  }
 
   update(J, root, fx = {}, pose) {
     const P = this.p;
@@ -793,6 +805,58 @@ export class Stage3D {
     proj.kind = 'side';
     proj.scale = (this.h / 2) / halfH;
     return { projector: proj, mirror };
+  }
+
+  // FREE CAMERA around the boxer (perfect-form demos).
+  // o.angle: radians around the boxer, relative to where he faces (0 = from the opponent's side,
+  // -PI/2 = his right side, PI = behind him). o.height, o.dist (horizontal), o.lookY, o.fitH, o.fitW,
+  // o.focus (0 = on me, 1 = on the coach), o.baseRot (smoothed facing), o.coachOpacity (0 hides him).
+  renderCam(sc, t, o = {}) {
+    const mirror = !!o.mirror;
+    const coach = this.person('coach', o.coachStyle);
+    const me = this.person('me', o.meStyle);
+    me.setVisible(true);
+    if (this.myArms) this.myArms.group.visible = false;
+    const cs = sc.coach.poseAt(t), ms = sc.me.poseAt(t);
+    let cJ = toWorld(localJoints(cs.pose), cs.root);
+    let mJ = toWorld(localJoints(ms.pose), ms.root);
+    const rawM = mJ, rawC = cJ;
+    const op = o.coachOpacity ?? 1;
+    coach.setVisible(op > 0.02);
+    coach.setOpacity(Math.max(0.02, op));
+    const rot = o.baseRot ?? ms.root.rot;
+    const f = o.focus ?? 0.35;
+    const fx = ms.root.x + (cs.root.x - ms.root.x) * f;
+    const fz = ms.root.z + (cs.root.z - ms.root.z) * f;
+    const ang = rot + (o.angle ?? -Math.PI / 2);
+    const dist = o.dist ?? 420;
+    const camY = o.height ?? 120;
+    const lookY = o.lookY ?? 100;
+    let camPos = [fx + Math.sin(ang) * dist, camY, fz + Math.cos(ang) * dist];
+    let look = [fx, lookY, fz];
+    const cr = { ...cs.root }, mr = { ...ms.root };
+    if (mirror) {
+      cJ = mirrorJ(cJ); mJ = mirrorJ(mJ);
+      camPos = [-camPos[0], camPos[1], camPos[2]]; look = [-look[0], look[1], look[2]];
+      cr.x = -cr.x; cr.rot = -cr.rot; mr.x = -mr.x; mr.rot = -mr.rot;
+    }
+    if (op > 0.02) coach.update(cJ, cr, cs.fx);
+    me.update(mJ, mr, {});
+    const aspect = this.w / this.h;
+    const d3 = Math.hypot(dist, camY - lookY);
+    const halfH = Math.max((o.fitH || 220) / 2, (o.fitW || 260) / aspect / 2);
+    this.camera.fov = Math.min(100, 2 * Math.atan(halfH / d3) * 180 / Math.PI);
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(camPos[0], camPos[1], camPos[2]);
+    this.camera.lookAt(look[0], look[1], look[2]);
+    this.camera.updateMatrixWorld();
+    this._placeLight(look[0], look[2]);
+    this.renderer.render(this.scene, this.camera);
+    const proj = this.projector(mirror);
+    proj.kind = 'side';
+    proj.scale = (this.h / 2) / (d3 * Math.tan(this.camera.fov * Math.PI / 360));
+    return { projector: proj, mirror, meJ: rawM, coachJ: rawC };
   }
 
   // a single figure (conditioning demos, freeze-frames)

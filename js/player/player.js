@@ -233,7 +233,7 @@ export class Player {
     this.demoEnd = t + 0.4;
     this.title(l.name, 'Demo');
     this.phaseEl.textContent = slowOnly ? 'Slow motion' : 'Demo · full speed';
-    this.setBar([['Skip ▸▸', () => this.endDemo(), 'skip'], ['Replay', () => this.startDemo({ slowOnly: false, after })], ['✕', () => this.close('exit')]]);
+    this.setBar([['Skip ▸▸', () => this.endDemo(), 'skip'], ['Replay', () => this.startDemo({ slowOnly: false, after })], ['Perfect form', () => { location.hash = '#/form/' + l.id; }], ['✕', () => this.close('exit')]]);
     this.say(slowOnly ? `${l.name}. Slow motion.` : `${l.name}. Watch it at full speed, then in slow motion.`, 'info');
     this.slowSaid = slowOnly;
   }
@@ -273,7 +273,8 @@ export class Player {
         h('button', { class: 'btn primary', onclick: () => this.go() }, '▶ Start drill'),
         h('button', { class: 'btn', onclick: () => { this.cancelAuto(); this.showBreakdown(); } }, 'Full breakdown'),
         h('button', { class: 'btn', onclick: () => { this.cancelAuto(); this.startDemo({ after: 'keys' }); } }, 'Replay demo'),
-        h('button', { class: 'btn', onclick: () => { this.cancelAuto(); this.startDemo({ slowOnly: true, after: 'keys' }); } }, 'Slow motion')),
+        h('button', { class: 'btn', onclick: () => { this.cancelAuto(); this.startDemo({ slowOnly: true, after: 'keys' }); } }, 'Slow motion'),
+        h('a', { class: 'btn gold', href: '#/form/' + l.id, onclick: () => this.cancelAuto() }, 'Perfect form, any angle')),
       h('p', { class: 'muted small', id: 'autonote' }, 'Starts by itself when the coach finishes. Tap anything to stay here.'));
     this.centerEl.onclick = (e) => { if (e.target === this.centerEl) this.cancelAuto(); };
     const lines = ['Key points.', ...(sc.key || []), `Common mistake: ${sc.mistake}`, `The cue: ${sc.cue}`, `Why it works: ${sc.why}`];
@@ -304,7 +305,8 @@ export class Player {
         h('button', { class: 'btn primary', onclick: () => this.go() }, '▶ Start drill'),
         h('button', { class: 'btn', onclick: () => this.startDemo({ after: 'breakdown' }) }, 'Replay demo'),
         h('button', { class: 'btn', onclick: () => this.startDemo({ slowOnly: true, after: 'breakdown' }) }, 'Slow motion'),
-        h('button', { class: 'btn', onclick: () => this.showKeys() }, 'Key points')));
+        h('button', { class: 'btn', onclick: () => this.showKeys() }, 'Key points'),
+        h('a', { class: 'btn gold', href: '#/form/' + l.id }, 'Perfect form, any angle')));
   }
   go() {
     this.cancelAuto();

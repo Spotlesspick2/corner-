@@ -41,6 +41,7 @@ const P = {
   back: '<path d="M28 10 14 24l14 14"/>',
   play: '<path d="M16 10v28l22-14z"/>',
   home: '<path d="M8 22 24 8l16 14M12 19v20h24V19"/>',
+  form: '<circle cx="24" cy="9" r="4"/><path d="M24 13v14l-8 13M24 27l8 13M14 19l10 3 12-6"/><path d="M36 10a14 14 0 0 1 4 6M8 34a14 14 0 0 0 4 4" />',
   glove: '<path d="M14 22c0-8 4-14 12-14 7 0 11 5 11 12v8c0 6-4 10-10 10h-6c-4 0-7-3-7-7z"/><path d="M14 26c-4 0-6-2-6-5s2-5 5-5M14 38h16v4H14z"/>',
 };
 export function icon(name, color = 'currentColor') {

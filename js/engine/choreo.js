@@ -248,6 +248,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           sc.arrows.push({ kind: 'pivotfoot', actor: 'me', joint: k === '3' ? 'lAnk' : 'rAnk', t0: tLand - rise, t1: tLand + 0.45, label: 'FEET' });
         }
       }
+      sc.marks.push({ i, t: tLand, kind: 'hit', punch: b.punch, step: b.step, move: b.move || null, t0: tLand - rise, switched });
       lastLand = tLand;
       t = tLand + 0.05;
     } else if (b.type === 'incoming' || b.type === 'sim') {
@@ -346,6 +347,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         sound(sc, tImpact + 0.01, 'pop');
         lastLand = tImpact;
       }
+      sc.marks.push({ i, t: tImpact, kind: b.type === 'sim' ? 'sim' : 'def', punch: b.punch, defence: d || null, mine: b.mine || null, step: b.step, t0: tStart, attackHand: ap.hand, switched: !!sc.switched });
       lastImpact = tImpact; lastStart = tStart;
       afterDefence = true;
       t = tImpact + (b.type === 'sim' ? 0.08 : 0.1);
@@ -354,6 +356,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         coachFollow(sc, tImpact + 0.35, 0.4);
       }
     } else if (b.type === 'move' && b.actor === 'coach') {
+      sc.marks.push({ i, t: t + 0.25, kind: 'coach', move: b.move, step: b.step, t0: t });
       if (b.move === 'shell up') {
         coach.add({ t0: t, rise: 0.2, hold: 1.6, fall: 0.3, pose: COACH_SHELL, ease: 'smooth', tag: 'shell' });
         if (!labelsOff) addCall(sc, t, t + 0.6, 'HE SHELLS UP', 'info');
@@ -387,6 +390,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       }
       const to = myMoveTarget(sc, b.move, me.rootAt(t), t);
       me.moveRoot(t, dur, to);
+      sc.marks.push({ i, t: t + dur * 0.8, kind: 'move', move: b.move, step: b.step, t0: t, switched: !!sc.switched });
       if (!b.withPunch && !labelsOff) addCall(sc, t - 0.05, t + dur + 0.25, moveCall(b.move), 'move');
       if (!b.withPunch) say(sc, t - 0.1, moveCall(b.move).toLowerCase(), 'call');
       if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: t, b: t + dur, t0: t - 0.05, t1: t + dur + 0.6, label: 'FEET' });
@@ -409,6 +413,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const kind = b.reaction === 'drop' ? 'drop' : b.reaction === 'flinch' ? 'flinch' : 'guard';
         coach.add({ t0: t + 0.1, rise: 0.1, hold: 0.22, fall: 0.25, pose: coachReaction(kind), ease: 'smooth', tag: 'react' });
       }
+      sc.marks.push({ i, t: t + 0.14, kind: 'feint', feint: b.feint, reaction: b.reaction || null, step: b.step, t0: t, switched: !!sc.switched });
       if (!labelsOff) addCall(sc, t - 0.05, t + 0.5, feintCall(b.feint), 'feint');
       say(sc, t - 0.1, 'feint', 'call');
       if (arrows) sc.arrows.push({ kind: 'label', actor: 'me', joint: /level|1b|2b/.test(b.feint) ? 'hip' : b.feint === 'foot' ? 'lAnk' : 'lSh', t0: t, t1: t + 0.6, label: 'FEINT' });
@@ -449,6 +454,7 @@ export function pruneScene(sc, t) {
   sc.fp = sc.fp.filter((f) => f.t0 + f.rise + f.hold + f.fall > cut);
   sc.arrows = sc.arrows.filter((a) => a.t1 > cut);
   sc.floor = sc.floor.filter((a) => a.t1 > cut);
+  sc.marks = sc.marks.filter((a) => a.t > cut);
 }
 
 export function currentCall(sc, t) {

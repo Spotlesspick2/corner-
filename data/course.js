@@ -11,6 +11,7 @@ export const SCHOOLS = {
   soviet: { name: 'Soviet · Uzbek · Kazakh', short: 'Soviet amateur', coach: 'askar' },
   peekaboo: { name: 'Peek-a-boo · inside', short: 'Peek-a-boo', coach: 'mack' },
   counters: { name: 'Counters table', short: 'Counters', coach: 'eli' },
+  technique: { name: 'Technique · single skills', short: 'Technique', coach: 'askar' },
 };
 
 export const GUARDS = {
@@ -27,6 +28,20 @@ const bothGuards = (units, extra = {}) => [
 
 export const MODULES = [
   { id: 'today', title: 'Today', icon: 'today', coach: 'eli', view: 'today', blurb: 'A session built from your week: club nights, gym days and rest days.' },
+  {
+    id: 'technique', title: 'Perfect Form', icon: 'form', coach: 'askar', view: 'technique',
+    blurb: 'Watch perfect form for any punch, defence, move or combo: slow motion, step by step, from any angle. Type any combo to see it done right.',
+    units: [
+      { id: 'punches', title: 'The six punches', sections: [{ title: 'Head', match: { units: ['tq-punches'] } }, { title: 'Body', match: { units: ['tq-body'] } }] },
+      { id: 'def-philly', title: 'Defence · Philly shell', coach: 'eli', sections: [{ title: 'Shoulder roll, catch, pull, blocks', match: { units: ['tq-def-philly'] } }] },
+      { id: 'def-high', title: 'Defence · High guard', sections: [{ title: 'Blocks, catches, parries', match: { units: ['tq-def-high'] } }] },
+      { id: 'head', title: 'Head movement', coach: 'mack', sections: [{ title: 'Slips, rolls and pulls', match: { units: ['tq-head'] } }] },
+      { id: 'feet', title: 'Footwork', coach: 'ramon', sections: [{ title: 'Steps, pivots and angles', match: { units: ['tq-feet'] } }] },
+      { id: 'feints', title: 'Feints', coach: 'ramon', sections: [{ title: 'Feint, then hit', match: { units: ['tq-feints'] } }] },
+      { id: 'guards', title: 'Guards & stance', sections: [{ title: 'Each guard with the 1-2', match: { units: ['tq-guards'] } }] },
+      { id: 'combos', title: 'My course combos', coach: 'eli', sections: [1, 2, 3, 4].map((l) => ({ title: `Level ${l}`, match: { school: 'course', base: true, level: l } })) },
+    ],
+  },
   { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', phase: 3, blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
   {
     id: 'schools', title: 'Schools of Boxing', icon: 'schools', coach: 'eli', blurb: 'Philly, high guard, Cuban, Soviet amateur and peek-a-boo: how each one thinks, moves and trains.',
@@ -67,6 +82,7 @@ export const MODULES = [
       { id: 'highguard', title: 'American · High guard', sections: lvlSections({ school: 'highguard' }) },
       { id: 'counterjab', title: 'Counter-jabs & simultaneous', sections: lvlSections({ school: 'counterjab' }) },
       { id: 'course', title: 'My course combos', sections: lvlSections({ school: 'course' }) },
+      { id: 'technique', title: 'Technique · single skills', sections: lvlSections({ school: 'technique' }) },
       { id: 'counters', title: 'Counters table drills', sections: [
         { title: 'High guard', match: { school: 'counters', guard: 'high' } },
         { title: 'Philly shell', match: { school: 'counters', guard: 'philly' } },
@@ -110,6 +126,7 @@ export const QUICK_START = [
   { id: 'qs-cuban', title: 'Cuban rhythm', sub: 'Feints, angles, speed', go: 'free?rounds=3&school=cuban', needs: { school: 'cuban' } },
   { id: 'qs-bot', title: 'Spar a bot', sub: 'First-person ring', go: 'm/bots', needsModule: 'bots' },
   { id: 'qs-speed', title: 'Speed & Reaction', sub: 'Do it fresh', go: 'm/conditioning', needsModule: 'conditioning' },
+  { id: 'qs-form', title: 'Perfect form', sub: 'Any combo, slow motion', go: 'm/technique' },
   { id: 'qs-timer', title: 'Timer', sub: 'Rounds and rest', go: 'timer' },
 ];
 

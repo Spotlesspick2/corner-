@@ -7,6 +7,7 @@ import { COACHES } from '../../data/coaches.js';
 import { mirrorText } from '../core/notation.js';
 import { listVoices, configureVoice, speak } from '../core/voice.js';
 import { setVolume } from '../core/audio.js';
+import { comboToNotation, looksLikeCombo } from '../content/combo.js';
 
 const TILE_COLORS = ['#ffb02e', '#d9ad52', '#ff6b75', '#4aa8ff', '#d9ad52', '#3ccf7a', '#4aa8ff', '#59c2ff', '#ffb02e', '#c792ff', '#ff6b75', '#3ccf7a', '#ff6b75'];
 const PHASE_NOTE = { 2: 'phase 2', 3: 'phase 3', 4: 'phase 4', 5: 'phase 5' };
@@ -46,7 +47,34 @@ export function card(l) {
       dots(S.masteryOf(l.id))),
     h('div', { class: 'row' },
       h('a', { class: 'btn play', href: '#/play/' + l.id }, 'PLAY NOW'),
-      h('a', { class: 'btn learn', href: '#/learn/' + l.id }, 'LEARN FIRST')));
+      h('a', { class: 'btn learn', href: '#/learn/' + l.id }, 'LEARN FIRST'),
+      h('a', { class: 'btn form', href: '#/form/' + l.id, title: 'Perfect-form demo: slow motion, any angle' }, '▶ FORM')));
+}
+
+// "Demo any combo" box: plain words → perfect-form demo
+export function comboBox(opts = {}) {
+  const s = S.settings();
+  const input = h('input', { type: 'text', placeholder: opts.placeholder || 'Type any combo, e.g. "1-2 shoulder roll 2"', 'aria-label': 'Type any combo', enterkeyhint: 'go' });
+  const msg = h('div', { class: 'muted small' });
+  const go = (text) => {
+    const r = comboToNotation(text ?? input.value, { guard: opts.guard || 'high', southpaw: !!s.southpaw });
+    if (r.errors.length || !r.seq) { msg.textContent = r.errors[0] || 'Try something like "1-2 shoulder roll 2".'; return; }
+    location.hash = `#/form?seq=${encodeURIComponent(r.seq)}&guard=${r.guard}&name=${encodeURIComponent((text ?? input.value).trim())}`;
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  input.addEventListener('input', () => {
+    const v = input.value.trim();
+    if (!v) { msg.textContent = ''; return; }
+    const r = comboToNotation(v, { guard: opts.guard || 'high', southpaw: !!s.southpaw });
+    msg.textContent = r.errors.length ? '' : `Shows: ${seqText(r.seq)}  ·  ${GUARDS[r.guard] || ''}${r.unknown.length ? '  ·  skipped: ' + r.unknown.join(', ') : ''}`;
+  });
+  const examples = ['1-2 shoulder roll 2', 'jab cross slip left hook', '1-2-3 pivot 3-2', 'catch 1-2', 'roll 3-2', 'feint jab 2b-3'];
+  return h('div', { class: 'combo-box' },
+    h('h3', null, 'Demo any combo'),
+    h('p', { class: 'muted small' }, 'Type it how you would say it: numbers or names, defences and moves. If you name a defence, the coach throws the punch it is really used against.'),
+    h('div', { class: 'searchbar' }, input, h('button', { class: 'btn gold', onclick: () => go() }, 'Show me')),
+    msg,
+    h('div', { class: 'chips' }, examples.map((x) => h('button', { class: 'chip', onclick: () => go(x) }, x))));
 }
 
 function cardList(list, limit = 40) {
@@ -147,6 +175,7 @@ export function viewModule(id) {
     h('a', { class: 'btn gold', href: '#/m/library' }, 'Open the Drill Library'));
     return { title: m.title, crumbs: [[m.title]], el };
   }
+  if (m.id === 'technique') el.append(comboBox());
   if (m.id === 'library') {
     const n = L.lessons().filter((l) => l.kind === 'pads').length;
     el.append(h('div', { style: { margin: '14px 0' } },
@@ -206,7 +235,8 @@ export function viewLesson(id) {
     h('div', { class: 'card', style: { marginTop: '8px' } },
       h('div', { class: 'seq', style: { fontSize: '16px' } }, seqText(l.seq)),
       h('div', { class: 'meta' }, h('span', null, SCHOOLS[l.school]?.name), h('span', null, GUARDS[l.guard]), h('span', null, c.name), h('span', null, `${l.minutes} min`), h('span', null, 'No kit'), h('span', null, l.where), h('span', { class: 'tag gold' }, 'Level ' + l.level), dots(S.masteryOf(l.id))),
-      h('div', { class: 'row' }, h('a', { class: 'btn play', href: '#/play/' + l.id }, 'PLAY NOW'), h('a', { class: 'btn learn', href: '#/learn/' + l.id }, 'LEARN FIRST')))));
+      h('div', { class: 'row' }, h('a', { class: 'btn play', href: '#/play/' + l.id }, 'PLAY NOW'), h('a', { class: 'btn learn', href: '#/learn/' + l.id }, 'LEARN FIRST'),
+        h('a', { class: 'btn form', href: '#/form/' + l.id }, '▶ PERFECT FORM')))));
   if (l.note) el.append(h('div', { class: 'info' }, h('h3', null, 'This variation'), h('p', null, l.note)));
   el.append(h('div', { class: 'info' },
     h('h3', null, 'Key points'), h('ol', { class: 'keypoints' }, (sc.key || []).map((k) => h('li', null, k))),
@@ -217,7 +247,7 @@ export function viewLesson(id) {
     sc.timing ? h('p', null, h('b', null, 'Timing: '), sc.timing) : null));
   const bd = h('div', { class: 'info bd hidden' }, h('h3', null, 'Full breakdown'), L.breakdown(l).map((s) => [h('h4', null, s.title), s.lines.map((t) => h('p', null, seqText(t)))]));
   el.append(h('div', null, h('button', { class: 'btn', onclick: (e) => { bd.classList.toggle('hidden'); e.currentTarget.textContent = bd.classList.contains('hidden') ? 'Show full breakdown' : 'Hide full breakdown'; } }, 'Show full breakdown'),
-    ' ', h('a', { class: 'btn', href: '#/demo/' + l.id }, 'Watch demo')), bd);
+    ' ', h('a', { class: 'btn', href: '#/demo/' + l.id }, 'Quick demo'), ' ', h('a', { class: 'btn gold', href: '#/form/' + l.id }, 'Perfect-form demo (slow motion, any angle)')), bd);
   // variations
   const fam = L.lessons().filter((x) => x.baseId === l.baseId && x.id !== l.id);
   if (fam.length) el.append(h('h2', null, l.base ? 'Variations' : 'Same drill family'), cardList(fam, 12));
@@ -234,6 +264,7 @@ export function viewSearch(params) {
     minutes: params.get('minutes') || '', equipment: params.get('equipment') || '', where: params.get('where') || '', mastery: params.get('mastery') || '', fav: params.get('fav') === '1', baseOnly: params.get('base') === '1' };
   const q = h('input', { type: 'search', value: params.get('q') || '', placeholder: 'Search, e.g. "check hook", "shoulder roll", "3b"', 'aria-label': 'Search' });
   const results = h('div');
+  const comboHint = h('div');
   const count = h('p', { class: 'muted' });
   const sel = (key, label, opts) => {
     const s = h('select', { 'aria-label': label }, h('option', { value: '' }, label), opts.map(([v, t]) => h('option', { value: v, selected: String(f[key]) === String(v) }, t)));
@@ -255,6 +286,12 @@ export function viewSearch(params) {
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 160); });
   function run() {
     const list = L.search(q.value, f, ctx());
+    comboHint.replaceChildren();
+    if (looksLikeCombo(q.value)) {
+      const r = comboToNotation(q.value, { southpaw: !!S.settings().southpaw });
+      comboHint.append(h('div', { class: 'banner' }, h('div', { class: 'txt' }, h('b', null, 'Perfect-form demo of this combo: '), seqText(r.seq)),
+        h('a', { class: 'btn gold small', href: `#/form?seq=${encodeURIComponent(r.seq)}&guard=${r.guard}&name=${encodeURIComponent(q.value.trim())}` }, '▶ Show me')));
+    }
     count.textContent = `${list.length} drill${list.length === 1 ? '' : 's'}`;
     results.replaceChildren(list.length ? cardList(list, 30) : h('p', { class: 'section-empty' }, 'Nothing matches. Try fewer words or clear a filter.'));
     const sp = new URLSearchParams();
@@ -262,7 +299,7 @@ export function viewSearch(params) {
     for (const [k, v] of Object.entries(f)) if (v && v !== '') sp.set(k === 'baseOnly' ? 'base' : k, v === true ? '1' : v);
     history.replaceState(null, '', '#/search' + (sp.toString() ? '?' + sp : ''));
   }
-  el.append(h('h1', null, 'Search & filter'), h('div', { class: 'searchbar' }, q), filt, h('div', { class: 'chips' }, favChip, baseChip), count, results);
+  el.append(h('h1', null, 'Search & filter'), h('div', { class: 'searchbar' }, q), comboHint, filt, h('div', { class: 'chips' }, favChip, baseChip), count, results);
   run();
   setTimeout(() => q.focus(), 30);
   return { title: 'Search', crumbs: [['Drill Library', '#/m/library'], ['Search']], el };

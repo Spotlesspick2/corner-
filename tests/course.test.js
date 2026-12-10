@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { lessons, placesOf, search, module, unit, unitLessons } from '../js/content/library.js';
 import { MODULES } from '../data/course.js';
 
-test('home has the 13 modules in order', () => {
-  assert.deepEqual(MODULES.map((m) => m.title), ['Today', 'Programmes', 'Schools of Boxing', 'Guard Academies', 'Drill Library', 'Counter-Punching', 'Defence Lab', 'Footwork', 'Shadow & Bag Rounds', 'Sparring Bots', 'Conditioning Camp', 'Mind & Calm', 'Timer, Diary & Progress']);
+test('home has the 14 modules in order (13 from the plan + Perfect Form)', () => {
+  assert.deepEqual(MODULES.map((m) => m.title), ['Today', 'Perfect Form', 'Programmes', 'Schools of Boxing', 'Guard Academies', 'Drill Library', 'Counter-Punching', 'Defence Lab', 'Footwork', 'Shadow & Bag Rounds', 'Sparring Bots', 'Conditioning Camp', 'Mind & Calm', 'Timer, Diary & Progress']);
 });
 
 test('every lesson is in the course map (Home → module → unit → PLAY NOW: 3 taps)', () => {

@@ -3,6 +3,7 @@ import philly from '../../data/drills/philly.js';
 import highguard from '../../data/drills/highguard.js';
 import counterjab from '../../data/drills/counterjab.js';
 import course from '../../data/drills/course.js';
+import technique from '../../data/drills/technique.js';
 import { COUNTERS, EXIT_MOVE, replyFor } from '../../data/counters.js';
 import { SCHOOLS, GUARDS, MODULES } from '../../data/course.js';
 import { COACHES } from '../../data/coaches.js';
@@ -10,7 +11,7 @@ import { PUNCH_TECH, DEF_TECH, MOVE_TECH, FEINT_TECH } from '../../data/techniqu
 import { parseSequence, splitAlternatives, beatTypesOf, PUNCH_NAMES, defenceCall, summarise } from '../core/notation.js';
 
 // Phase 2 adds Cuban, Soviet and peek-a-boo files here.
-export const DRILL_SOURCES = { philly, highguard, counterjab, course };
+export const DRILL_SOURCES = { philly, highguard, counterjab, course, technique };
 
 const GUARD_SCHOOL = { high: 'highguard', philly: 'philly' };
 const GENERATED_COUNTER_GUARDS = ['high', 'philly', 'peekaboo', 'long', 'crossarm'];
@@ -292,7 +293,7 @@ export function breakdown(l) {
     sec('Timing', bd.timing || l.script.timing, []),
     sec('Feet', bd.feet, [...P.map((p) => `${p.name}: ${p.feet}`), ...D.map((d) => `${d.name}: ${d.feet}`), ...[...moves].map((m) => `${m[0].toUpperCase() + m.slice(1)}: ${MOVE_TECH[m] || ''}`), ...(body ? [`Body shots: ${PUNCH_TECH.body.feet}`] : [])].slice(0, bd.feet ? 3 : 6)),
     sec('Hips', bd.hips, P.map((p) => `${p.name}: ${p.hips}`).slice(0, bd.hips ? 2 : 4)),
-    sec('Hands', bd.hands, [...P.map((p) => `${p.name}: ${p.hands}`), ...D.map((d) => `${d.name}: ${d.how}`)].slice(0, bd.hands ? 3 : 6)),
+    sec('Hands', bd.hands, (() => { const x = [...P.map((p) => `${p.name}: ${p.hands}`), ...D.map((d) => `${d.name}: ${d.how}`)].slice(0, bd.hands ? 3 : 6); return x.length ? x : ['Hands stay up on the face the whole time: no reaching or dropping them while you move.']; })()),
     sec('Head', bd.head, D.map((d) => `${d.name}: ${d.head}`).concat(P.slice(0, 2).map((p) => `${p.name}: ${p.head}`)).slice(0, bd.head ? 2 : 4)),
     sec('Breathing', bd.breathing || 'Short sharp exhale on every punch; breathe through the defence, never hold it.', []),
     sec('Back to guard', bd.guard || 'Every punch comes back on the same line it went out; finish in your guard, ready for his answer.', []),
