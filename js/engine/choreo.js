@@ -1,0 +1,460 @@
+// Choreographer: turns parsed beats into a timed performance for two actors (me + coach),
+// plus on-screen calls, speech, sounds, first-person glove moves and demo arrows.
+import { Track } from './track.js';
+import { localJoints, toWorld, v } from './rig.js';
+import {
+  guardPose, presentPose, presentInfo, punchPose, defencePose, feintPose, attackPose, coachWindPose,
+  coachReaction, COACH_SHELL, isHook, isUpper, isBody, GUARD_POSES,
+} from './poses.js';
+import { speakCombo, defenceCall, moveCall, feintCall, simName } from '../core/notation.js';
+
+export const RANGE = { pad: 100, out: 172, in: 76 };
+
+export const PACES = {
+  slow: { gap: 0.46, step: 0.55, lead: 0.8, counterLead: 0.38, repGap: [1.6, 2.2] },
+  medium: { gap: 0.32, step: 0.4, lead: 0.6, counterLead: 0.26, repGap: [1.1, 1.7] },
+  fast: { gap: 0.24, step: 0.28, lead: 0.45, counterLead: 0.18, repGap: [0.7, 1.1] },
+};
+
+export function mirrorPose(p) {
+  const m = { ...p };
+  const fx = (a) => (a ? [-a[0], a[1], a[2]] : a);
+  m.lh = fx(p.rh); m.rh = fx(p.lh);
+  m.lf = fx(p.rf); m.rf = fx(p.lf);
+  m.lElb = p.rElb; m.rElb = p.lElb;
+  m.lSh = p.rSh; m.rSh = p.lSh;
+  m.lfa = p.rfa; m.rfa = p.lfa;
+  m.lMitt = p.rMitt; m.rMitt = p.lMitt;
+  m.yaw = -p.yaw; m.hipYaw = -p.hipYaw; m.tilt = -p.tilt;
+  m.head = fx(p.head); m.hip = fx(p.hip);
+  return m;
+}
+function mirrorPartial(p) {
+  const out = {};
+  const fx = (a) => [-a[0], a[1], a[2]];
+  for (const k in p) {
+    const val = p[k];
+    const swap = { lh: 'rh', rh: 'lh', lf: 'rf', rf: 'lf', lElb: 'rElb', rElb: 'lElb', lSh: 'rSh', rSh: 'lSh', lfa: 'rfa', rfa: 'lfa' }[k];
+    const key = swap || k;
+    if (Array.isArray(val)) out[key] = fx(val);
+    else if (k === 'yaw' || k === 'hipYaw' || k === 'tilt') out[key] = -val;
+    else out[key] = val;
+  }
+  return out;
+}
+
+export function worldToLocal(root, p) {
+  const dx = p[0] - root.x, dz = p[2] - root.z;
+  const c = Math.cos(root.rot), s = Math.sin(root.rot);
+  return [dx * c - dz * s, p[1], dx * s + dz * c];
+}
+export function fwdOf(rot) { return [Math.sin(rot), Math.cos(rot)]; }
+export function leftOf(rot) { return [Math.cos(rot), -Math.sin(rot)]; }
+
+export function jointsAt(track, t) {
+  const { pose, root } = track.poseAt(t);
+  return toWorld(localJoints(pose), root);
+}
+
+export function createScene(opts = {}) {
+  const myGuard = opts.guard || 'high';
+  const me = new Track(guardPose(myGuard), { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.8, phase: 0.27, bounceHz: opts.bounceHz || 1.9 });
+  const coachBase = opts.coachBase || 'holder';
+  const coach = new Track(guardPose(coachBase), { x: 0, z: 0, rot: 0 }, { bounce: 2.4, bounceHz: opts.bounceHz || 1.9 });
+  return {
+    me, coach, myGuard, coachBase,
+    calls: [], speech: [], sounds: [], fp: [], arrows: [], floor: [], marks: [],
+    switched: false,
+    range: RANGE.pad,
+  };
+}
+
+function addCall(sc, t0, t1, text, kind) { sc.calls.push({ t0, t1, text, kind }); }
+function say(sc, t, text, kind = 'call') { sc.speech.push({ t, text, kind }); }
+function sound(sc, t, name, opts) { sc.sounds.push({ t, name, ...(opts || {}) }); }
+
+function myGuardPose(sc) {
+  const g = guardPose(sc.myGuard);
+  return sc.switched ? mirrorPose(g) : g;
+}
+
+// Where the coach should stand to hold pads for me: in front of me at pad range, facing me.
+function coachHome(sc, myRoot, range) {
+  const f = fwdOf(myRoot.rot);
+  return { x: myRoot.x + f[0] * range, z: myRoot.z + f[1] * range, rot: myRoot.rot + Math.PI };
+}
+
+function myMoveTarget(sc, move, root, t) {
+  const f = fwdOf(root.rot), l = leftOf(root.rot);
+  const r = { ...root };
+  const shift = (df, dl) => { r.x += f[0] * df + l[0] * dl; r.z += f[1] * df + l[1] * dl; };
+  const pivotAbout = (pt, d) => {
+    const c = Math.cos(d), s = Math.sin(d);
+    const dx = r.x - pt[0], dz = r.z - pt[2];
+    r.x = pt[0] + dx * c + dz * s;
+    r.z = pt[2] - dx * s + dz * c;
+    r.rot += d;
+  };
+  switch (move) {
+    case 'step back': case 'bounce out': shift(-32, 0); break;
+    case 'step in': case 'bounce in': shift(32, 0); break;
+    case 'side-step left': shift(0, 38); break;
+    case 'side-step right': shift(0, -38); break;
+    case 'step left': shift(0, 26); break;
+    case 'step right': shift(0, -26); break;
+    case 'step off left': shift(22, 28); r.rot += 0.6; break;
+    case 'step off right': shift(22, -28); r.rot -= 0.6; break;
+    case 'l-step': shift(-24, 34); r.rot += 0.45; break;
+    case 'l-step right': shift(-24, -34); r.rot -= 0.45; break;
+    case 'step around': shift(12, 26); r.rot += 0.75; break;
+    case 'pivot left': case 'pivot right': case 'pivot 90': {
+      const J = jointsAt(sc.me, t);
+      const foot = sc.switched ? J.rAnk : J.lAnk;
+      const d = move === 'pivot right' ? -1.0 : move === 'pivot 90' ? Math.PI / 2 : 1.15;
+      pivotAbout(foot, d);
+      break;
+    }
+    case 'step across left': case 'step across right': {
+      const c = sc.coach.rootAt(t + 0.01);
+      const cf = fwdOf(c.rot);
+      r.x = c.x + cf[0] * RANGE.pad; r.z = c.z + cf[1] * RANGE.pad; r.rot = c.rot + Math.PI;
+      break;
+    }
+    case 'switch step': shift(4, 0); break;
+    default: break;
+  }
+  return r;
+}
+
+const MOVE_DUR = {
+  'step back': 0.36, 'step in': 0.36, 'pivot left': 0.42, 'pivot right': 0.42, 'pivot 90': 0.5, 'l-step': 0.6, 'l-step right': 0.6,
+  'side-step left': 0.4, 'side-step right': 0.4, 'step off left': 0.42, 'step off right': 0.42, 'switch step': 0.32,
+  'bounce in': 0.34, 'bounce out': 0.34, 'step across left': 0.55, 'step across right': 0.55, 'step left': 0.32, 'step right': 0.32, 'step around': 0.48,
+};
+
+function coachFollow(sc, t, dur = 0.45, range = RANGE.pad) {
+  const myR = sc.me.lastRoot();
+  const target = coachHome(sc, myR, range);
+  // shortest rotation
+  const cur = sc.coach.rootAt(t);
+  let d = target.rot - cur.rot;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  target.rot = cur.rot + d;
+  const dist = Math.hypot(target.x - cur.x, target.z - cur.z);
+  if (dist < 2 && Math.abs(d) < 0.02) return t;
+  sc.coach.moveRoot(t, dur, target, { lift: 6 });
+  return t + dur;
+}
+
+function coachHandWorld(sc, hand, t) {
+  const J = jointsAt(sc.coach, t);
+  return hand === 'lh' ? J.lHand : J.rHand;
+}
+
+function contactPoint(sc, mitt, t) {
+  const myJ = jointsAt(sc.me, t);
+  const dir = v.norm(v.sub(myJ.head, mitt));
+  return v.add(mitt, v.mul(dir, 7));
+}
+
+// Schedule one repetition of a beat list starting at t0. Returns the end time.
+export function scheduleRep(sc, beats, t0, opts = {}) {
+  const pc = PACES[opts.pace || 'medium'];
+  const reaction = opts.reaction ?? 0.6;
+  const labelsOff = !!opts.labelsOff;
+  const speakCombos = opts.speakCombos !== false;
+  const arrows = !!opts.arrows;
+  const me = sc.me, coach = sc.coach;
+  let t = t0;
+  let prevStep = null;
+  let lastLand = -1, lastImpact = -1, lastStart = -1;
+  let afterDefence = false;
+  let tempo = null;
+  let quickNext = false;
+  let stepCallIdx = -1;
+
+  const comboOfStep = (idx) => beats.filter((x) => x.step === idx && x.type === 'hit').map((x) => x.punch);
+
+  beats.forEach((b, i) => {
+    const newStep = b.step !== prevStep;
+    if (newStep && prevStep !== null) t += pc.step * (tempo === 'fast' ? 0.6 : 1);
+    const next = beats[i + 1];
+
+    if (b.type === 'hit') {
+      const firstOfCombo = newStep || !(beats[i - 1] && beats[i - 1].type === 'hit');
+      let tLight, tLand;
+      const tmp = b.tempo || tempo;
+      if (firstOfCombo) {
+        const lead = afterDefence || quickNext ? pc.counterLead : pc.lead;
+        tLight = t + (tmp === 'slow' ? 0.5 : 0);
+        tLand = tLight + lead * (tmp === 'fast' ? 0.75 : 1);
+      } else {
+        const gap = tmp === 'fast' ? Math.min(0.19, pc.gap) : tmp === 'slow' ? 0.75 : pc.gap;
+        tLand = lastLand + gap + (isHook(b.punch) || isUpper(b.punch) ? 0.03 : 0);
+        tLight = tLand - 0.22;
+      }
+      afterDefence = false; quickNext = false;
+      const switched = !!(b.switched || sc.switched);
+      const info = presentInfo(b.punch, switched);
+      // coach presents the mitt
+      coach.add({ t0: tLight - 0.15, rise: 0.15, hold: tLand + 0.06 - tLight, fall: 0.2, pose: presentPose(b.punch, switched), ease: 'smooth', tag: 'present' });
+      coach.add({ t0: tLand - 0.07, rise: 0.07, hold: 0, fall: 0.12, add: { [info.hand]: [0, 0, 5] }, tag: 'meet' });
+      const side = info.hand[0];
+      coach.addFx(tLight - 0.15, tLand + 0.3, side + 'Mitt', info.orient);
+      coach.addFx(tLight, tLand + 0.1, side + 'Glow', true);
+      if (!labelsOff) coach.addFx(tLight, tLand + 0.1, side + 'Label', b.punch.toUpperCase());
+      coach.addFx(tLand, tLand + 0.09, side + 'Pop', true);
+      // optional movement with the punch (e.g. "pivot left + 3")
+      if (b.move) {
+        const dur = MOVE_DUR[b.move] || 0.4;
+        const to = myMoveTarget(sc, b.move, me.rootAt(tLand - 0.18), tLand - 0.18);
+        me.moveRoot(tLand - 0.18, dur, to);
+        addCall(sc, tLand - 0.3, tLand + 0.4, moveCall(b.move), 'move');
+        if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: tLand - 0.18, b: tLand - 0.18 + dur, t0: tLand - 0.3, t1: tLand + 0.9, label: 'FEET' });
+      }
+      // my punch
+      const mitt = coachHandWorld(sc, info.hand, tLand);
+      const cp = contactPoint(sc, mitt, tLand);
+      const myRootAtLand = me.rootAt(tLand);
+      let local = worldToLocal(myRootAtLand, cp);
+      const g = myGuardPose(sc);
+      let pp;
+      if (switched) {
+        const og = mirrorPose(g);
+        pp = punchPose(og, b.punch, [-local[0], local[1], local[2]]);
+        pp = { pose: mirrorPartial(pp.pose), arc: pp.arc ? mirrorPartial(pp.arc) : null };
+      } else pp = punchPose(g, b.punch, local);
+      const rise = isHook(b.punch) || isUpper(b.punch) ? 0.17 : 0.13;
+      me.add({ t0: tLand - rise, rise, hold: 0.04, fall: 0.18, pose: pp.pose, arc: pp.arc, tag: 'punch', meta: { punch: b.punch } });
+      const myHand = (['1', '3', '5'].includes(b.punch[0]) !== switched) ? 'l' : 'r';
+      sc.fp.push({ kind: 'punch', hand: myHand, coachHand: info.hand, punch: b.punch, t0: tLand - rise, rise, hold: 0.04, fall: 0.18 });
+      sound(sc, tLand, 'pop', { body: isBody(b.punch) });
+      // the call for the whole combo of this step
+      if (firstOfCombo && b.step !== stepCallIdx) {
+        stepCallIdx = b.step;
+        const combo = comboOfStep(b.step);
+        const text = combo.map((p) => p.toUpperCase()).join('-');
+        if (!labelsOff || opts.speakCombosWhenLabelsOff) addCall(sc, tLight - 0.1, tLight + 0.25 + combo.length * pc.gap + 0.3, text, 'hit');
+        if (speakCombos && opts.speakThisRep !== false) say(sc, tLight - 0.35, speakCombo(combo), 'combo');
+      }
+      if (arrows) {
+        const hk = myHand === 'l' ? 'lHand' : 'rHand';
+        sc.arrows.push({ kind: 'hand', actor: 'me', joint: hk, a: tLand - rise, b: tLand, t0: tLand - rise - 0.05, t1: tLand + 0.55, label: 'HAND' });
+        sc.arrows.push({ kind: 'guard', actor: 'me', joint: hk, a: tLand + 0.04, b: tLand + 0.22, t0: tLand + 0.04, t1: tLand + 0.6, label: 'BACK TO GUARD' });
+        const k = b.punch[0];
+        if (k === '2' || k === '4' || k === '6' || k === '3') {
+          sc.arrows.push({ kind: 'hips', actor: 'me', t0: tLand - rise, t1: tLand + 0.45, label: 'HIPS', dir: k === '3' ? -1 : 1 });
+          sc.arrows.push({ kind: 'pivotfoot', actor: 'me', joint: k === '3' ? 'lAnk' : 'rAnk', t0: tLand - rise, t1: tLand + 0.45, label: 'FEET' });
+        }
+      }
+      lastLand = tLand;
+      t = tLand + 0.05;
+    } else if (b.type === 'incoming' || b.type === 'sim') {
+      const prev = beats[i - 1];
+      const chained = prev && (prev.type === 'incoming' || prev.type === 'sim') && prev.step === b.step;
+      let tStart, tImpact;
+      if (chained) {
+        tImpact = lastImpact + Math.max(0.3, pc.gap + 0.05);
+        tStart = Math.max(lastStart + 0.12, tImpact - reaction * 0.75);
+      } else {
+        tStart = t;
+        tImpact = tStart + reaction;
+      }
+      // coach footwork for this attack
+      if (!chained && (b.stepIn || b.pressure)) {
+        const cr = coach.rootAt(tStart);
+        const cf = fwdOf(cr.rot);
+        const d = b.pressure ? 26 : 18;
+        coach.moveRoot(tStart, 0.3, { x: cr.x + cf[0] * d, z: cr.z + cf[1] * d, rot: cr.rot });
+      }
+      if (!chained && b.lunge) {
+        const cr = coach.rootAt(tStart);
+        const myR = me.rootAt(tStart);
+        const cf = fwdOf(cr.rot);
+        const dist = Math.hypot(myR.x - cr.x, myR.z - cr.z);
+        const d = Math.max(0, Math.min(46, dist - RANGE.pad + 18));
+        coach.moveRoot(tImpact - 0.3, 0.3, { x: cr.x + cf[0] * d, z: cr.z + cf[1] * d, rot: cr.rot });
+      }
+      // aim: my head (or body) as it is when he starts the punch
+      const myJ = jointsAt(me, tStart);
+      let aimW = myJ.head;
+      if (isBody(b.punch)) aimW = v.lerp(myJ.hip, myJ.neck, 0.45);
+      if (isUpper(b.punch)) aimW = v.add(myJ.head, [0, -8, 0]);
+      const cRoot = coach.rootAt(tImpact);
+      let aim = worldToLocal(cRoot, aimW);
+      if (b.punch[0] === '3') aim = [aim[0] + 8, aim[1], aim[2]];
+      if (b.punch[0] === '4') aim = [aim[0] - 8, aim[1], aim[2]];
+      const ap = attackPose(b.punch, aim);
+      const strike = isHook(b.punch) ? 0.2 : isUpper(b.punch) ? 0.19 : 0.16;
+      const windDur = Math.max(0.06, Math.min(0.14, tImpact - strike - tStart));
+      coach.add({ t0: tStart, rise: windDur, hold: Math.max(0, tImpact - strike - tStart - windDur), fall: strike, pose: coachWindPose(b.punch), ease: 'smooth', tag: 'wind' });
+      coach.add({ t0: tImpact - strike, rise: strike, hold: 0.06, fall: 0.24, pose: ap.pose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
+      const side = ap.hand[0];
+      coach.addFx(tStart, tImpact + 0.08, side + 'Red', true);
+      coach.addFx(tStart, tImpact + 0.08, side + 'Glow', true);
+      coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Mitt', 0);
+      sound(sc, tImpact - 0.11, 'whoosh');
+      const d = b.defence;
+      const g = myGuardPose(sc);
+      const callText = b.type === 'sim' ? (b.call || simName(d, b.mine)) : (d ? defenceCall(d) : '');
+      if (!labelsOff && callText) addCall(sc, tStart, tImpact + 0.35, callText + '!', b.type === 'sim' ? 'sim' : 'def');
+      if (!labelsOff && callText) say(sc, tStart, callText.toLowerCase().replace(/-/g, ' '), 'call');
+      if (labelsOff && b.short) { /* nothing */ }
+      if (d && !b.short) {
+        const isMoveDef = !!MOVE_DUR[d];
+        if (isMoveDef) {
+          const dur = MOVE_DUR[d];
+          const to = myMoveTarget(sc, d, me.rootAt(tImpact - 0.26), tImpact - 0.26);
+          me.moveRoot(tImpact - 0.26, dur, to);
+          if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: tImpact - 0.26, b: tImpact - 0.26 + dur, t0: tImpact - 0.3, t1: tImpact + 0.8, label: 'FEET' });
+        } else {
+          const dp = defencePose(g, d, b.punch);
+          const pose = sc.switched ? mirrorPartial(dp.pose) : dp.pose;
+          const arc = dp.arc ? (sc.switched ? mirrorPartial(dp.arc) : dp.arc) : null;
+          const rise = d.startsWith('roll') ? 0.26 : 0.18;
+          me.add({ t0: tImpact - rise, rise, hold: 0.12, fall: 0.22, pose, arc, ease: 'smooth', tag: 'defence', meta: { defence: d, punch: b.punch } });
+          sc.fp.push({ kind: 'def', defence: d, punch: b.punch, attackHand: ap.hand, tImpact, t0: tImpact - rise, rise, hold: 0.12, fall: 0.22 });
+          if (['block', 'catch', 'elbow', 'forearm', 'shell', 'parry'].includes(d)) sound(sc, tImpact, 'thud');
+          else if (d === 'shoulder roll') sound(sc, tImpact, 'graze');
+          if (arrows) {
+            if (/slip|roll|pull|dip|lean/.test(d)) sc.arrows.push({ kind: 'head', actor: 'me', joint: 'head', a: tImpact - rise, b: tImpact, t0: tImpact - rise - 0.05, t1: tImpact + 0.6, label: 'HEAD' });
+            else if (d === 'shoulder roll') sc.arrows.push({ kind: 'head', actor: 'me', joint: 'lSh', a: tImpact - rise, b: tImpact, t0: tImpact - rise, t1: tImpact + 0.6, label: 'SHOULDER' });
+            else sc.arrows.push({ kind: 'hand', actor: 'me', joint: defHandJoint(d, b.punch, sc.switched), a: tImpact - rise, b: tImpact, t0: tImpact - rise, t1: tImpact + 0.6, label: 'HANDS' });
+          }
+        }
+      }
+      if (arrows) sc.arrows.push({ kind: 'attack', actor: 'coach', joint: ap.hand === 'lh' ? 'lHand' : 'rHand', a: tImpact - strike, b: tImpact, t0: tImpact - strike, t1: tImpact + 0.35, label: '' });
+      if (b.type === 'sim') {
+        // my simultaneous punch lands on his free mitt held at his face
+        const freeHand = ap.hand === 'lh' ? 'rh' : 'lh';
+        const ppos = freeHand === 'rh' ? [-6, 154, 22] : [6, 154, 22];
+        coach.add({ t0: tStart, rise: 0.12, hold: tImpact - tStart, fall: 0.2, pose: { [freeHand]: ppos }, ease: 'smooth', tag: 'present' });
+        const fs = freeHand[0];
+        coach.addFx(tStart, tImpact + 0.1, fs + 'Glow', true);
+        if (!labelsOff) coach.addFx(tStart, tImpact + 0.1, fs + 'Label', b.mine.toUpperCase());
+        coach.addFx(tImpact, tImpact + 0.09, fs + 'Pop', true);
+        coach.addFx(tStart, tImpact + 0.3, fs + 'Mitt', 0);
+        const mitt = coachHandWorld(sc, freeHand, tImpact);
+        const cp = contactPoint(sc, mitt, tImpact);
+        const local = worldToLocal(me.rootAt(tImpact), cp);
+        const pp = punchPose(g, b.mine, local);
+        const rise = 0.15;
+        me.add({ t0: tImpact - rise, rise, hold: 0.04, fall: 0.18, pose: pp.pose, arc: pp.arc, tag: 'punch' });
+        const myHand = ['1', '3', '5'].includes(b.mine[0]) ? 'l' : 'r';
+        sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, hold: 0.04, fall: 0.18 });
+        sound(sc, tImpact + 0.01, 'pop');
+        lastLand = tImpact;
+      }
+      lastImpact = tImpact; lastStart = tStart;
+      afterDefence = true;
+      t = tImpact + (b.type === 'sim' ? 0.08 : 0.1);
+      // the coach re-sets after a lunge
+      if (b.lunge && !(next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step)) {
+        coachFollow(sc, tImpact + 0.35, 0.4);
+      }
+    } else if (b.type === 'move' && b.actor === 'coach') {
+      if (b.move === 'shell up') {
+        coach.add({ t0: t, rise: 0.2, hold: 1.6, fall: 0.3, pose: COACH_SHELL, ease: 'smooth', tag: 'shell' });
+        if (!labelsOff) addCall(sc, t, t + 0.6, 'HE SHELLS UP', 'info');
+        t += 0.3;
+        quickNext = true;
+      } else if (b.move.startsWith('lateral')) {
+        const cr = coach.rootAt(t);
+        const l = leftOf(cr.rot);
+        const dir = b.move === 'lateral left' ? 1 : -1;
+        coach.moveRoot(t, 0.75, { x: cr.x + l[0] * 62 * dir, z: cr.z + l[1] * 62 * dir, rot: cr.rot }, { lift: 8 });
+        if (!labelsOff) addCall(sc, t, t + 0.8, 'HE MOVES', 'info');
+        t += 0.8;
+      } else if (b.move === 'to ropes' || b.move === 'retreat') {
+        const cr = coach.rootAt(t);
+        const cf = fwdOf(cr.rot);
+        coach.moveRoot(t, 0.6, { x: cr.x - cf[0] * 40, z: cr.z - cf[1] * 40, rot: cr.rot });
+        t += 0.6;
+      } else if (b.move === 'advance') {
+        const cr = coach.rootAt(t);
+        const cf = fwdOf(cr.rot);
+        coach.moveRoot(t, 0.5, { x: cr.x + cf[0] * 30, z: cr.z + cf[1] * 30, rot: cr.rot });
+        t += 0.5;
+      }
+    } else if (b.type === 'move') {
+      const dur = MOVE_DUR[b.move] || 0.4;
+      if (b.move === 'switch step') {
+        const g0 = myGuardPose(sc);
+        sc.switched = !sc.switched;
+        me.setBase(t + dur / 2, myGuardPose(sc));
+        void g0;
+      }
+      const to = myMoveTarget(sc, b.move, me.rootAt(t), t);
+      me.moveRoot(t, dur, to);
+      if (!b.withPunch && !labelsOff) addCall(sc, t - 0.05, t + dur + 0.25, moveCall(b.move), 'move');
+      if (!b.withPunch) say(sc, t - 0.1, moveCall(b.move).toLowerCase(), 'call');
+      if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: t, b: t + dur, t0: t - 0.05, t1: t + dur + 0.6, label: 'FEET' });
+      sc.floor.push({ move: b.move, t0: t - 0.25, t1: t + dur + 0.2, from: me.rootAt(t), to });
+      // does the coach follow me?
+      const suppress = next && ((next.type === 'incoming' && (next.short || next.lunge)) || (next.type === 'move' && next.actor === 'me') || (next.type === 'move' && next.actor === 'coach'));
+      const endT = t + dur;
+      if (!suppress && b.move !== 'step across left' && b.move !== 'step across right') {
+        const delay = /pivot|step off|l-step|step around/.test(b.move) ? 0.3 : 0.12;
+        const fEnd = coachFollow(sc, endT + delay, 0.42);
+        if (next && next.type === 'hit') t = Math.max(endT, fEnd - pc.counterLead + 0.05);
+        else t = endT;
+      } else t = endT;
+      quickNext = true;
+    } else if (b.type === 'feint') {
+      const g = myGuardPose(sc);
+      const fp = feintPose(g, b.feint);
+      me.add({ t0: t, rise: 0.1, hold: 0.07, fall: 0.15, pose: sc.switched ? mirrorPartial(fp.pose) : fp.pose, tag: 'feint' });
+      if (b.reaction && b.reaction !== 'bite') {
+        const kind = b.reaction === 'drop' ? 'drop' : b.reaction === 'flinch' ? 'flinch' : 'guard';
+        coach.add({ t0: t + 0.1, rise: 0.1, hold: 0.22, fall: 0.25, pose: coachReaction(kind), ease: 'smooth', tag: 'react' });
+      }
+      if (!labelsOff) addCall(sc, t - 0.05, t + 0.5, feintCall(b.feint), 'feint');
+      say(sc, t - 0.1, 'feint', 'call');
+      if (arrows) sc.arrows.push({ kind: 'label', actor: 'me', joint: /level|1b|2b/.test(b.feint) ? 'hip' : b.feint === 'foot' ? 'lAnk' : 'lSh', t0: t, t1: t + 0.6, label: 'FEINT' });
+      sound(sc, t + 0.08, 'feint');
+      t += b.reaction === 'bite' ? 0.12 : 0.34;
+      quickNext = true;
+    } else if (b.type === 'rhythm') {
+      if (b.tempo === 'pause') t += 0.85;
+      else if (b.tempo === 'bounce') {
+        me.addBounce(t, t + 0.7, 4.5, 2.4); coach.addBounce(t, t + 0.7, 3, 2.4);
+        t += 0.6;
+      } else if (b.tempo === 'break') t += 0.6;
+      else tempo = b.tempo;
+      if (!labelsOff && (b.tempo === 'slow' || b.tempo === 'fast')) addCall(sc, t, t + 0.6, b.tempo.toUpperCase(), 'rhythm');
+    }
+    prevStep = b.step;
+  });
+  return t + 0.3;
+}
+
+function defHandJoint(d, punch, switched) {
+  const p = String(punch);
+  let rear = 'rHand', lead = 'lHand';
+  if (switched) { rear = 'lHand'; lead = 'rHand'; }
+  if (d === 'catch' || d === 'parry') return p[0] === '2' && d === 'parry' ? lead : rear;
+  if (p[0] === '3') return rear;
+  if (p[0] === '4' || p[0] === '2') return lead;
+  return rear;
+}
+
+// Remove old items to keep long rounds light.
+export function pruneScene(sc, t) {
+  sc.me.prune(t); sc.coach.prune(t);
+  const cut = t - 6;
+  sc.calls = sc.calls.filter((c) => c.t1 > cut);
+  sc.speech = sc.speech.filter((s) => s.t > cut);
+  sc.sounds = sc.sounds.filter((s) => s.t > cut);
+  sc.fp = sc.fp.filter((f) => f.t0 + f.rise + f.hold + f.fall > cut);
+  sc.arrows = sc.arrows.filter((a) => a.t1 > cut);
+  sc.floor = sc.floor.filter((a) => a.t1 > cut);
+}
+
+export function currentCall(sc, t) {
+  let best = null;
+  for (const c of sc.calls) if (t >= c.t0 && t <= c.t1 && (!best || c.t0 >= best.t0)) best = c;
+  return best;
+}
+
+export { GUARD_POSES };

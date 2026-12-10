@@ -1,0 +1,556 @@
+// THE PLAYER: quick demo (side-on, full speed then slow motion with arrows) → key points →
+// optional full breakdown → MY TURN in first person (medium → fast → mixed) → mastery rating.
+// Also runs free pads (random drills from a pool, in rounds). Works in phone, TV and audio-only modes.
+import { h, fmtTime } from '../ui/dom.js';
+import * as L from '../content/library.js';
+import * as S from '../core/store.js';
+import { COACHES, ME_STYLE } from '../../data/coaches.js';
+import { TIME_CALLS } from '../../data/cues.js';
+import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
+import { createScene, scheduleRep, pruneScene, currentCall, PACES, fwdOf } from '../engine/choreo.js';
+import { parseSequence, mirrorText } from '../core/notation.js';
+import { makeRng, freshSeed } from '../core/rng.js';
+import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
+import { speak, stopSpeech, onSubtitle, speakLines } from '../core/voice.js';
+import { CueEngine } from '../core/cues.js';
+import { makeTimeline, stateAt, events as timelineEvents } from '../core/timer.js';
+import { View } from './view.js';
+import { displayMode } from '../ui/views.js';
+
+const DEMO_SLOW = 0.35;
+
+export class Player {
+  constructor(opts) {
+    this.o = opts;
+    this.s = S.settings();
+    this.mode = opts.mode; // 'play' | 'learn' | 'demo' | 'free'
+    this.lesson = opts.lesson || null;
+    this.rng = makeRng(freshSeed());
+    this.audioMode = displayMode() === 'audio';
+    this.tv = displayMode() === 'tv';
+    this.mirror = !!this.s.southpaw;
+    this.paused = false;
+    this.closed = false;
+    this.speed = 1;
+    this.st = 0; // scene time
+    this.stats = { reps: 0, defences: 0, punches: 0 };
+    this.used = new Map();
+    this.cues = new CueEngine({ rng: () => this.rng.next(), min: this.s.cueMin, max: this.s.cueMax });
+    const coachId = opts.coach || (this.lesson ? (COACHES[(this.s.coachSwap || {}).all] ? this.s.coachSwap.all : this.lesson.coach) : 'eli');
+    this.coach = COACHES[coachId] || COACHES.eli;
+  }
+
+  // ---------- DOM ----------
+  open() {
+    unlockAudio();
+    const root = h('div', { class: 'player', role: 'dialog', 'aria-label': 'Training player' });
+    this.root = root;
+    this.stageEl = h('div', { style: { position: 'absolute', inset: 0 } });
+    root.append(this.stageEl);
+    this.flashEl = h('div', { class: 'flash' });
+    this.titleEl = h('div', { class: 'p-title' });
+    this.clockEl = h('div', { class: 'p-clock' }, h('div', { class: 't' }, ''), h('div', { class: 'r' }, ''));
+    this.callEl = h('div', { class: 'p-call', 'aria-live': 'assertive' });
+    this.subEl = h('div', { class: 'p-sub', 'aria-live': 'polite' });
+    this.phaseEl = h('div', { class: 'p-phase' });
+    this.slowEl = h('div', { class: 'p-slow hidden' }, 'SLOW MOTION');
+    this.barEl = h('div', { class: 'p-bar' });
+    this.centerEl = h('div', { class: 'p-center hidden' });
+    this.pausedEl = h('div', { class: 'p-paused hidden' }, 'PAUSED');
+    root.append(this.flashEl, h('div', { class: 'p-top' }, this.titleEl, this.clockEl), this.callEl, this.subEl, this.phaseEl, this.slowEl, this.pausedEl, this.barEl, this.centerEl);
+    if (this.audioMode) {
+      root.classList.add('audio');
+      this.audioEl = h('div', { class: 'p-audio' }, h('div', null, h('div', { class: 'muted' }, 'AUDIO-ONLY MODE · you can turn the screen off'), h('div', { class: 'big' }, ''), h('div', { class: 'muted small' }, 'The coach calls everything by voice.')));
+      root.append(this.audioEl);
+    }
+    document.body.append(root);
+    document.body.style.overflow = 'hidden';
+    if (!this.audioMode) {
+      this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, env: 'gym' });
+    }
+    this.subTimer = null;
+    onSubtitle((text) => this.subtitle(text));
+    this.onKey = (e) => this.key(e);
+    addEventListener('keydown', this.onKey);
+    this.onVis = () => { if (!document.hidden) this.wake(); };
+    document.addEventListener('visibilitychange', this.onVis);
+    this.onResize = () => this.view && this.view.resize();
+    addEventListener('resize', this.onResize);
+    this.wake();
+    if (this.audioMode) startKeepAlive();
+    this.title(this.lesson ? this.lesson.name : (this.o.title || 'Free pads'), '');
+    this.lastMs = performance.now();
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    this.interval = setInterval(() => { if (document.hidden || this.audioMode) this.step(false); }, 80);
+    // start the flow
+    if (this.mode === 'learn' || this.mode === 'demo') this.startDemo({});
+    else if (this.mode === 'free') this.startSession(this.freeTimeline());
+    else this.startSession(this.lessonTimeline());
+  }
+
+  close(reason) {
+    if (this.closed) return;
+    this.closed = true;
+    cancelAnimationFrame(this.raf);
+    clearInterval(this.interval);
+    clearTimeout(this.autoTimer);
+    removeEventListener('keydown', this.onKey);
+    removeEventListener('resize', this.onResize);
+    document.removeEventListener('visibilitychange', this.onVis);
+    stopSpeech();
+    stopKeepAlive();
+    onSubtitle(null);
+    try { if (this.lock) this.lock.release(); } catch (e) { /* */ }
+    if (this.view) this.view.dispose();
+    this.root.remove();
+    document.body.style.overflow = '';
+    if (this.o.onClose) this.o.onClose(reason);
+  }
+
+  async wake() {
+    try { if ('wakeLock' in navigator && !document.hidden) this.lock = await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed: fine */ }
+  }
+
+  title(main, sub) { this.titleEl.replaceChildren(h('b', null, main), sub ? h('span', null, sub) : ''); }
+  clock(t, r) { this.clockEl.firstChild.textContent = t; this.clockEl.lastChild.textContent = r; }
+  setBar(buttons) {
+    this.barEl.replaceChildren(...buttons.filter(Boolean).map(([label, fn, cls]) => h('button', { class: 'btn ' + (cls || ''), onclick: (e) => { e.stopPropagation(); unlockAudio(); fn(); } }, label)));
+  }
+  panel(...kids) {
+    this.centerEl.replaceChildren(h('div', { class: 'p-panel' }, ...kids));
+    this.centerEl.classList.remove('hidden');
+    const b = this.centerEl.querySelector('.btn.primary, .btn.gold');
+    if (b) setTimeout(() => b.focus(), 30);
+  }
+  hidePanel() { this.centerEl.classList.add('hidden'); this.centerEl.replaceChildren(); }
+  subtitle(text) {
+    const show = this.tv || this.s.subtitles || this.audioMode || !this.s.voiceOn;
+    if (!show) return;
+    const t = this.mirror ? mirrorText(text) : text;
+    this.subEl.textContent = t;
+    clearTimeout(this.subTimer);
+    this.subTimer = setTimeout(() => { this.subEl.textContent = ''; }, Math.max(1600, t.split(' ').length * 420));
+  }
+  say(text, priority = 'info', extra = {}) {
+    const t = this.mirror ? mirrorText(text) : text;
+    return speak(t, { priority, coach: this.coach, ...extra });
+  }
+
+  key(e) {
+    if (e.key === 'Escape') { e.preventDefault(); this.close('exit'); return; }
+    const panelOpen = !this.centerEl.classList.contains('hidden');
+    if ((e.key === ' ' || e.key === 'Enter') && !panelOpen) {
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON' && e.key === 'Enter') return;
+      e.preventDefault();
+      if (this.phase === 'demo') this.endDemo(); else this.togglePause();
+    }
+    if (e.key === 'ArrowRight' && this.phase === 'demo') this.endDemo();
+    if ((e.key === 'l' || e.key === 'L') && this.phase === 'session') this.toggleLabels();
+  }
+
+  // ---------- main loop ----------
+  frame() {
+    if (this.closed) return;
+    this.step(!document.hidden && !this.audioMode);
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+  step(render) {
+    const ms = performance.now();
+    const dt = Math.min(document.hidden ? 1.5 : 0.1, (ms - this.lastMs) / 1000);
+    this.lastMs = ms;
+    if (!this.paused && dt > 0) this.st += dt * this.speed;
+    if (this.sc) {
+      if (this.phase === 'demo') this.updateDemo();
+      else if (this.phase === 'session') this.updateSession();
+      else if (this.phase === 'idle' && this.sc && !this.paused) { /* coach keeps bouncing */ }
+      this.dispatch();
+      this.showCall();
+      if (render && this.view) this.render();
+      if ((this.pruneAt || 0) < this.st) { pruneScene(this.sc, this.st); this.pruneAt = this.st + 2; }
+    }
+  }
+  render() {
+    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor };
+    if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.coach.style, meStyle, mirror: this.mirror, arrows: this.arrowsOn });
+    else this.view.fp(this.sc, this.st, { coachStyle: this.coach.style, gloveColor: this.s.gloveColor, mirror: this.mirror, labelsOff: this.labelsOff });
+  }
+  dispatch() {
+    const sc = this.sc;
+    const look = (document.hidden || this.audioMode ? 1.6 : 0.15) * this.speed;
+    const a = this.lastSound ?? -1, b = this.st + look;
+    if (!this.paused) {
+      for (const s of sc.sounds) if (s.t > a && s.t <= b) play(s.name, s, audioNow() + Math.max(0, (s.t - this.st) / this.speed));
+      this.lastSound = b;
+    }
+    const a2 = this.lastSpeech ?? -1;
+    if (!this.paused && this.speed >= 1) {
+      for (const sp of sc.speech) {
+        if (sp.t > a2 && sp.t <= this.st + 0.02) {
+          if (this.labelsOff && !this.audioMode && sp.kind !== 'combo') continue;
+          this.say(sp.text, 'call', { subtitle: this.audioMode || this.tv });
+        }
+      }
+    }
+    this.lastSpeech = this.st + 0.02;
+  }
+  showCall() {
+    const c = this.sc ? currentCall(this.sc, this.st) : null;
+    const text = c && !(this.labelsOff && !this.audioMode) ? (this.mirror ? mirrorText(c.text) : c.text) : (this.overrideCall || '');
+    const kind = c ? c.kind : 'info';
+    if (text !== this.lastCallText) {
+      this.callEl.textContent = text;
+      this.callEl.className = 'p-call k-' + kind + ' pop';
+      void this.callEl.offsetWidth;
+      this.lastCallText = text;
+      if (this.audioEl) this.audioEl.querySelector('.big').textContent = text;
+    }
+  }
+
+  newScene(guard) {
+    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high') });
+    this.st = 0; this.lastSound = -1; this.lastSpeech = -1; this.pruneAt = 0;
+  }
+
+  // ---------- DEMO ----------
+  startDemo({ slowOnly = false, after = 'keys' }) {
+    const l = this.lesson;
+    this.hidePanel();
+    this.phase = 'demo';
+    this.root.classList.add('demo');
+    this.afterDemo = after;
+    this.camMode = 'side';
+    this.labelsOff = false;
+    this.newScene(l.guard);
+    const alts = l.alts.slice(0, 3);
+    let t = 1.0;
+    if (!slowOnly) {
+      for (const beats of alts) { t = scheduleRep(this.sc, beats, t, { pace: l.pace, reaction: 0.6 }); t += 0.7; }
+      t += 0.3;
+    }
+    this.slowStart = t;
+    for (const beats of alts) { t = scheduleRep(this.sc, beats, t + 0.3, { pace: 'medium', reaction: 0.7, arrows: true, speakCombos: false }); t += 0.6; }
+    this.sc.speech = this.sc.speech.filter((s) => s.t < this.slowStart);
+    this.demoEnd = t + 0.4;
+    this.title(l.name, 'Demo');
+    this.phaseEl.textContent = slowOnly ? 'Slow motion' : 'Demo · full speed';
+    this.setBar([['Skip ▸▸', () => this.endDemo(), 'skip'], ['Replay', () => this.startDemo({ slowOnly: false, after })], ['✕', () => this.close('exit')]]);
+    this.say(slowOnly ? `${l.name}. Slow motion.` : `${l.name}. Watch it at full speed, then in slow motion.`, 'info');
+    this.slowSaid = slowOnly;
+  }
+  updateDemo() {
+    const slow = this.st >= this.slowStart - 0.25;
+    this.speed = slow ? DEMO_SLOW : 1;
+    this.arrowsOn = slow;
+    this.slowEl.classList.toggle('hidden', !slow);
+    this.phaseEl.textContent = slow ? 'Slow motion · arrows: feet, hips, hands, head, back to guard' : 'Demo · full speed';
+    if (slow && !this.slowSaid) { this.slowSaid = true; this.say('Slow motion. Watch the feet, the hips and the hands, and how they come back to guard.', 'info'); }
+    this.clock('', '');
+    if (this.st >= this.demoEnd) this.endDemo();
+  }
+  endDemo() {
+    if (this.phase !== 'demo') return;
+    this.speed = 1; this.slowEl.classList.add('hidden'); this.arrowsOn = false;
+    this.phase = 'idle';
+    stopSpeech();
+    if (this.afterDemo === 'breakdown') this.showBreakdown(); else this.showKeys();
+  }
+
+  // ---------- KEY POINTS & BREAKDOWN ----------
+  showKeys() {
+    const l = this.lesson, sc = l.script;
+    this.phase = 'idle';
+    this.phaseEl.textContent = 'Key points';
+    this.setBar([['✕', () => this.close('exit')]]);
+    const fix = (t) => (this.mirror ? mirrorText(t) : t);
+    this.panel(
+      h('h2', null, l.name),
+      l.note ? h('p', { class: 'muted' }, fix(l.note)) : null,
+      h('ol', null, (sc.key || []).map((k) => h('li', null, fix(k)))),
+      h('p', null, h('b', null, 'Common mistake: '), fix(sc.mistake)),
+      h('div', { class: 'cue' }, `“${fix(sc.cue)}”`),
+      h('p', null, h('b', null, 'Why it works: '), fix(sc.why)),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: () => this.go() }, '▶ Start drill'),
+        h('button', { class: 'btn', onclick: () => { this.cancelAuto(); this.showBreakdown(); } }, 'Full breakdown'),
+        h('button', { class: 'btn', onclick: () => { this.cancelAuto(); this.startDemo({ after: 'keys' }); } }, 'Replay demo'),
+        h('button', { class: 'btn', onclick: () => { this.cancelAuto(); this.startDemo({ slowOnly: true, after: 'keys' }); } }, 'Slow motion')),
+      h('p', { class: 'muted small', id: 'autonote' }, 'Starts by itself when the coach finishes. Tap anything to stay here.'));
+    this.centerEl.onclick = (e) => { if (e.target === this.centerEl) this.cancelAuto(); };
+    const lines = ['Key points.', ...(sc.key || []), `Common mistake: ${sc.mistake}`, `The cue: ${sc.cue}`, `Why it works: ${sc.why}`];
+    const spoke = this.say(lines[0], 'call');
+    lines.slice(1).forEach((x, i) => this.say(x, 'info', i === lines.length - 2 ? { onend: () => this.armAuto(2500) } : {}));
+    this.armAuto(spoke ? 45000 : 26000);
+  }
+  armAuto(ms) {
+    if (this.autoCancelled) return;
+    clearTimeout(this.autoTimer);
+    this.autoTimer = setTimeout(() => { if (!this.closed && this.phase === 'idle' && !this.autoCancelled) this.go(); }, ms);
+  }
+  cancelAuto() {
+    this.autoCancelled = true; clearTimeout(this.autoTimer);
+    const n = this.centerEl.querySelector('#autonote'); if (n) n.remove();
+  }
+  showBreakdown() {
+    const l = this.lesson;
+    this.cancelAuto();
+    stopSpeech();
+    this.phase = 'idle';
+    this.phaseEl.textContent = 'Full breakdown';
+    const fix = (t) => (this.mirror ? mirrorText(t) : t);
+    this.panel(
+      h('h2', null, 'Full breakdown · ' + l.name),
+      h('div', { class: 'bd' }, L.breakdown(l).map((s) => [h('h4', null, s.title), s.lines.map((t) => h('p', null, fix(t)))])),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: () => this.go() }, '▶ Start drill'),
+        h('button', { class: 'btn', onclick: () => this.startDemo({ after: 'breakdown' }) }, 'Replay demo'),
+        h('button', { class: 'btn', onclick: () => this.startDemo({ slowOnly: true, after: 'breakdown' }) }, 'Slow motion'),
+        h('button', { class: 'btn', onclick: () => this.showKeys() }, 'Key points')));
+  }
+  go() {
+    this.cancelAuto();
+    stopSpeech();
+    this.hidePanel();
+    this.startSession(this.lessonTimeline());
+  }
+
+  // ---------- SESSION (my turn / free pads) ----------
+  lessonTimeline() {
+    const p0 = this.lesson.pace === 'fast' ? 'fast' : (this.s.pace || 'medium');
+    const W = L.PAD_PLAN;
+    return makeTimeline([
+      { type: 'prep', dur: 4 },
+      { type: 'work', dur: W.medium, pace: p0, label: p0.toUpperCase(), fb: 0.6 },
+      { type: 'rest', dur: W.rest, next: 'FAST' },
+      { type: 'work', dur: W.fast, pace: 'fast', label: 'FAST', fb: 1, quick: true },
+      { type: 'rest', dur: W.rest, next: 'MIXED · under pressure' },
+      { type: 'work', dur: W.mixed, pace: 'medium', label: 'MIXED', fb: 1.2, mix: true },
+    ], { warn: 10 });
+  }
+  freeTimeline() {
+    const n = this.o.rounds || 3;
+    const segs = [{ type: 'prep', dur: 5 }];
+    for (let i = 1; i <= n; i++) {
+      segs.push({ type: 'work', dur: this.s.roundLen, pace: i === n ? 'fast' : (this.s.pace || 'medium'), label: `ROUND ${i}/${n}`, fb: 1, mix: true, free: true });
+      if (i < n) segs.push({ type: 'rest', dur: this.s.restLen, next: `ROUND ${i + 1}` });
+    }
+    return makeTimeline(segs, { warn: 10 });
+  }
+  startSession(tl) {
+    this.hidePanel();
+    this.phase = 'session';
+    this.root.classList.remove('demo');
+    this.camMode = 'fp';
+    this.labelsOff = !!this.s.labelsOff;
+    this.speed = 1;
+    const guard = this.lesson ? this.lesson.guard : (this.o.pool && this.o.pool[0] ? this.o.pool[0].guard : 'high');
+    this.newScene(guard);
+    this.tl = tl;
+    this.tlEvents = timelineEvents(tl);
+    this.sessT0 = 0.5;
+    this.lastEvT = -1;
+    this.nextRepT = null;
+    this.altIdx = 0;
+    this.cues.reset(0);
+    this.segIdx = -1;
+    this.phaseEl.textContent = '';
+    this.setBar([['Pause', () => this.togglePause()], ['Labels', () => this.toggleLabels()], ['Skip ▸', () => this.skipSeg()], ['✕', () => this.close('exit')]]);
+    if (this.lesson) this.title(this.lesson.name, 'My turn · first person');
+    else this.title(this.o.title || 'Free pads', `${this.o.pool.length} drills in the mix`);
+    this.say(this.lesson ? 'Your turn. Hands up.' : `${this.o.title || 'Free pads'}. Hands up.`, 'info');
+    S.setLast(location.hash.slice(2), (this.lesson ? this.lesson.name : this.o.title || 'Free pads'));
+  }
+  sessTime() { return this.st - this.sessT0; }
+  updateSession() {
+    const T = this.sessTime();
+    const stt = stateAt(this.tl, T);
+    // timeline sounds & calls
+    const look = document.hidden || this.audioMode ? 1.5 : 0.12;
+    for (const e of this.tlEvents) {
+      if (e.t > this.lastEvT && e.t <= T + look && !this.paused) {
+        if (e.name === 'bell') play('bell', { rings: e.rings }, audioNow() + Math.max(0, e.t - T));
+        else if (e.name === 'clapper') { play('clapper', {}, audioNow() + Math.max(0, e.t - T)); this.later(e.t - T, () => this.say(TIME_CALLS.ten, 'cue')); }
+        else if (e.name === 'countdown') play('countdown', {}, audioNow() + Math.max(0, e.t - T));
+        else if (e.name === 'call') this.later(e.t - T, () => this.say(e.text === 'tenRest' ? 'Ten seconds. Get ready.' : TIME_CALLS[e.text], e.text === 'tenRest' ? 'info' : 'cue'));
+      }
+    }
+    if (!this.paused) this.lastEvT = T + look;
+    if (stt.done) { this.endSession(); return; }
+    const seg = stt.seg;
+    if (stt.index !== this.segIdx) this.enterSeg(stt.index, seg);
+    // clock
+    const lab = seg.type === 'work' ? seg.label : seg.type === 'rest' ? 'REST' : 'GET SET';
+    this.clock(fmtTime(stt.remaining), lab);
+    if (seg.type !== 'work') {
+      this.overrideCall = seg.type === 'rest' ? `REST ${Math.ceil(stt.remaining)}` : Math.ceil(stt.remaining) <= 3 ? String(Math.ceil(stt.remaining)) : 'GET SET';
+      return;
+    }
+    this.overrideCall = '';
+    // keep reps scheduled ~2.5 s ahead, inside this work period
+    const segEndSt = this.sessT0 + seg.t1;
+    if (this.nextRepT === null || this.nextRepT < this.sessT0 + seg.t0 + 0.9) this.nextRepT = Math.max(this.st + 0.3, this.sessT0 + seg.t0 + 0.9);
+    while (this.nextRepT < this.st + 2.5 && this.nextRepT < segEndSt - 1.2) {
+      const ok = this.scheduleNext(seg, segEndSt);
+      if (!ok) break;
+    }
+    // constant cues
+    if (this.s.cuesOn) {
+      const l = this.currentLesson || this.lesson;
+      const line = this.cues.tick(T, { guard: l?.guard, school: l?.school, types: l?.types });
+      if (line) this.say(line, 'cue');
+    }
+  }
+  later(dt, fn) { setTimeout(() => { if (!this.closed && !this.paused) fn(); }, Math.max(0, dt * 1000)); }
+  enterSeg(i, seg) {
+    this.segIdx = i;
+    if (seg.type === 'rest') {
+      this.nextRepT = null;
+      const lines = ['Rest.', seg.next ? `Next: ${seg.next.toLowerCase()}.` : '', 'One long slow breath. Drop the shoulders.'];
+      if (this.o.mode === 'free' && this.cornerTip()) lines.push(this.cornerTip());
+      this.say(lines.filter(Boolean).join(' '), 'info');
+      this.phaseEl.textContent = seg.next ? 'Next: ' + seg.next : 'Rest';
+    } else if (seg.type === 'work') {
+      this.phaseEl.textContent = seg.mix ? (seg.free ? 'Free pads' : 'Mixed with other drills') : seg.label === 'FAST' ? 'Fight speed' : 'Your speed';
+      if (i > 1) this.say(seg.mix && !seg.free ? 'Mixed. Anything can come. Stay calm, eyes open.' : seg.label === 'FAST' ? 'Fast now. Fight speed.' : 'Box!', 'info');
+    } else {
+      this.say('Get set.', 'info');
+    }
+  }
+  cornerTip() {
+    const top = [...this.used.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (!top) return '';
+    const l = L.lesson(top[0]);
+    return l ? `Remember: ${l.script.cue}` : '';
+  }
+  skipSeg() {
+    const stt = stateAt(this.tl, this.sessTime());
+    if (stt.done || !stt.seg) return;
+    const jump = stt.seg.t1 - this.sessTime() - 0.05;
+    this.sessT0 -= jump; // move the session clock forward
+    this.lastEvT = this.sessTime();
+    this.nextRepT = null;
+    stopSpeech();
+  }
+
+  pickLesson(seg) {
+    const own = this.lesson;
+    if (!seg.mix && own) return own;
+    const pool = this.o.pool && this.o.pool.length ? this.o.pool : (own ? L.pool({ guard: own.guard, level: Math.max(own.level, this.s.level) }) : L.pool({ level: this.s.level }));
+    if (own && this.rng.chance(0.4)) return own;
+    // avoid immediate repeats
+    for (let k = 0; k < 6; k++) {
+      const c = this.rng.pick(pool);
+      if (c && c.id !== this.lastPickId) return c;
+    }
+    return this.rng.pick(pool) || own;
+  }
+  scheduleNext(seg, segEndSt) {
+    const l = this.pickLesson(seg);
+    if (!l) return false;
+    this.currentLesson = l;
+    let beats;
+    if (l.continuous) beats = this.rng.pick(l.alts);
+    else if (l.id === (this.lesson && this.lesson.id)) beats = l.alts[this.altIdx++ % l.alts.length];
+    else beats = this.rng.pick(l.alts);
+    const est = 0.5 * beats.length + 0.8;
+    if (this.nextRepT + est > segEndSt - 0.4) { this.nextRepT = segEndSt + 99; return false; }
+    // pace: continuous drills speed up through the period
+    const segT = this.nextRepT - this.sessT0 - seg.t0;
+    let pace = seg.pace;
+    if (l.continuous && segT > seg.dur * 0.5) pace = 'fast';
+    if (!seg.mix && l.pace === 'fast') pace = 'fast';
+    const reaction = Math.max(0.35, this.s.reaction * (pace === 'fast' ? 0.85 : 1));
+    const opts = { pace, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode };
+    if (seg.mix && l.id !== this.lastPickId && (this.labelsOff || this.audioMode)) { /* name not shown */ }
+    if (seg.mix && this.lesson && l.id !== this.lesson.id) this.title(this.lesson.name, `Mixed: ${l.name}`);
+    else if (seg.free) this.title(this.o.title || 'Free pads', l.name);
+    let end = scheduleRep(this.sc, beats, this.nextRepT, opts);
+    this.stats.reps += 1;
+    this.stats.defences += beats.filter((b) => b.type === 'incoming' || b.type === 'sim').length;
+    this.stats.punches += beats.filter((b) => b.type === 'hit' || b.type === 'sim').length;
+    this.used.set(l.id, (this.used.get(l.id) || 0) + 1);
+    this.lastPickId = l.id;
+    // the coach fires back like a real opponent
+    const last = beats[beats.length - 1];
+    const fb = Math.min(0.9, this.s.fireBack * (seg.fb ?? 1));
+    if (last && (last.type === 'hit' || last.type === 'sim') && this.rng.chance(fb) && end + 1.5 < segEndSt) {
+      const combo = last.type === 'sim' ? [last.mine] : beats.filter((b) => b.step === last.step && b.type === 'hit').map((b) => b.punch);
+      const stayed = seg.mix && !last.move && this.rng.chance(0.15);
+      const seq = stayed ? (POSITION_REPLIES.stayed[l.guard] || POSITION_REPLIES.stayed.other) : replyFor(combo, l.guard, this.rng.int(0, 1)).seq;
+      const rb = parseSequence(seq).beats;
+      if (rb.length) end = scheduleRep(this.sc, rb, end - 0.12, { ...opts, pace });
+      this.stats.defences += rb.filter((b) => b.type === 'incoming').length;
+    }
+    // walk back to the middle of the space if we have drifted
+    const me = this.sc.me.lastRoot(), co = this.sc.coach.lastRoot();
+    const mid = [(me.x + co.x) / 2, (me.z + co.z) / 2];
+    if (Math.hypot(mid[0], mid[1] - 50) > 60) {
+      const dx = -mid[0] * 0.8, dz = (50 - mid[1]) * 0.8;
+      this.sc.me.moveRoot(end + 0.1, 0.9, { x: me.x + dx, z: me.z + dz, rot: me.rot }, { lift: 5 });
+      this.sc.coach.moveRoot(end + 0.1, 0.9, { x: co.x + dx, z: co.z + dz, rot: co.rot }, { lift: 5 });
+      end += 1.0;
+    }
+    const pc = PACES[pace];
+    const gap = l.continuous ? 0.3 : this.rng.range(pc.repGap[0], pc.repGap[1]);
+    this.nextRepT = end + gap;
+    return true;
+  }
+  toggleLabels() {
+    this.labelsOff = !this.labelsOff;
+    this.subtitle(this.labelsOff ? 'Labels off: read his body.' : 'Labels on.');
+  }
+  togglePause() {
+    if (this.phase !== 'session') return;
+    this.paused = !this.paused;
+    this.pausedEl.classList.toggle('hidden', !this.paused);
+    if (this.paused) stopSpeech();
+    this.setBar([[this.paused ? 'Resume' : 'Pause', () => this.togglePause(), this.paused ? 'primary' : ''], ['Labels', () => this.toggleLabels()], ['Skip ▸', () => this.skipSeg()], ['✕', () => this.close('exit')]]);
+  }
+  endSession() {
+    if (this.phase !== 'session') return;
+    this.phase = 'idle';
+    this.overrideCall = '';
+    this.clock('', '');
+    const mins = this.tl.total / 60;
+    const rounds = this.tl.rounds;
+    if (this.lesson) S.markDone(this.lesson.id, { kind: 'pads', mins, rounds, title: this.lesson.name });
+    else S.markDone(this.o.doneId || 'free-pads', { kind: 'free', mins, rounds, title: this.o.title || 'Free pads' });
+    this.say('Time! Good work.', 'call');
+    this.showRate();
+  }
+
+  // ---------- RATE ----------
+  showRate() {
+    const l = this.lesson;
+    this.setBar([['✕', () => this.close('done')]]);
+    const st = h('p', { class: 'muted' }, `${this.stats.reps} reps · ${this.stats.punches} punches · ${this.stats.defences} defences`);
+    if (!l) {
+      const top = [...this.used.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => L.lesson(id)).filter(Boolean);
+      this.panel(h('h2', null, 'Session done'), st,
+        top.length ? h('p', null, 'Most used: ', top.map((x) => x.name).join(', ')) : null,
+        h('p', { class: 'muted small' }, 'Drink water. Cool down with a slow walk and your mobility routine.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => { this.startSession(this.freeTimeline()); } }, 'Again'), h('button', { class: 'btn', onclick: () => this.close('done') }, 'Done')));
+      return;
+    }
+    const rate = h('div', { class: 'rate' });
+    const labels = ['', "Can't do it yet", 'Getting there', 'OK', 'Good', 'Automatic'];
+    const lab = h('p', { class: 'muted', style: { textAlign: 'center' } }, '1 = can’t do it yet · 5 = automatic');
+    const cur = S.masteryOf(l.id);
+    for (let r = 1; r <= 5; r++) {
+      rate.append(h('button', { class: r === cur ? 'on' : '', 'aria-label': `${r}: ${labels[r]}`, onclick: (e) => {
+        S.rateMastery(l.id, r);
+        rate.querySelectorAll('button').forEach((b) => b.classList.remove('on'));
+        e.currentTarget.classList.add('on');
+        lab.textContent = `${r}: ${labels[r]}.` + (r <= 3 ? ' It will come back in your needs-work list.' : '');
+      } }, String(r)));
+    }
+    const next = this.o.next ? this.o.next(l.id) : null;
+    this.panel(h('h2', null, 'How automatic is it?'), h('p', null, l.name), st, rate, lab,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: () => { this.hidePanel(); this.startSession(this.lessonTimeline()); } }, 'Again'),
+        next ? h('button', { class: 'btn gold', onclick: () => this.close('next:' + next.id) }, 'Next: ' + next.name) : null,
+        h('button', { class: 'btn', onclick: () => this.close('done') }, 'Done')));
+    this.say('How automatic was it? Rate it from one to five.', 'info');
+  }
+}
+
+export { fwdOf };

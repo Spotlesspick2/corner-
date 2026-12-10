@@ -1,0 +1,196 @@
+// CORNER app shell: hash router, breadcrumbs, TV/remote keyboard navigation, player launch.
+import { h, icon, clear, $ } from './ui/dom.js';
+import * as V from './ui/views.js';
+import { viewTimer } from './ui/timer.js';
+import * as L from './content/library.js';
+import * as S from './core/store.js';
+import { unlockAudio, setVolume } from './core/audio.js';
+import { initVoice, unlockVoice } from './core/voice.js';
+import { Player } from './player/player.js';
+import { GUARDS, SCHOOLS } from '../data/course.js';
+
+S.load();
+const settings = S.settings();
+initVoice(settings);
+setVolume(settings.sfxVolume);
+V.applyDisplay();
+if (V.displayMode() === 'audio') document.body.classList.add('audio');
+
+const main = $('main');
+const crumbs = $('.crumbs');
+let cleanup = null;
+let player = null;
+let lastViewRoute = null;
+let navCount = 0;
+
+// unlock audio + speech on the first tap/key (mobile browsers require a gesture)
+const unlock = () => { unlockAudio(); unlockVoice(); };
+addEventListener('pointerdown', unlock, { once: true, capture: true });
+addEventListener('keydown', unlock, { once: true, capture: true });
+
+function parseHash() {
+  const raw = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  const [path, qs] = raw.split('?');
+  return { parts: path.split('/').filter(Boolean), params: new URLSearchParams(qs || '') };
+}
+
+function renderView(v) {
+  if (cleanup) { try { cleanup(); } catch (e) { /* */ } cleanup = null; }
+  clear(main).append(v.el);
+  cleanup = v.cleanup || null;
+  document.title = v.title === 'CORNER' ? 'CORNER · boxing coach' : `${v.title} · CORNER`;
+  const c = crumbs;
+  clear(c);
+  c.append(h('a', { href: '#/' }, 'Home'));
+  for (const [label, href] of v.crumbs || []) {
+    c.append(h('span', { class: 'sep' }, '›'));
+    c.append(href ? h('a', { href }, label) : h('span', { class: 'cur' }, label));
+  }
+  document.body.classList.toggle('deep', (v.crumbs || []).length > 0);
+  scrollTo(0, 0);
+}
+
+function nextOf(id) {
+  const l = L.lesson(id);
+  if (!l) return null;
+  const pl = L.placesOf(l)[0];
+  if (!pl) return null;
+  const list = L.unitLessons(L.unit(pl.module, pl.unit), V.ctx());
+  const i = list.findIndex((x) => x.id === id);
+  return i >= 0 && i < list.length - 1 ? list[i + 1] : null;
+}
+
+function freePool(params) {
+  const c = V.ctx();
+  let pool;
+  const unitRef = params.get('unit');
+  if (unitRef) {
+    const [m, u] = unitRef.split('.');
+    const unit = L.unit(m, u);
+    pool = unit ? L.unitLessons(unit, c).filter((l) => l.kind === 'pads' && !l.continuous) : [];
+  } else {
+    pool = L.pool({ guard: params.get('guard') || '', school: params.get('school') || '', units: params.get('units') || '', beat: params.get('beat') || '',
+      level: params.get('level') || S.settings().level, needsWork: params.get('needsWork') === '1' }, c);
+  }
+  if (!pool.length) pool = L.pool({ level: S.settings().level });
+  return pool;
+}
+function freeTitle(params) {
+  const g = params.get('guard'), sch = params.get('school'), nw = params.get('needsWork');
+  if (nw) return 'Free pads · needs work';
+  if (params.get('unit')) { const [m, u] = params.get('unit').split('.'); return 'Mixed pads · ' + (L.unit(m, u)?.title || ''); }
+  if (g === 'philly' && params.get('beat') === 'incoming') return 'Philly counters';
+  if (params.get('units') === 'block-return') return 'High-guard block & return';
+  return 'Free pads' + (g ? ' · ' + GUARDS[g] : sch ? ' · ' + SCHOOLS[sch]?.short : '');
+}
+
+function openPlayer(opts, fallbackHref) {
+  if (player) player.close('replace');
+  const cameFromApp = navCount > 1;
+  player = new Player({
+    ...opts,
+    next: nextOf,
+    onClose: (reason) => {
+      player = null;
+      if (reason === 'replace') return;
+      if (reason && reason.startsWith('next:')) { location.replace('#/play/' + reason.slice(5)); return; }
+      if (cameFromApp && lastViewRoute) history.back();
+      else location.replace(fallbackHref);
+    },
+  });
+  player.open();
+}
+
+function route() {
+  navCount++;
+  const { parts, params } = parseHash();
+  const [a, b, c] = parts;
+  // player routes sit on top of the current view
+  if (a === 'play' || a === 'learn' || a === 'demo') {
+    const l = L.lesson(b);
+    if (!l) { renderView(V.viewNotFound()); return; }
+    if (!lastViewRoute) renderView(V.viewLesson(l.id));
+    S.setLast(`${a === 'demo' ? 'l' : a}/${l.id}`, l.name);
+    openPlayer({ mode: a, lesson: l }, '#/l/' + l.id);
+    return;
+  }
+  if (a === 'free') {
+    const pool = freePool(params);
+    if (!lastViewRoute) renderView(V.viewHome());
+    const title = freeTitle(params);
+    const coachCount = {};
+    for (const l of pool) coachCount[l.coach] = (coachCount[l.coach] || 0) + 1;
+    const coach = Object.entries(coachCount).sort((x, y) => y[1] - x[1])[0]?.[0] || 'eli';
+    openPlayer({ mode: 'free', pool, rounds: +(params.get('rounds') || 3), title, coach: (S.settings().coachSwap || {}).all || coach, doneId: 'free:' + (params.toString() || 'all') }, '#/');
+    return;
+  }
+  if (player) player.close('replace');
+  lastViewRoute = location.hash || '#/';
+  let v;
+  if (!a) v = V.viewHome();
+  else if (a === 'm' && b && c) v = V.viewUnit(b, c);
+  else if (a === 'm' && b) v = V.viewModule(b);
+  else if (a === 'l' && b) v = V.viewLesson(b);
+  else if (a === 'search') v = V.viewSearch(params);
+  else if (a === 'settings') v = V.viewSettings();
+  else if (a === 'timer') v = viewTimer();
+  else if (a === 'progress') v = V.viewProgress();
+  else if (a === 'today') v = V.viewToday();
+  else v = V.viewNotFound();
+  renderView(v);
+}
+
+addEventListener('hashchange', route);
+
+// ---------- keyboard / TV remote navigation ----------
+function focusables() {
+  return [...document.querySelectorAll('.top a, .top button, main a, main button, main input, main select')]
+    .filter((el) => el.offsetParent !== null && !el.disabled);
+}
+function moveFocus(dir) {
+  const els = focusables();
+  if (!els.length) return;
+  const cur = document.activeElement;
+  if (!cur || !els.includes(cur)) { (main.querySelector('.tile, .unit, .card a, .btn') || els[0]).focus(); return; }
+  const r = cur.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of els) {
+    if (el === cur) continue;
+    const q = el.getBoundingClientRect();
+    const x = q.left + q.width / 2, y = q.top + q.height / 2;
+    const dx = x - cx, dy = y - cy;
+    const along = dir === 'ArrowRight' ? dx : dir === 'ArrowLeft' ? -dx : dir === 'ArrowDown' ? dy : -dy;
+    const across = dir === 'ArrowRight' || dir === 'ArrowLeft' ? Math.abs(dy) : Math.abs(dx);
+    if (along <= 4) continue;
+    const score = along + across * 2.2;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (best) { best.focus(); best.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+}
+addEventListener('keydown', (e) => {
+  if (player) return; // the player handles its own keys
+  const tag = document.activeElement?.tagName;
+  const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  if (e.key.startsWith('Arrow') && !typing) { e.preventDefault(); moveFocus(e.key); }
+  else if (e.key === 'Escape') {
+    if (typing) { document.activeElement.blur(); return; }
+    if (location.hash && location.hash !== '#/') history.back();
+  } else if (e.key === '/' && !typing) { e.preventDefault(); location.hash = '#/search'; }
+});
+
+// ---------- top bar ----------
+$('.top').append(
+  h('a', { class: 'iconbtn', href: '#/search', 'aria-label': 'Search', title: 'Search' }, icon('search')),
+  h('a', { class: 'iconbtn', href: '#/settings', 'aria-label': 'Settings', title: 'Settings' }, icon('settings')));
+$('.back').addEventListener('click', () => history.back());
+$('.back').append(icon('back'));
+const brand = $('.brand');
+brand.replaceChildren(icon('glove', '#e0353f'), h('span', { class: 'word' }, 'CORNER'));
+
+// ---------- offline ----------
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* offline support unavailable */ }); });
+}
+
+route();
