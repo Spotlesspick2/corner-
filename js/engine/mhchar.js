@@ -3,6 +3,7 @@
 // painted, haired and dressed in code. Output matches buildHumanData's format.
 import { getBase, morph, jointAt, macroWeights } from './mhbase.js';
 import { V, noise3, fbm3 } from './sdf.js';
+import { buildBoots } from './boots.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -761,6 +762,11 @@ export function buildMH(style, ctx) {
         const sh0 = V.add(TJ[s + 'Sh'], [s === 'l' ? -3.2 : 3.2, -5.5, -0.5]);
         const q = V.sub(p, sh0);
         gArm = (Math.hypot(q[0] / 7.5, q[1] / 12, q[2] / 9.5) - 1) * 8;
+        // and nothing lateral of the strap above the armpit: the deltoid (front and back) is bare, so the
+        // armhole is one smooth curve and never meets the arm's own cut-off in a notch
+        const lat = (Math.abs(TJ[s + 'Sh'][0]) - 3.6 - Math.abs(p[0])) * 2.2 + 40 * (1 - sstep(TJ[s + 'Sh'][1] - 13, TJ[s + 'Sh'][1] - 8, p[1]));
+        const kk = 2.5, hh = clamp01(0.5 + 0.5 * (lat - gArm) / kk);
+        gArm = lat + (gArm - lat) * hh - kk * hh * (1 - hh);
         if (arm(v) > 0.5) gArm = -20;
       }
       g[v] = Math.min(gBot, gNeck, gArm);
@@ -776,32 +782,13 @@ export function buildMH(style, ctx) {
     kit.top = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, band: sh.edge, ...skinTop4(sh.Wt, sh.n) };
     covered.top = g;
   }
-  // boots: high-top boxing boots with a flat sole
+  // boots: high-top boxing boots lofted from the lower leg (see boots.js)
   {
     const yTop = 27;
     const g = new Float32Array(nV);
     for (let v = 0; v < nV; v++) g[v] = legLow(v) > 0.5 ? yTop - pos[v * 3 + 1] : -20;
-    const sh = shell(body, g, {
-      off: (p) => 0.55 + 0.35 * sstep(6, 1, p[1]),
-      smooth: 8, minOff: 0.35, hem: 0.6,
-      post: (Q, v) => { if (Q[v * 3 + 1] < 0.4) Q[v * 3 + 1] = Math.max(-0.1, Q[v * 3 + 1] * 0.3); },
-    });
-    const base = lin(style.shoes || '#f2f2f2');
-    const soleC = lum(base) > 0.4 ? lin('#2a2a2a') : lin('#e8e8e8');
-    const c = new Float32Array(sh.n * 3);
-    for (let v = 0; v < sh.n; v++) {
-      const p = [sh.pos[v * 3], sh.pos[v * 3 + 1], sh.pos[v * 3 + 2]];
-      let cc = fabric(p, base, 0.05);
-      if (p[1] < 1.6) cc = soleC;
-      const s = p[0] >= 0 ? 'l' : 'r';
-      const an = TJ[s + 'Ank'];
-      // laces down the front of the shin and instep
-      const lx = Math.abs(p[0] - an[0]);
-      if (p[2] > an[2] + 2.5 && lx < 1.6 && p[1] > 6 && p[1] < yTop - 1.5) cc = scl3(cc, ((p[1] * 1.6) % 1) < 0.45 ? 0.55 : 0.85);
-      if (sh.g[v] < 0.9) cc = scl3(cc, 0.8);
-      c[v * 3] = cc[0]; c[v * 3 + 1] = cc[1]; c[v * 3 + 2] = cc[2];
-    }
-    kit.boots = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, ...skinTop4(sh.Wt, sh.n) };
+    const b = buildBoots({ pos, idx: idxAll, Wt, nV, legW: legLow, TJ, yTop, base: lin(style.shoes || '#f2f2f2'), trim: lin(style.trim || '#cccccc') });
+    kit.boots = { pos: b.pos, nrm: b.nrm, idx: b.idx, col: b.col, ...skinTop4(b.Wt, b.n) };
     covered.boots = g;
   }
   // hair with volume (buzz and bald stay painted)

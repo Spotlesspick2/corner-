@@ -6,7 +6,7 @@ import { getModel, sweep } from './modelStore.js';
 import { loadBase } from './mhbase.js';
 
 // mhbase.js carries the version of assets/mh/human.b64.txt, so a new base mesh also rebuilds everything
-const SOURCES = ['./human.js', './sdf.js', './rig.js', './mhchar.js', './mhbase.js', '../../data/gloves.js'];
+const SOURCES = ['./human.js', './sdf.js', './rig.js', './mhchar.js', './boots.js', './mhbase.js', '../../data/gloves.js'];
 let versionP = null;
 function fnv(str) {
   let h = 0x811c9dc5;
