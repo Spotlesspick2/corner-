@@ -961,7 +961,7 @@ export function buildMH(style, ctx) {
     // nothing the neck mesh shares may move, or the seam would open
     const bodyV = new Uint8Array(nV);
     for (let i = 0; i < bodyTri.length; i++) bodyV[bodyTri[i]] = 1;
-    const piv = [0, -0.6, 0.9], a = 0.16, ca = Math.cos(a), sa = Math.sin(a);
+    const piv = [0, -0.6, 0.9], a = 0.18, ca = Math.cos(a), sa = Math.sin(a);
     const mouthIn = lin('#3a1414');
     for (let v = 0; v < nV; v++) {
       if (bodyV[v] || headW[v] < 0.35) continue;
@@ -971,15 +971,21 @@ export function buildMH(style, ctx) {
         const t = sstep(0.9, 1.6, frontAt(q[1]) - q[2]);
         col[v * 3] += (mouthIn[0] - col[v * 3]) * t; col[v * 3 + 1] += (mouthIn[1] - col[v * 3 + 1]) * t; col[v * 3 + 2] += (mouthIn[2] - col[v * 3 + 2]) * t;
       }
-      // below the lip line, in front of the hinge, fading out down the throat and toward the ears
+      // the lip seam: the rows either side of the slit stretch apart when the jaw drops, so shade them
+      // like the inside of the mouth (closed, they are the dark line where the lips meet)
       const ax = Math.abs(q[0]);
+      if (ax < LM.mouthW + 0.1 && q[1] < slit + 0.18 && q[1] > slit - 0.2 && q[2] > frontAt(q[1]) - 1.2) {
+        const t = 0.85 * sstep(LM.mouthW + 0.1, LM.mouthW * 0.55, ax);
+        col[v * 3] += (mouthIn[0] - col[v * 3]) * t; col[v * 3 + 1] += (mouthIn[1] - col[v * 3 + 1]) * t; col[v * 3 + 2] += (mouthIn[2] - col[v * 3 + 2]) * t;
+      }
+      // below the lip line, in front of the hinge, fading out down the throat and toward the ears
       const wy = sstep(slit + 0.06, slit - 0.22, q[1] + Math.max(0, ax - LM.mouthW) * 0.35);
       const wz = sstep(-0.2, 2.2, q[2]);
       const wn = sstep(0.35, 0.85, headW[v]);
       const wgt = wy * wz * wn;
       if (wgt <= 0) continue;
       const y = q[1] - piv[1], z = q[2] - piv[2];
-      const ny = y * ca + z * sa, nz = -y * sa + z * ca; // chin goes down and back
+      const ny = y * ca - z * sa, nz = y * sa + z * ca; // chin goes down and back (z is forward, y up)
       D[v * 3 + 1] = (ny - y) * wgt;
       D[v * 3 + 2] = (nz - z) * wgt;
     }

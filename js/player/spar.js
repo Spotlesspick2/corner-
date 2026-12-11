@@ -20,7 +20,8 @@ const ZONES = ['head-l', 'head-c', 'head-r', 'body-l', 'body-c', 'body-r'];
 
 export class SparPlayer extends Player {
   constructor(opts) {
-    super({ ...opts, mode: 'free', env: 'ring', title: 'Sparring' });
+    // a competition bout is a fight night in the hall; other sessions are a normal club night
+    super({ ...opts, mode: 'free', env: opts.spar?.session === 'competition' ? 'show' : 'ring', title: 'Sparring' });
     this.sp = opts.spar;
     this.bot = BOTS[this.sp.botId] || BOTS.hlynenko;
     this.brain = BRAINS[this.bot.id];
@@ -30,6 +31,7 @@ export class SparPlayer extends Player {
     this.followDelay = 0.45 - 0.22 * (this.tier.ringIQ ?? 0.5);
     this.session = SPAR_SESSIONS[this.sp.session] || SPAR_SESSIONS.competition;
     this.figStyle = { ...this.bot.look, gloveModel: 'pillow' };
+    this.figureSilent = true; // the voice is your corner, not the man in front of you
     // the corner does the talking: no pad-drill cue lines on top
     this.s = { ...this.s, cuesOn: false };
   }

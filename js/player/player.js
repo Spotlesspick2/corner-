@@ -197,7 +197,7 @@ export class Player {
   }
   render() {
     const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
-    const mouth = this.o.figure ? 0 : mouthLevel(this.coach && this.coach.id);
+    const mouth = this.o.figure || this.figureSilent ? 0 : mouthLevel(this.coach && this.coach.id);
     if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
     else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null, coachShift: this.ghost && !this.pinMe ? this.coachFollow() : null });
   }

@@ -890,7 +890,128 @@ function buildRingInto(grp, B, low, o) {
 // ---------- the HALL (sparring) ----------
 // An old municipal boxing hall at night: painted brick, honours boards, a balcony, a timber roof
 // on black trusses, a ring rig of warm lamps, bunting, folding chairs on risers and a full house.
+// A whiteboard with the night's sparring plan in marker (generic text only).
+function boardTex() {
+  return cached('board', () => {
+    const [c, g] = cvs(512, 340);
+    g.fillStyle = '#f4f4f0'; g.fillRect(0, 0, 512, 340);
+    const r = rng(5); g.strokeStyle = 'rgba(0,0,0,0.06)'; for (let i = 0; i < 40; i++) { g.beginPath(); g.moveTo(r() * 512, r() * 340); g.lineTo(r() * 512, r() * 340); g.stroke(); }
+    g.fillStyle = '#1b2a6b'; g.font = `700 40px ${FONT_COND}`; g.fillText('SPARRING', 28, 58);
+    g.fillStyle = '#222'; g.font = `600 28px ${FONT_COND}`;
+    ['3 x 3 min  -  1 min rest', 'Jab first. Hands home.', 'Body - head - body', 'Skip 3 rounds after'].forEach((t, i) => g.fillText(t, 34, 112 + i * 52));
+    g.strokeStyle = '#b11e2a'; g.lineWidth = 4; g.beginPath(); g.moveTo(28, 72); g.lineTo(220, 70); g.stroke();
+    g.fillStyle = '#9a9a9a'; g.fillRect(0, 326, 512, 14);
+    return toTex(c);
+  });
+}
+
+// A steel beam with heavy bags on chains and straps (classic, long, teardrop; optional tape repair band).
+function bagRow(batch, low, o) {
+  const { FLOOR, BY, BZ, top, blobs, bags, steelM, chainM } = o;
+  const capM = std(low, { color: '#121212', rough: 0.5 });
+  const tapeM = std(low, { color: '#9da1a6', rough: 0.35, metal: 0.2 });
+  batch.put(geo('box'), steelM, [0, BY, BZ], [0, 0, 0], [o.len, 16, 10], { cast: true });
+  for (const x of o.posts) batch.put(geo('cyl8'), steelM, [x, (BY + top) / 2, BZ], [0, 0, 0], [1.2, top - BY, 1.2]);
+  for (const b of bags) {
+    const yTop = FLOOR + b.top;
+    if (b.teardrop) {
+      batch.put(geo('sphere'), b.m, [b.x, yTop - 42, BZ], [0, 0, 0], [27, 40, 27], { cast: true });
+      batch.put(geo('cyl'), capM, [b.x, yTop - 4, BZ], [0, 0, 0], [8, 6, 8]);
+    } else {
+      batch.put(geo('capsule'), b.m, [b.x, yTop - b.h / 2, BZ], [0, 0, 0], [b.r * 2, b.h / 2, b.r * 2], { cast: true });
+      batch.put(geo('cyl'), capM, [b.x, yTop - b.r * 0.45, BZ], [0, 0, 0], [b.r * 0.86, 4, b.r * 0.86]);
+      if (b.tape) batch.put(geo('cyl'), tapeM, [b.x, yTop - b.h * 0.55, BZ], [0, 0, 0], [b.r + 0.4, 12, b.r + 0.4]);
+      if (b.band) for (const f of [0.18, 0.82]) batch.put(geo('cyl'), b.band, [b.x, yTop - b.h * f, BZ], [0, 0, 0], [b.r + 0.3, f < 0.5 ? 7 : 4, b.r + 0.3]);
+      for (const a of [0.8, 2.4, 3.9, 5.5]) batch.add(geo('cyl8'), chainM, between(V(b.x + Math.cos(a) * b.r * 0.8, yTop - b.r * 0.3, BZ + Math.sin(a) * b.r * 0.8), V(b.x, yTop + 26, BZ), 0.5));
+    }
+    batch.put(geo('cyl8'), chainM, [b.x, (yTop + 26 + BY) / 2, BZ], [0, 0, 0], [0.9, BY - yTop - 26, 0.9]);
+    blobs.push({ x: b.x, y: FLOOR, z: BZ, w: 70, d: 70 });
+  }
+}
+
+// Club night kit for the hall: a row of hanging bags, a double-end bag, speed-bag platforms,
+// mirrors, gloves on hooks, a bench, medicine balls, mats, the round timer and a few chairs.
+function clubKit(batch, grp, low, o) {
+  const { FLOOR, HX, HZ, CEIL, balY, balD, seats, blobs } = o;
+  const steelM = std(low, { color: '#1c1d20', rough: 0.55, metal: 0.6 });
+  const chainM = std(low, { color: '#8f949b', rough: 0.3, metal: 1 });
+  const LM = {};
+  const leather = (color, rough = 0.42) => LM[color + rough] || (LM[color + rough] = std(low, { color, rough, envI: 1.0 }));
+  const capM = std(low, { color: '#121212', rough: 0.5 });
+  // bag beam behind the far side of the ring, hung from the roof trusses
+  const BZ = -640, BY = FLOOR + 380;
+  bagRow(batch, low, { FLOOR, BY, BZ, top: CEIL - 120, blobs, len: 1340, posts: [-650, 0, 650], steelM, chainM, leather, bags: [
+    { x: -560, r: 18, h: 120, top: 195, m: leather('#1d1d20') },
+    { x: -290, r: 17, h: 170, top: 205, m: leather('#7a2127') },
+    { x: 290, teardrop: true, top: 200, m: leather('#8a6440', 0.5) },
+    { x: 560, r: 18, h: 120, top: 195, m: leather('#9c1c24', 0.45), tape: true },
+  ] });
+  // double-end bag (floor to ceiling cords) and a slip ball on a rope
+  const deX = -880, deZ = -330;
+  batch.put(geo('sphereLo'), leather('#b3122a', 0.4), [deX, FLOOR + 150, deZ], [0, 0, 0], [10, 11, 10], { cast: true });
+  batch.put(geo('cyl8'), chainM, [deX, (FLOOR + 161 + CEIL - 120) / 2, deZ], [0, 0, 0], [0.4, CEIL - 120 - FLOOR - 161, 0.4]);
+  batch.put(geo('cyl8'), chainM, [deX, FLOOR + 70, deZ], [0, 0, 0], [0.4, 140, 0.4]);
+  batch.put(geo('cyl'), steelM, [deX, FLOOR + 1, deZ], [0, 0, 0], [6, 2, 6]);
+  batch.put(geo('sphereLo'), leather('#1e1e20'), [880, FLOOR + 160, -330], [0, 0, 0], [9, 9, 9], { cast: true });
+  batch.put(geo('cyl8'), chainM, [880, (FLOOR + 169 + BY) / 2, -330], [0, 0, 0], [0.4, BY - FLOOR - 169, 0.4]);
+  batch.put(geo('box'), steelM, [880, BY, -330], [0, 0, 0], [30, 6, 6]);
+  // speed-bag platforms on the right wall
+  const woodM = std(low, { color: '#6a4a30', rough: 0.55 });
+  for (const z of [-560, -200]) {
+    batch.put(geo('box'), woodM, [HX - 3, FLOOR + 205, z], [0, 0, 0], [6, 70, 96]);
+    batch.put(geo('box'), woodM, [HX - 40, FLOOR + 238, z], [0, 0, 0], [74, 6, 74], { cast: true });
+    for (const s of [-30, 30]) batch.add(geo('box'), steelM, between(V(HX - 6, FLOOR + 185, z + s), V(HX - 40, FLOOR + 235, z + s), 2.5, 2.5));
+    batch.put(geo('sphereLo'), leather('#7a1a1f', 0.38), [HX - 46, FLOOR + 222, z], [0, 0, 0], [8.5, 12, 8.5], { cast: true });
+    batch.put(geo('cyl8'), steelM, [HX - 46, FLOOR + 234, z], [0, 0, 0], [1.2, 5, 1.2]);
+  }
+  // mirrors on the left wall (over the dado) with a black frame
+  const mirrorM = std(low, { color: '#4a5058', rough: 0.05, metal: 1, envI: 1.1 });
+  const frameM = std(low, { color: '#151517', rough: 0.4, metal: 0.4 });
+  for (let z = -620; z <= 260; z += 220) {
+    batch.put(geo('box'), mirrorM, [-HX + 3, FLOOR + 130, z], [0, 0, 0], [2, 196, 212]);
+    batch.put(geo('box'), frameM, [-HX + 4, FLOOR + 130, z + 108], [0, 0, 0], [3, 200, 4]);
+  }
+  batch.put(geo('box'), frameM, [-HX + 4, FLOOR + 230, -180], [0, 0, 0], [3, 4, 892]);
+  batch.put(geo('box'), frameM, [-HX + 4, FLOOR + 30, -180], [0, 0, 0], [3, 4, 892]);
+  // gloves hanging by their laces on a rail (right wall)
+  batch.put(geo('box'), steelM, [HX - 6, FLOOR + 178, 330], [0, 0, 0], [5, 4, 320]);
+  const gc = ['#b1122a', '#111111', '#1d3a8a', '#5a1a1e', '#f0f0ee', '#b1122a', '#111111', '#2a5a3a'];
+  gc.forEach((col, i) => {
+    const z = 200 + i * 38, m = leather(col, 0.35);
+    batch.put(geo('sphereLo'), m, [HX - 16, FLOOR + 150 - (i % 2) * 6, z], [0.2, 0, 0], [9, 12, 10]);
+    batch.put(geo('sphereLo'), m, [HX - 15, FLOOR + 146 - (i % 2) * 6, z + 14], [-0.2, 0, 0], [9, 12, 10]);
+    batch.put(geo('cyl8'), capM, [HX - 10, FLOOR + 166, z + 7], [0, 0, 0], [0.4, 20, 0.4]);
+  });
+  // whiteboard with the night's plan
+  const wb = new THREE.Mesh(geo('plane'), std(low, { map: boardTex(), rough: 0.25, envI: 0.6 }));
+  wb.scale.set(150, 100, 1); wb.position.set(HX - 3, FLOOR + 200, 620); wb.rotation.y = -Math.PI / 2; grp.add(wb);
+  batch.put(geo('box'), std(low, { color: '#b9bcc0', rough: 0.3, metal: 0.8 }), [HX - 3, FLOOR + 200, 620], [0, 0, 0], [2, 104, 154]);
+  // bench, towel and medicine balls by the mirrors
+  batch.put(geo('box'), woodM, [-HX + 70, FLOOR + 44, 560], [0, 0, 0], [38, 5, 200], { cast: true });
+  for (const z of [480, 640]) batch.put(geo('box'), steelM, [-HX + 70, FLOOR + 21, z], [0, 0, 0], [34, 42, 4]);
+  batch.put(geo('box'), std(low, { color: '#e9e6dc', rough: 0.95, bump: weaveTex(), bumpScale: 0.5 }), [-HX + 72, FLOOR + 47.5, 600], [0, 0.1, 0], [34, 2, 40]);
+  ['#4a3426', '#151517', '#7a1a1f'].forEach((col, i) => batch.put(geo('sphereLo'), leather(col, 0.6), [-HX + 150 + i * 32, FLOOR + 14, 720], [0, i, 0], [14, 14, 14], { cast: true }));
+  // stacked mats in the far corner
+  ['#1f3d7a', '#203f7e', '#1c3770', '#2a2a2c'].forEach((col, i) => batch.put(geo('box'), std(low, { color: col, rough: 0.7 }), [-900, FLOOR + 3 + i * 6, -1000 + i * 2], [0, 0.05 * i, 0], [110, 6, 200], { cast: i === 3 }));
+  // round timer on the balcony front
+  const tm = new THREE.Mesh(geo('plane'), basic({ map: timerTex(), color: new THREE.Color(1.8, 1.8, 1.8) }));
+  tm.scale.set(120, 45, 1); tm.position.set(-420, balY - 10, -HZ + balD + 4.5); grp.add(tm);
+  batch.put(geo('box'), frameM, [-420, balY - 10, -HZ + balD + 2], [0, 0, 0], [130, 54, 5]);
+  // water bottles on the apron at the corners, folding chairs by the ring
+  const bottleM = std(low, { color: '#d8e4ee', rough: 0.15, metal: 0.1, envI: 1.2 });
+  for (const [x, z] of [[-RING.half - 32, -RING.half - 22], [RING.half + 30, RING.half + 24], [-RING.half - 22, -RING.half - 34]]) {
+    batch.put(geo('cyl8'), bottleM, [x, 11, z], [0, 0, 0], [3.6, 22, 3.6]);
+    batch.put(geo('cyl8'), std(low, { color: '#1b3a8a', rough: 0.4 }), [x, 23, z], [0, 0, 0], [1.8, 3, 1.8]);
+  }
+  for (const [x, z, yaw] of [[-RING.half - 110, 120, Math.PI / 2], [-RING.half - 110, 190, Math.PI / 2], [RING.half + 110, -120, -Math.PI / 2], [RING.half + 120, 420, -Math.PI / 2 - 0.3]]) {
+    seats.push({ x, y: FLOOR, z, yaw, col: '#2a2b2e' });
+  }
+}
+
 export function buildHall(scene, low, opts = {}) {
+  // show: a fight night (crowd, judges, bunting, lighting rig). Otherwise the same hall on a
+  // normal club night: no crowd, bags, speed bags, mirrors and kit around the ring.
+  const show = !!opts.show;
   const grp = new THREE.Group();
   const B = new THREE.Group();
   const batch = new Batch();
@@ -1029,12 +1150,13 @@ export function buildHall(scene, low, opts = {}) {
   }
   // ringside tables (judges, timekeeper) with white cloths and a brass bell
   const clothM = std(low, { color: '#eeeeea', rough: 0.9, bump: weaveTex(), bumpScale: 0.3 });
-  const tables = [[0, -RING.half - 130, 0], [RING.half + 130, 0, Math.PI / 2], [-RING.half - 130, 0, -Math.PI / 2]];
+  const tables = show ? [[0, -RING.half - 130, 0], [RING.half + 130, 0, Math.PI / 2], [-RING.half - 130, 0, -Math.PI / 2]] : [];
   for (const [x, z, ry] of tables) batch.put(geo('box'), clothM, [x, FLOOR + 38, z], [0, ry, 0], [170, 76, 60], { cast: false });
-  batch.put(geo('dome'), std(low, { color: '#c9a24e', rough: 0.25, metal: 1 }), [60, FLOOR + 77, -RING.half - 130], [0, 0, 0], [8, 7, 8]);
+  if (show) batch.put(geo('dome'), std(low, { color: '#c9a24e', rough: 0.25, metal: 1 }), [60, FLOOR + 77, -RING.half - 130], [0, 0, 0], [8, 7, 8]);
 
   // seating on risers around the ring + the crowd
   const seats = [], people = [], blobs = [];
+  if (show) {
   const sides = [[0, -1], [0, 1], [-1, 0], [1, 0]];
   const riser = (r) => (r < 2 ? 0 : (r - 1) * 36);
   const riserM = std(low, { color: '#2a2320', rough: 0.85 });
@@ -1081,11 +1203,14 @@ export function buildHall(scene, low, opts = {}) {
       people.push({ x: px, y: FLOOR, z: pz, yaw, look: 0, scale: 1 });
     }
   }
+  }
+  if (!show) clubKit(batch, grp, low, { FLOOR, HX, HZ, CEIL, balY, balD, seats, blobs, rand });
   grp.add(chairsBuild(seats, low));
-  if (opts.crowd !== false) { const cg = crowdBuild(people, low, rand); if (cg) grp.add(cg); }
+  if (show && opts.crowd !== false) { const cg = crowdBuild(people, low, rand); if (cg) grp.add(cg); }
   if (!low) grp.add(blobsBuild(blobs, 0.5));
 
   // bunting: strings of red/white/blue pennants across the hall
+  if (show) {
   const flags = [];
   const strings = [];
   for (const zz of [-1000, -560, -120, 320, 760]) strings.push([V(-HX, FLOOR + 690, zz + 120), V(HX, FLOOR + 690, zz - 120)]);
@@ -1110,6 +1235,7 @@ export function buildHall(scene, low, opts = {}) {
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); im.frustumCulled = false;
     grp.add(im);
   }
+  }
   // pendant lamps over the seating (enamel domes with warm bulbs)
   const domeOut = std(low, { color: '#1f3a2c', rough: 0.4, metal: 0.3, side: THREE.DoubleSide });
   const bulbM = basic({ color: new THREE.Color(2.6, 2.1, 1.5) });
@@ -1120,7 +1246,17 @@ export function buildHall(scene, low, opts = {}) {
     batch.put(geo('cyl8'), steelM, [x, (FLOOR + 620 + CEIL - 120) / 2, z], [0, 0, 0], [0.6, CEIL - 120 - FLOOR - 620, 0.6]);
     batch.put(geo('sphereLo'), bulbM, [x, FLOOR + 598, z], [0, 0, 0], [9, 7, 9]);
   }
-  // ring light rig: square truss with sixteen warm cans
+  // ring light rig: square truss with sixteen warm cans (fight night); big enamel shades on a club night
+  if (!show) {
+    const shadeM = std(low, { color: '#24352b', rough: 0.45, metal: 0.3, side: THREE.DoubleSide });
+    const innerM = basic({ color: new THREE.Color(0.95, 0.85, 0.7), side: THREE.BackSide });
+    for (const [x, z] of [[-150, -150], [150, -150], [-150, 150], [150, 150]]) {
+      batch.put(geo('dome'), shadeM, [x, FLOOR + 480, z], [0, 0, 0], [42, 24, 42]);
+      batch.put(geo('dome'), innerM, [x, FLOOR + 479, z], [0, 0, 0], [40, 22, 40]);
+      batch.put(geo('sphereLo'), bulbM, [x, FLOOR + 479, z], [0, 0, 0], [8, 6, 8]);
+      batch.put(geo('cyl8'), steelM, [x, (FLOOR + 504 + CEIL - 120) / 2, z], [0, 0, 0], [0.6, CEIL - 120 - FLOOR - 504, 0.6]);
+    }
+  } else {
   const rigY = 420, rs = 280;
   const rigM = std(low, { color: '#141416', rough: 0.5, metal: 0.6 });
   for (const [x, z, w, d] of [[0, -rs, rs * 2 + 10, 10], [0, rs, rs * 2 + 10, 10], [-rs, 0, 10, rs * 2], [rs, 0, 10, rs * 2]]) {
@@ -1138,6 +1274,7 @@ export function buildHall(scene, low, opts = {}) {
         batch.put(geo('disc'), lensM, [x, rigY - 25.2, z], [Math.PI / 2, 0, 0], [8, 8, 1]);
       }
     }
+  }
   }
   batch.build(grp);
   grp.add(B);
@@ -1205,17 +1342,25 @@ export function buildPadRoom(scene, low, opts = {}) {
   const timer = new THREE.Mesh(geo('plane'), basic({ map: timerTex(), color: new THREE.Color(1.8, 1.8, 1.8) }));
   timer.scale.set(120, 45, 1); timer.position.set(HX - 3, FLOOR + 330, -100); timer.rotation.y = -Math.PI / 2; grp.add(timer);
   // ceiling: black, with LED strip lights in a grid
-  const ceil = new THREE.Mesh(geo('plane'), std(low, { color: '#121214', rough: 0.95 }));
+  const ceil = new THREE.Mesh(geo('plane'), std(low, { color: '#202124', rough: 0.95 }));
   ceil.scale.set(HX * 2, HZ * 2, 1); ceil.rotation.x = Math.PI / 2; ceil.position.y = CEIL; grp.add(ceil);
-  const ledM = basic({ color: new THREE.Color(2.2, 2.15, 2.05) });
+  const ledM = basic({ color: new THREE.Color(1.3, 1.27, 1.2) });
   const ledHousing = std(low, { color: '#202022', rough: 0.5, metal: 0.4 });
   for (const x of [-560, -280, 0, 280, 560]) {
-    batch.put(geo('box'), ledHousing, [x, CEIL - 3, 0], [0, 0, 0], [12, 6, HZ * 1.7]);
-    batch.put(geo('box'), ledM, [x, CEIL - 6.2, 0], [0, 0, 0], [7, 0.5, HZ * 1.7 - 10]);
+    batch.put(geo('box'), ledHousing, [x, CEIL - 3, 0], [0, 0, 0], [30, 6, HZ * 1.7]);
+    batch.put(geo('box'), ledM, [x, CEIL - 6.2, 0], [0, 0, 0], [24, 0.5, HZ * 1.7 - 10]);
   }
   for (const z of [-700, 700]) {
-    batch.put(geo('box'), ledHousing, [0, CEIL - 3, z], [0, 0, 0], [HX * 1.5, 6, 12]);
-    batch.put(geo('box'), ledM, [0, CEIL - 6.2, z], [0, 0, 0], [HX * 1.5 - 10, 0.5, 7]);
+    batch.put(geo('box'), ledHousing, [0, CEIL - 3, z], [0, 0, 0], [HX * 1.5, 6, 30]);
+    batch.put(geo('box'), ledM, [0, CEIL - 6.2, z], [0, 0, 0], [HX * 1.5 - 10, 0.5, 24]);
+  }
+  const ductM = std(low, { color: '#9da2a9', rough: 0.35, metal: 0.9 });
+  for (const x of [-420, 420]) {
+    batch.put(geo('cyl'), ductM, [x, CEIL - 38, 0], [Math.PI / 2, 0, 0], [22, HZ * 2, 22]);
+    for (let z = -HZ + 150; z < HZ; z += 260) {
+      batch.put(geo('cyl'), ledHousing, [x, CEIL - 38, z], [Math.PI / 2, 0, 0], [23.2, 4, 23.2]);
+      batch.put(geo('cyl8'), ledHousing, [x, CEIL - 8, z], [0, 0, 0], [0.6, 16, 0.6]);
+    }
   }
   // the ring: tan ropes, black canvas with gold art, black cushions with a gold band
   buildRingInto(grp, batch, low, {
@@ -1244,6 +1389,39 @@ export function buildPadRoom(scene, low, opts = {}) {
   batch.put(geo('box'), std(low, { color: '#151517', rough: 0.6 }), [500, FLOOR + 22, -820], [0, 0, 0], [180, 6, 40]);
   for (const x of [430, 570]) batch.put(geo('box'), rackM, [x, FLOOR + 10, -820], [0, 0, 0], [6, 20, 36]);
   for (let i = 0; i < 4; i++) batch.put(geo('sphereLo'), std(low, { color: '#1c1c1e', rough: 0.5, metal: 0.4 }), [-120 + i * 40, FLOOR + 11, -900], [0, 0, 0], [11, 11, 11]);
+  // a row of bags on a beam behind the far ropes (what you see past the coach)
+  const steelP = std(low, { color: '#1a1a1c', rough: 0.45, metal: 0.6 });
+  const LP = {};
+  const leatherP = (color, rough = 0.38) => LP[color + rough] || (LP[color + rough] = std(low, { color, rough, envI: 1.1 }));
+  bagRow(batch, low, { FLOOR, BY: FLOOR + 400, BZ: -620, top: CEIL, blobs, len: 1200, posts: [-560, 0, 560], steelM: steelP, chainM, bags: [
+    { x: -470, r: 18, h: 120, top: 200, m: bagM, band: bandM },
+    { x: -230, r: 17, h: 165, top: 210, m: leatherP('#1b1b1d') , band: bandM },
+    { x: 230, teardrop: true, top: 205, m: leatherP('#8a6a48', 0.48) },
+    { x: 470, r: 18, h: 120, top: 200, m: leatherP('#5c1a1f'), band: bandM },
+  ] });
+  // far wall: dumbbell rack, medicine-ball shelf, plyo boxes, round timer
+  batch.put(geo('box'), rackM, [560, FLOOR + 40, -HZ + 45], [0, 0, 0], [300, 6, 50]);
+  batch.put(geo('box'), rackM, [560, FLOOR + 70, -HZ + 30], [0, -0.0, 0], [300, 6, 30]);
+  for (const x of [415, 705]) batch.put(geo('box'), rackM, [x, FLOOR + 36, -HZ + 40], [0, 0, 0], [6, 72, 56]);
+  const iron = std(low, { color: '#1e1f22', rough: 0.4, metal: 0.7 });
+  const chrome = std(low, { color: '#c9ccd1', rough: 0.2, metal: 1 });
+  for (let i = 0; i < 6; i++) {
+    const x = 435 + i * 50, sz = 6 + i * 1.2;
+    for (const [y, z] of [[FLOOR + 43 + sz, -HZ + 45], [FLOOR + 73 + sz * 0.8, -HZ + 30]]) {
+      for (const dx of [-11, 11]) batch.put(geo('cyl'), iron, [x + dx, y, z], [0, 0, Math.PI / 2], [sz, 7, sz]);
+      batch.put(geo('cyl8'), chrome, [x, y, z], [0, 0, Math.PI / 2], [1.6, 16, 1.6]);
+    }
+  }
+  batch.put(geo('box'), rackM, [-560, FLOOR + 62, -HZ + 30], [0, 0, 0], [240, 4, 40]);
+  for (const x of [-670, -450]) batch.put(geo('box'), rackM, [x, FLOOR + 31, -HZ + 30], [0, 0, 0], [5, 62, 38]);
+  ['#3b2a20', '#151517', '#7a1a1f', '#2a3550'].forEach((col, i) => batch.put(geo('sphereLo'), leatherP(col, 0.6), [-640 + i * 55, FLOOR + 77, -HZ + 30], [0, i, 0], [15, 15, 15], { cast: true }));
+  ['#151517', '#151517'].forEach((col, i) => batch.put(geo('sphereLo'), leatherP(col, 0.6), [-610 + i * 70, FLOOR + 15, -HZ + 34], [0, i, 0], [15, 15, 15]));
+  const plyoM = std(low, { color: '#2a2b2e', rough: 0.7 });
+  batch.put(geo('box'), plyoM, [-250, FLOOR + 30, -HZ + 60], [0, 0.15, 0], [76, 60, 60], { cast: true });
+  batch.put(geo('box'), plyoM, [-250, FLOOR + 75, -HZ + 60], [0, 0.05, 0], [60, 30, 50], { cast: true });
+  const timer2 = new THREE.Mesh(geo('plane'), basic({ map: timerTex(), color: new THREE.Color(1.8, 1.8, 1.8) }));
+  timer2.scale.set(130, 49, 1); timer2.position.set(0, FLOOR + 330, -HZ + 3.5); grp.add(timer2);
+  batch.put(geo('box'), rackM, [0, FLOOR + 330, -HZ + 1.5], [0, 0, 0], [140, 58, 3]);
   if (!low) grp.add(blobsBuild(blobs, 0.5));
   batch.build(grp);
   scene.add(grp);

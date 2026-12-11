@@ -736,7 +736,7 @@ export class Stage3D {
     if (this.env) { this.scene.remove(this.env); }
     this.envName = name;
     let cfg = null;
-    if (name === 'ring') cfg = buildHall(this.scene, this.low);
+    if (name === 'ring' || name === 'show') cfg = buildHall(this.scene, this.low, { show: name === 'show' });
     else if (name === 'camp') this.env = buildCamp(this.scene, this.low);
     else cfg = buildPadRoom(this.scene, this.low);
     this.envCfg = cfg;
