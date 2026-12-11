@@ -63,4 +63,8 @@ dizziness or blurred vision after sparring, stop and see a doctor.
 
 ## Credits
 - 3D engine: [three.js](https://threejs.org) (MIT licence, see `vendor/THREE-LICENSE.txt`), vendored so the app works offline.
+- Human base mesh, skin weights and shape targets: [MakeHuman](http://www.makehumancommunity.org) assets,
+  released under CC0 1.0 (public domain); see `assets/mh/LICENSE.md`. Converted by `tools/mh/convert.mjs` into
+  `assets/mh/human.bin`. Every character's face and body is an original mix of those shape targets: no real
+  person's likeness. Skin, kit, rig and animation are generated in code.
 - Everything else: original code and content.

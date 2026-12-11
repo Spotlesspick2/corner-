@@ -5,8 +5,8 @@
 // World: characters have a root {x, z, rot}. rot = 0 faces +z, rot = PI faces -z.
 
 export const BONES = {
-  spine: 52, neckToHead: 14, shoulderHalf: 19, hipHalf: 10,
-  upperArm: 31, foreArm: 32, thigh: 45, shin: 45, ankle: 7,
+  spine: 52, neckToHead: 14, shoulderHalf: 20, shoulderDrop: 7, hipHalf: 10.5,
+  upperArm: 28, foreArm: 32, thigh: 43, shin: 44.5, ankle: 7,
   headR: 11, gloveR: 6.8, mittR: 10.5, handR: 4.5,
 };
 
@@ -85,8 +85,8 @@ export function localJoints(p, scale = 1) {
   const neck = v.add(hip, v.mul(spineDir, BONES.spine * s));
   const sa = [Math.cos(p.yaw), 0, Math.sin(p.yaw)];
   const ha = [Math.cos(p.hipYaw), 0, Math.sin(p.hipYaw)];
-  const lSh = v.add(v.add(neck, v.mul(sa, BONES.shoulderHalf * s)), [0, (-4 + (p.lSh || 0)) * s, 0]);
-  const rSh = v.add(v.add(neck, v.mul(sa, -BONES.shoulderHalf * s)), [0, (-4 + (p.rSh || 0)) * s, 0]);
+  const lSh = v.add(v.add(neck, v.mul(sa, BONES.shoulderHalf * s)), [0, (-BONES.shoulderDrop + (p.lSh || 0)) * s, 0]);
+  const rSh = v.add(v.add(neck, v.mul(sa, -BONES.shoulderHalf * s)), [0, (-BONES.shoulderDrop + (p.rSh || 0)) * s, 0]);
   const lHip = v.add(hip, v.mul(ha, BONES.hipHalf * s));
   const rHip = v.add(hip, v.mul(ha, -BONES.hipHalf * s));
   const head = v.add(v.add(neck, v.mul(spineDir, BONES.neckToHead * s)), v.mul(p.head, s));

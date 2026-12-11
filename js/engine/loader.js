@@ -3,8 +3,10 @@
 // is missing in parallel. If workers are unavailable the build runs here, yielding between pieces.
 import { isBuilt, seedBuilt, runBuild, buildKey, jobsFor } from './human.js';
 import { getModel, sweep } from './modelStore.js';
+import { loadBase } from './mhbase.js';
 
-const SOURCES = ['./human.js', './sdf.js', './rig.js'];
+// mhbase.js carries the version of assets/mh/human.bin, so a new base mesh also rebuilds everything
+const SOURCES = ['./human.js', './sdf.js', './rig.js', './mhchar.js', './mhbase.js'];
 let versionP = null;
 function fnv(str) {
   let h = 0x811c9dc5;
@@ -89,7 +91,12 @@ function ensure(kind, args, version) {
       try { out = await inWorker(kind, args, key); } catch (e) { console.warn('background build failed, building on the page', e); out = undefined; }
     }
     if (isBuilt(kind, args)) return;
-    if (out === undefined) { await nextFrame(); runBuild(kind, args); return; }
+    if (out === undefined) {
+      if (kind === 'human') await loadBase().catch((e) => console.warn('human base mesh failed to load', e));
+      await nextFrame();
+      runBuild(kind, args);
+      return;
+    }
     seedBuilt(kind, args, out);
   })().finally(() => inflight.delete(bk));
   inflight.set(bk, p);

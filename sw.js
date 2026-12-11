@@ -1,8 +1,10 @@
 // CORNER service worker: everything is cached so the app works offline.
 // Bump VERSION when content changes; tools/precache.mjs refreshes FILES.
-const VERSION = 'corner-g2';
+const VERSION = 'corner-g3';
 const FILES = [
   './',
+  './assets/mh/LICENSE.md',
+  './assets/mh/human.bin',
   './css/app.css',
   './data/bots.js',
   './data/coaches.js',
@@ -36,6 +38,8 @@ const FILES = [
   './js/engine/envs.js',
   './js/engine/human.js',
   './js/engine/loader.js',
+  './js/engine/mhbase.js',
+  './js/engine/mhchar.js',
   './js/engine/modelStore.js',
   './js/engine/poses.js',
   './js/engine/post.js',

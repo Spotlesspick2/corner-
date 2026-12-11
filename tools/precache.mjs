@@ -3,11 +3,11 @@
 import { readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 const root = new URL('..', import.meta.url).pathname;
-const include = ['index.html', 'manifest.webmanifest', 'css', 'js', 'data', 'vendor', 'icons'];
+const include = ['index.html', 'manifest.webmanifest', 'css', 'js', 'data', 'vendor', 'icons', 'assets'];
 const files = [];
 const walk = (p) => {
   if (statSync(p).isDirectory()) { for (const f of readdirSync(p)) walk(join(p, f)); return; }
-  if (/\.(html|css|js|json|webmanifest|png|svg|txt)$/.test(p)) files.push(relative(root, p).split('\\').join('/'));
+  if (/\.(html|css|js|json|webmanifest|png|svg|txt|bin|md)$/.test(p)) files.push(relative(root, p).split('\\').join('/'));
 };
 for (const i of include) walk(join(root, i));
 files.sort();

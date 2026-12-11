@@ -6,6 +6,8 @@
 // beards. Kit (vests, satin shorts, boots, gloves, mitts, headguards, caps) is built the same way.
 import * as THREE from '../../vendor/three.min.js';
 import { ik2, BONES, mittNormal } from './rig.js';
+import { buildMH } from './mhchar.js';
+import { baseReady } from './mhbase.js';
 import {
   V, cone, ell, sphere, rbox, mirrorPrim, field, mesh, sampler, primDist, fbm3, noise3, rotX, rotY, rotZ, rmul, smin, smax, refine, bump,
 } from './sdf.js';
@@ -390,7 +392,7 @@ export function headPrims(style, fp) {
   // cranium + forehead + temples
   add(ell([0, 3.4, -0.9], [7.6 * s, 9.6 * s, 9.4 * s]), 'skull');
   add(ell([0, 7.2, -1.6], [7.0 * s, 5.8 * s, 8.0 * s]), 'skull', { k: 3.0 });
-  add(ell([0, 5.0, 4.5], [5.7 * s, 5.4, 4.7]), 'skull', { k: 3.0 });
+  add(ell([0, 5.5, 4.2], [5.9 * s, 6.2, 5.2]), 'skull', { k: 3.0 });
   if (T.oldTemple) both(ell([6.6, 4.2, 4.6], [1.2, 2.6, 2.6]), 'temple', { op: 'sub', k: 2.6 });
   // brow ridge: a soft bar above the eyes, strongest at the glabella
   both(cone([0, 3.1, 7.9], [4.4, 3.25, 7.25], 1.0 * fp.brow, 0.85 * fp.brow), 'brow', { k: 1.8 });
@@ -403,12 +405,15 @@ export function headPrims(style, fp) {
   both(cone([3.8 * jw, -6.55, 0.4], [1.9 * jw, -9.25, 7.6], 1.3, 1.2), 'jaw', { k: 1.8 * kj });
   add(ell([0, -9.1 - 0.3 * (ch - 1), 8.75], [2.2 * ch, 1.3, 1.45]), 'chin', { k: 1.8 * kj });
   add(ell([0, -5.6, 7.2], [3.0, 2.6, 2.7]), 'muzzle', { k: 2.2 * kj });
+  // lower face: the dental arch and the cheeks over it, so the face stays full out to the jaw
+  add(ell([0, -6.0, 4.2], [5.0 * jw, 4.4, 5.2]), 'face', { k: 2.0 });
+  both(ell([4.5, -3.0, 3.0], [1.6, 2.4, 2.6]), 'face', { k: 1.8 });
   // ...then shaped with soft swells and dents, so every form flows into the next
   const B = T.b ?? 1;
   both(bump([4.35, -0.95, 6.5], [1.7 * fp.cheek, 1.15, 1.5], 0.6 * B, rotY(0.45)), 'f');     // cheekbone (malar)
   both(bump([5.75, -0.1, 3.2], [0.8, 0.75, 2.0], 0.3 * B), 'f');                          // zygomatic arch
   both(bump([4.95 * jw, -3.9, 1.5], [1.1, 2.3, 1.8], 0.38 * B), 'f');                      // masseter
-  both(bump([4.25, -3.7, 5.4], [1.6, 1.6, 1.4], -0.2 * B), 'f');                         // under the cheekbone
+  both(bump([4.25, -3.7, 5.4], [1.6, 1.6, 1.4], (T.ucb ?? 0) * B), 'f');                  // under the cheekbone
   both(bump([2.95, -2.7, 7.7], [1.15, 1.3, 1.0], 0.28 * B), 'f');                           // cheek pad beside the nose
   both(bump([4.1 * jw, -6.9, 0.9], [0.9, 0.7, 1.0], 0.3 * B), 'f');                         // jaw angle
   add(bump([0, -8.85, 9.5], [1.3, 0.95, 0.9], 0.22 * B), 'f');                              // chin pad
@@ -470,6 +475,16 @@ const CACHE = new Map();
 export function buildHumanData(style) {
   const key = JSON.stringify(style);
   if (CACHE.has(key)) return CACHE.get(key);
+  // the realistic body: the CC0 human base mesh, shaped and dressed in code (falls back to the sculpt)
+  if (!style.sdf && baseReady()) {
+    const tt = {};
+    const t0 = (globalThis.performance || Date).now();
+    const out = buildMH(style, { boneFrames, BONES, BONE_LIST, faceParams, hairlineY, tt });
+    out.ms = (globalThis.performance || Date).now() - t0;
+    out.tt = tt;
+    CACHE.set(key, out);
+    return out;
+  }
   const t0 = (globalThis.performance || Date).now();
   const out = {};
   const b = style.build || 1;
@@ -984,7 +999,10 @@ export function gloveData(color, side, amateur = true) {
     if (z < -2.2 && y > -1) c = scl3(c, 0.86);
     // side seam piping between the back panel and the palm panel
     const seamZ = -1.4 + 0.12 * y;
-    if (Math.abs(z - seamZ) < 0.2 && y > -1.5 && Math.abs(x) > 2.2) c = mix3(c, piping, 0.7);
+    const sd = Math.abs(z - seamZ);
+    if (sd < 0.2 && y > -1.5 && Math.abs(x) > 2.2) c = mix3(c, piping, 0.7);
+    // lock stitching either side of the piping
+    else if (sd > 0.3 && sd < 0.46 && y > -1.5 && Math.abs(x) > 2.2 && (((y * 2.6) % 1) + 1) % 1 < 0.55) c = scl3(c, 0.72);
     // knuckle wear: slightly lighter, scuffed leather on the striking surface
     if (y > 6.5 && z > -1.5) c = mix3(c, scl3(c, 1.12), sstep(0.45, 0.8, noise3(x * 1.7, y * 1.7, z * 1.7)) * 0.6);
     // amateur target area (white knuckles)
@@ -1001,6 +1019,7 @@ export function gloveData(color, side, amateur = true) {
     if (y < -10.0 && y > -10.4) c = scl3(white, 0.7);
     return c;
   });
+  applyAO(m.col, bakeAO(m.pos, m.nrm, () => f, [0.25, 0.6, 1.1, 1.8], 0.9, 0.4), false);
   if (side === 'r') mirrorMesh(m);
   KIT.set(key, m);
   return m;
@@ -1107,6 +1126,7 @@ export function toGeometry(m, skinned) {
   g.setAttribute('normal', new THREE.BufferAttribute(m.nrm, 3));
   if (m.col) g.setAttribute('color', new THREE.BufferAttribute(m.col, 3));
   if (m.hair) g.setAttribute('hair', new THREE.BufferAttribute(m.hair, 1));
+  if (m.band) g.setAttribute('band', new THREE.BufferAttribute(m.band, 1));
   if (skinned) {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(m.si, 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(m.sw, 4));
@@ -1133,6 +1153,47 @@ vec3 bumpN(vec3 surf_pos, vec3 surf_norm, float h, float faceDir){
   return normalize(abs(fDet) * surf_norm - vGrad);
 }
 `;
+// A garment's binding drawn per pixel from 'band' (distance to the edge), so its line is clean on any mesh:
+// the binding colour below w, a dashed stitch line at 'stitch'. Works on any lit material.
+function bandPatch(sh, band, color) {
+  const w = (band.w ?? 0.75).toFixed(3), st = (band.stitch ?? -9).toFixed(3);
+  sh.uniforms.bandColor = { value: color };
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float band;\nvarying float vBand;\nvarying vec3 vBandP;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBand = band;\nvBandP = position;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 bandColor;\nvarying float vBand;\nvarying vec3 vBandP;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float bw = max(fwidth(vBand), 0.02);
+      float tb = 1.0 - smoothstep(${w} - bw, ${w} + bw, vBand);
+      float ts = 1.0 - smoothstep(0.04, 0.04 + bw * 1.5, abs(vBand - ${st}));
+      ts *= step(0.5, fract(dot(vBandP, vec3(1.7, 2.3, 1.9))));
+      diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * ts), bandColor, tb);`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.8, 1.0 - smoothstep(${w} - bw, ${w} + bw, vBand));`);
+}
+// Material.clone() drops onBeforeCompile: copy the shader hooks across so a tinted copy keeps its relief
+function cloneMat(base) {
+  const m = base.clone();
+  m.onBeforeCompile = base.onBeforeCompile;
+  m.customProgramCacheKey = base.customProgramCacheKey;
+  return m;
+}
+const BANDED = new Map();
+// a copy of base that draws a binding along the mesh's edges (needs the 'band' attribute)
+function withBand(base, hex, band) {
+  const key = base.uuid + '|' + hex + '|' + JSON.stringify(band);
+  let m = BANDED.get(key);
+  if (m) return m;
+  m = cloneMat(base);
+  const color = new THREE.Color(hex);
+  const pre = base.onBeforeCompile, preKey = base.customProgramCacheKey.call(base);
+  m.onBeforeCompile = function (sh, r) { pre.call(this, sh, r); bandPatch(sh, band, color); };
+  m.customProgramCacheKey = () => preKey + '|band' + JSON.stringify(band);
+  BANDED.set(key, m);
+  if (BANDED.size > 64) BANDED.delete(BANDED.keys().next().value);
+  return m;
+}
 export function physMat(kind, opts = {}) {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: opts.rough ?? 0.6, metalness: 0,
@@ -1206,7 +1267,7 @@ function mats(low) {
   if (MATS[k]) return MATS[k];
   if (low) {
     const l = () => new THREE.MeshLambertMaterial({ vertexColors: true });
-    MATS[k] = { skin: l(), cloth: l(), satin: l(), boot: l(), hair: l(), leather: l(), hg: l(), eye: null };
+    MATS[k] = { skin: l(), cloth: l(), satin: l(), boot: l(), hair: l(), hairCurly: l(), leather: l(), hg: l(), eye: null };
     return MATS[k];
   }
   MATS[k] = {
@@ -1214,8 +1275,9 @@ function mats(low) {
     cloth: physMat('cloth', { rough: 0.9, sheen: 0.5, sheenRough: 0.6, sheenColor: '#777777', bump: 0.04, freq: 3.5 }),
     satin: physMat('satin', { rough: 0.42, sheen: 0.8, sheenRough: 0.35, sheenColor: '#888888', bump: 0.008, freq: 1.5 }),
     boot: physMat('boot', { rough: 0.45, coat: 0.3, bump: 0.02, freq: 3 }),
-    hair: physMat('hair', { rough: 0.7, sheen: 0.35, sheenRough: 0.4, sheenColor: '#999999', bump: 0.18, freq: 4.0, stretch: [1, 0.25, 1], polygonOffset: true }),
-    leather: physMat('leather', { rough: 0.42, coat: 0.3, coatRough: 0.32, bump: 0.008, freq: 2.2, fine: 0.006, fineFreq: 7, rvar: 0.18, rfreq: 0.5 }),
+    hair: physMat('hair', { rough: 0.78, sheen: 0.3, sheenRough: 0.45, sheenColor: '#999999', bump: 0.2, freq: 4.0, stretch: [1, 0.25, 1], fine: 0.03, fineFreq: 16, specAA: 0.2, polygonOffset: true }),
+    hairCurly: physMat('hairc', { rough: 0.85, sheen: 0.25, sheenRough: 0.5, sheenColor: '#999999', bump: 0.3, freq: 5.5, fine: 0.05, fineFreq: 14, specAA: 0.25, polygonOffset: true }),
+    leather: physMat('leather', { rough: 0.5, coat: 0.16, coatRough: 0.42, bump: 0.008, freq: 2.2, fine: 0.007, fineFreq: 8, rvar: 0.3, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
     hg: physMat('hg', { rough: 0.4, coat: 0.45, coatRough: 0.25, bump: 0.015, freq: 3 }),
   };
   return MATS[k];
@@ -1223,8 +1285,9 @@ function mats(low) {
 
 // eyes: wet sclera, coloured iris, dark pupil
 const EYE_TEX = {};
-function eyeTexture(iris) {
-  if (EYE_TEX[iris]) return EYE_TEX[iris];
+function eyeTexture(iris, ir = 24) {
+  const key = iris + ir.toFixed(1);
+  if (EYE_TEX[key]) return EYE_TEX[key];
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
   const g = c.getContext('2d');
@@ -1234,18 +1297,19 @@ function eyeTexture(iris) {
   for (let i = 0; i < 18; i++) { g.lineWidth = Math.random() * 1.2; g.beginPath(); const y = Math.random() * 128; g.moveTo(Math.random() < 0.5 ? 120 : 0, y); g.quadraticCurveTo(64, y + Math.random() * 20 - 10, 40 + Math.random() * 40, 64); g.stroke(); }
   // iris at the front (u = 0.75 for a sphere facing +z)
   const cx = 64, cy = 64;
-  const rg = g.createRadialGradient(cx, cy, 2, cx, cy, 25);
+  const rg = g.createRadialGradient(cx, cy, 2, cx, cy, ir + 1);
   const ic = new THREE.Color(iris);
   const css = (s) => `rgb(${Math.round(Math.min(255, ic.r * 255 * s))},${Math.round(Math.min(255, ic.g * 255 * s))},${Math.round(Math.min(255, ic.b * 255 * s))})`;
   const rg2 = rg; rg2.addColorStop(0, css(1.5)); rg2.addColorStop(0.7, css(1.0)); rg2.addColorStop(1, css(0.45));
-  g.fillStyle = rg; g.beginPath(); g.ellipse(cx, cy, 24, 24, 0, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = 'rgba(20,12,8,0.7)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(cx, cy, 23.5, 23.5, 0, 0, Math.PI * 2); g.stroke();
+  const k = ir / 24;
+  g.fillStyle = rg; g.beginPath(); g.ellipse(cx, cy, ir, ir, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(20,12,8,0.7)'; g.lineWidth = 2.5 * k; g.beginPath(); g.ellipse(cx, cy, ir - 0.5, ir - 0.5, 0, 0, Math.PI * 2); g.stroke();
   g.strokeStyle = 'rgba(0,0,0,0.25)';
-  for (let a = 0; a < Math.PI * 2; a += 0.15) { g.beginPath(); g.moveTo(cx + Math.cos(a) * 7, cy + Math.sin(a) * 7); g.lineTo(cx + Math.cos(a) * 22, cy + Math.sin(a) * 22); g.stroke(); }
-  g.fillStyle = '#060606'; g.beginPath(); g.ellipse(cx, cy, 8, 8, 0, 0, Math.PI * 2); g.fill();
+  for (let a = 0; a < Math.PI * 2; a += 0.15) { g.beginPath(); g.moveTo(cx + Math.cos(a) * 7 * k, cy + Math.sin(a) * 7 * k); g.lineTo(cx + Math.cos(a) * (ir - 2), cy + Math.sin(a) * (ir - 2)); g.stroke(); }
+  g.fillStyle = '#060606'; g.beginPath(); g.ellipse(cx, cy, 8 * k, 8 * k, 0, 0, Math.PI * 2); g.fill();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  EYE_TEX[iris] = t;
+  EYE_TEX[key] = t;
   return t;
 }
 
@@ -1339,8 +1403,10 @@ export class Human {
     const g = new THREE.Group();
     this.group = g;
     this.bones = BONE_LIST.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
+    const BFc = data.bind ? boneFrames(data.bind.J, { lRoll: data.bind.roll, rRoll: data.bind.roll }) : BF;
+    this.bindTw = data.bind ? data.bind.tw : BIND_TW;
     const inv = BONE_LIST.map((n) => {
-      const f = BF[n];
+      const f = BFc[n];
       const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(...f.X), new THREE.Vector3(...f.Y), new THREE.Vector3(...f.Z)).setPosition(...f.o);
       return m.invert();
     });
@@ -1356,13 +1422,18 @@ export class Human {
     };
     this.parts = {};
     this.parts.body = skinned(data.body, M.skin);
-    const tint = (base, hex, k) => { if (this.low) return base; const m = base.clone(); m.sheenColor = new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.25).multiplyScalar(k); return m; };
-    this.parts.shorts = skinned(data.shorts, tint(M.satin, style.shorts || '#222', 0.55));
-    if (data.top) this.parts.top = skinned(data.top, tint(M.cloth, style.top || '#333', 0.4));
-    this.parts.boots = skinned(data.boots, M.boot);
-    // head: skinned neck, rigid face; geometry is head-local so shift it into bind space
+    const tint = (base, hex, k) => { if (this.low) return base; const m = cloneMat(base); m.sheenColor = new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.25).multiplyScalar(k); return m; };
+    const trimHex = style.trim || '#f2f2f2';
+    const banded = (m, mat, band, hex) => (m.band ? withBand(mat, hex, band) : mat);
+    if (data.shorts) this.parts.shorts = skinned(data.shorts, banded(data.shorts, tint(M.satin, style.shorts || '#222', 0.55), { w: 0.9 }, trimHex));
+    if (data.top) this.parts.top = skinned(data.top, banded(data.top, tint(M.cloth, style.top || '#333', 0.4), { w: 0.9 }, trimHex));
+    if (data.boots) this.parts.boots = skinned(data.boots, M.boot);
+    // hair: its sheen takes the hair's own colour, so dark hair does not go grey under the lights
+    if (data.hairSk) this.parts.hair = skinned(data.hairSk, tint(style.hairStyle === 'curly' ? M.hairCurly : M.hair, style.hair || '#222', 0.9));
+    if (data.headgearSk) this.parts.headgear = skinned(data.headgearSk, banded(data.headgearSk, M.hg, { w: 0.75, stitch: 1.0 }, '#f2f2f2'));
+    // head: skinned neck, rigid face; the sculpted head is head-local so shift it into bind space
     const hg = toGeometry(data.head, true);
-    hg.translate(...BJ.head);
+    if (data.head.local !== false) hg.translate(...BJ.head);
     this.parts.head = new THREE.SkinnedMesh(hg, M.skin);
     this.parts.head.bind(this.skeleton, new THREE.Matrix4());
     this.parts.head.frustumCulled = false;
@@ -1389,7 +1460,7 @@ export class Human {
     this.eyes = [];
     if (!this.low) {
       const eg = new THREE.SphereGeometry(data.eye.r, 32, 20);
-      const em = new THREE.MeshPhysicalMaterial({ map: eyeTexture(data.eye.iris), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.03 });
+      const em = new THREE.MeshPhysicalMaterial({ map: eyeTexture(data.eye.iris, data.eye.mh ? 24 * 1.12 / data.eye.r : 24), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.03 });
       for (const sx of [1, -1]) {
         const e = new THREE.Mesh(eg, em);
         e.position.set(sx * data.eye.x, data.eye.y, data.eye.z);
@@ -1400,13 +1471,15 @@ export class Human {
         headGrp.add(holder);
         this.eyes.push(holder);
         // lid shadow and corner shading: a thin dark veil fixed to the head, not to the turning eye
-        const veil = new THREE.Mesh(eyeVeilGeometry(data.eye.r * 1.012), EYE_VEIL_MAT());
+if (!data.eye.mh) {
+                const veil = new THREE.Mesh(eyeVeilGeometry(data.eye.r * 1.012), EYE_VEIL_MAT());
         veil.position.copy(holder.position);
         veil.renderOrder = 2;
         headGrp.add(veil);
         const lash = new THREE.Mesh(lashGeometry(data.eye, sx), LASH_MAT());
         lash.renderOrder = 3;
         headGrp.add(lash);
+        }
       }
     } else {
       const em = new THREE.MeshBasicMaterial({ color: '#111' });
@@ -1450,7 +1523,7 @@ export class Human {
       o.castShadow = solid && !this.low;
     });
   }
-  setHeadVisible(v) { this.parts.head.visible = v; this.headGrp.visible = v; }
+  setHeadVisible(v) { this.parts.head.visible = v; this.headGrp.visible = v; if (this.parts.hair) this.parts.hair.visible = v; if (this.parts.headgear) this.parts.headgear.visible = v; }
 
   _setMat(m, f) {
     const [X, Y, Z] = this._v;
@@ -1460,7 +1533,7 @@ export class Human {
 
   // J: world joints; root: {rot}; fx: mitt state; pose: raw pose (for fist roll, eye target)
   update(J, root, fx = {}, pose = {}, opts = {}) {
-    const F = boneFrames(J, { lRoll: pose.lRoll ?? 0.35, rRoll: pose.rRoll ?? 0.35, look: opts.look }, BIND_TW);
+    const F = boneFrames(J, { lRoll: pose.lRoll ?? 0.35, rRoll: pose.rRoll ?? 0.35, look: opts.look }, this.bindTw);
     this.frames = F;
     const mir = !!opts.mirror;
     this.group.scale.x = mir ? -1 : 1;
