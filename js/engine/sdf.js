@@ -57,6 +57,20 @@ export function ell(c, r, R = IDENT, o = {}) {
   return { kind: 'ell', c, r, R, ...o, bound: { c, r: Math.max(r[0], r[1], r[2]) } };
 }
 export function sphere(c, r, o = {}) { return ell(c, [r, r, r], IDENT, o); }
+// A smooth Gaussian swell (amp > 0) or dent (amp < 0) on whatever surface passes through it: sculpting
+// with an inflate brush instead of adding another blob, so forms flow into each other without creases.
+export function bump(c, r, amp, R = IDENT, o = {}) {
+  return { kind: 'ell', c, r, R, ...o, op: 'bump', amp, bound: { c, r: 3 * Math.max(r[0], r[1], r[2]) } };
+}
+function bumpVal(p, x, y, z) {
+  const dx = x - p.c[0], dy = y - p.c[1], dz = z - p.c[2];
+  const R = p.R;
+  const ax = (dx * R[0][0] + dy * R[0][1] + dz * R[0][2]) / p.r[0];
+  const ay = (dx * R[1][0] + dy * R[1][1] + dz * R[1][2]) / p.r[1];
+  const az = (dx * R[2][0] + dy * R[2][1] + dz * R[2][2]) / p.r[2];
+  const q = ax * ax + ay * ay + az * az;
+  return q > 9 ? 0 : p.amp * Math.exp(-q);
+}
 export function rbox(c, h, rad, R = IDENT, o = {}) {
   return { kind: 'box', c, h, rad, R, ...o, bound: { c, r: Math.hypot(h[0], h[1], h[2]) + rad } };
 }
@@ -123,7 +137,9 @@ export function field(prims, extra) {
       const k = p.k || 0;
       const bx = x - bc[i * 4], by = y - bc[i * 4 + 1], bz = z - bc[i * 4 + 2];
       const lb = Math.sqrt(bx * bx + by * by + bz * bz) - bc[i * 4 + 3];
-      if (p.op === 'sub') {
+      if (p.op === 'bump') {
+        if (lb < 0) d -= bumpVal(p, x, y, z);
+      } else if (p.op === 'sub') {
         if (lb >= k - d && d < 1e8) continue;
         d = smax(d, -primDist(p, x, y, z), k);
       } else if (p.op === 'int') {
@@ -144,6 +160,7 @@ export function field(prims, extra) {
       const k = p.k || 0;
       const bx = cx - bc[i * 4], by = cy - bc[i * 4 + 1], bz = cz - bc[i * 4 + 2];
       let lb = Math.sqrt(bx * bx + by * by + bz * bz) - bc[i * 4 + 3] - M;
+      if (p.op === 'bump') { if (lb < 0) ids.push(i); continue; }
       if (lb < dc + M + k + 2) lb = primDist(p, cx, cy, cz) * 0.9 - M;
       if (p.op === 'sub') { if (lb >= k - dc + M) continue; }
       else if (p.op !== 'int') { if (lb >= dc + M + k) continue; }
@@ -155,7 +172,8 @@ export function field(prims, extra) {
       for (let q = 0; q < m; q++) {
         const p = prims[ids[q]];
         const k = p.k || 0;
-        if (p.op === 'sub') d = smax(d, -primDist(p, x, y, z), k);
+        if (p.op === 'bump') d -= bumpVal(p, x, y, z);
+        else if (p.op === 'sub') d = smax(d, -primDist(p, x, y, z), k);
         else if (p.op === 'int') d = smax(d, primDist(p, x, y, z), k);
         else d = smin(d, primDist(p, x, y, z), k);
       }

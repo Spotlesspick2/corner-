@@ -661,13 +661,49 @@ const TOPS = ['#1f2533', '#2d3140', '#e9e9e6', '#7d1f2b', '#2f4f3a', '#3a4c6b', 
 const LEGS = ['#22304a', '#2d3a55', '#141414', '#3b3b3e', '#5c5244', '#1f2a3d', '#6f6a5f'];
 const SHOES = ['#121212', '#e8e8e8', '#3b2a1c', '#202020', '#7a7a7a'];
 
+// A small head for the crowd: jaw, nose, brow and shaded eyes, mouth and chin, so faces read at a distance.
+let _crowdHead = null;
+function crowdHeadGeo() {
+  if (_crowdHead) return _crowdHead;
+  const g = new THREE.SphereGeometry(1, 22, 16);
+  const p = g.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  const gs = (dx, dy, sx, sy) => Math.exp(-(dx * dx) / (sx * sx) - (dy * dy) / (sy * sy));
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const front = Math.max(0, z);
+    // jaw narrows toward the chin; chin comes forward a little
+    if (y < -0.15) { const t = (-y - 0.15) / 0.85; x *= 1 - 0.32 * t; z = z * (1 - 0.12 * t) + 0.08 * t * front; }
+    // forehead back slope, brow ridge, nose, cheekbones
+    let r = 1;
+    r += 0.06 * gs(x, y - 0.22, 0.7, 0.1) * front;
+    r += 0.2 * gs(x, y + 0.08, 0.12, 0.22) * front * front;
+    r -= 0.07 * (gs(x - 0.36, y - 0.1, 0.18, 0.12) + gs(x + 0.36, y - 0.1, 0.18, 0.12)) * front;
+    x *= r; y *= r; z *= r;
+    p.setXYZ(i, x, y, z);
+    // shading: eyes, brows, under the nose, mouth line, under the chin
+    let c = 1;
+    const ex = Math.abs(x) - 0.36;
+    c -= 0.55 * gs(ex, y - 0.08, 0.13, 0.07) * front;
+    c -= 0.3 * gs(ex, y - 0.24, 0.17, 0.05) * front;
+    c -= 0.25 * gs(x, y + 0.3, 0.14, 0.05) * front;
+    c -= 0.35 * gs(x, y + 0.46, 0.22, 0.04) * front;
+    c -= 0.35 * Math.max(0, -y - 0.6) * 1.6;
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = Math.max(0.25, c);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  _crowdHead = g;
+  return g;
+}
+
 function crowdBuild(people, low, rand) {
   // people: [{x,y,z,yaw,look,scale}]
   const n = people.length;
   if (!n) return null;
   const grp = new THREE.Group();
-  const mk = (g, count, rough = 0.85) => {
-    const m = low ? new THREE.MeshLambertMaterial({ color: '#ffffff' }) : new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: rough, metalness: 0 });
+  const mk = (g, count, rough = 0.85, vc = false) => {
+    const m = low ? new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: vc }) : new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: rough, metalness: 0, vertexColors: vc });
     const im = new THREE.InstancedMesh(g, m, count);
     im.instanceMatrix.setUsage(THREE.StaticDrawUsage);
     im.frustumCulled = false;
@@ -676,8 +712,9 @@ function crowdBuild(people, low, rand) {
   };
   const caps = mk(geo('capsule'), n * 9);
   const boxes = mk(geo('box'), n * 3);
-  const heads = mk(geo('sphereLo'), n * 2, 0.6);
-  let ci = 0, bi = 0, hi = 0;
+  const heads = mk(crowdHeadGeo(), n, 0.6, true);
+  const hairs = mk(geo('sphereLo'), n, 0.75);
+  let ci = 0, bi = 0, hi = 0, ri = 0;
   const col = new THREE.Color();
   const M = new THREE.Matrix4(), L = new THREE.Matrix4(), S = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -702,9 +739,11 @@ function crowdBuild(people, low, rand) {
       S.compose(p0, q.setFromEuler(new THREE.Euler(rx, 0, 0)), s);
       boxes.setMatrixAt(bi, L.multiplyMatrices(M, S)); boxes.setColorAt(bi, col.set(c)); bi++;
     };
-    const sph = (p0, s, c) => {
+    const sph = (p0, s, c, isHair) => {
       S.compose(p0, q.setFromEuler(new THREE.Euler(0, p.look, 0)), s);
-      heads.setMatrixAt(hi, L.multiplyMatrices(M, S)); heads.setColorAt(hi, col.set(c)); hi++;
+      const im = isHair ? hairs : heads;
+      const k = isHair ? ri++ : hi++;
+      im.setMatrixAt(k, L.multiplyMatrices(M, S)); im.setColorAt(k, col.set(c));
     };
     const w = 9 * bulk;
     // legs: thighs forward, shins down
@@ -735,12 +774,12 @@ function crowdBuild(people, low, rand) {
     // head and hair
     const hp = V(0, 123, lean * 46);
     sph(hp, V(8.6, 10.8, 9.8), skin);
-    if (bald) sph(V(0, 0, 0), V(0.001, 0.001, 0.001), skin);
-    else if (longHair) sph(V(hp.x, hp.y + 1, hp.z - 2.4), V(9.6, 11.6, 10.0), hair);
-    else sph(V(hp.x, hp.y + 3.6, hp.z - 1.8), V(9.1, 8.6, 10.2), hair);
+    if (bald) sph(V(0, 0, 0), V(0.001, 0.001, 0.001), skin, true);
+    else if (longHair) sph(V(hp.x, hp.y + 1, hp.z - 2.4), V(9.6, 11.6, 10.0), hair, true);
+    else sph(V(hp.x, hp.y + 3.6, hp.z - 1.8), V(9.1, 8.6, 10.2), hair, true);
   }
-  for (const im of [caps, boxes, heads]) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); }
-  if (!low) for (const im of [caps, boxes, heads]) { im.castShadow = false; im.receiveShadow = false; }
+  for (const im of [caps, boxes, heads, hairs]) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); }
+  if (!low) for (const im of [caps, boxes, heads, hairs]) { im.castShadow = false; im.receiveShadow = false; }
   return grp;
 }
 

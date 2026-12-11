@@ -5,6 +5,7 @@ import * as THREE from '../../vendor/three.min.js';
 import { localJoints, toWorld, clamp, lerp, BONES } from './rig.js';
 import { fwdOf } from './choreo.js';
 import { Human } from './human.js';
+import { prepareStyles, stylesReady } from './loader.js';
 import { ME_STYLE } from '../../data/coaches.js';
 import { Post } from './post.js';
 
@@ -659,6 +660,11 @@ export function webglAvailable() {
   } catch (e) { return false; }
 }
 
+// free the GPU copies of a figure that is being replaced (materials are shared, so only geometry)
+function disposeTree(g) {
+  g.traverse((o) => { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); });
+}
+
 export class Stage3D {
   constructor(canvas, opts = {}) {
     this.low = !!opts.lowPower;
@@ -770,11 +776,23 @@ export class Stage3D {
     else this.renderer.render(this.scene, this.camera);
   }
 
+  // the characters a view needs (for prepare / ready)
+  stylesFor(o) {
+    return [o.coachStyle, o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves }].filter(Boolean);
+  }
+  ready(styles) { return this.low || this.classic || stylesReady(styles); }
+  prepare(styles, onProgress) {
+    if (this.low || this.classic) { if (onProgress) onProgress(1); return Promise.resolve(); }
+    return prepareStyles(styles, onProgress);
+  }
+
   person(id, style) {
     const p = this.people[id];
-    if (p && p.style === style) return p;
-    if (p) this.scene.remove(p.group);
+    const key = JSON.stringify(style);
+    if (p && (p.style === style || p.key === key)) return p;
+    if (p) { this.scene.remove(p.group); disposeTree(p.group); }
     const np = this.low || this.classic ? new Person3D(style, { lowPower: this.low }) : new Human(style, { lowPower: this.low });
+    np.key = key;
     this.people[id] = np;
     this.scene.add(np.group);
     return np;

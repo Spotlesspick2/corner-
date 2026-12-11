@@ -38,8 +38,43 @@ export class View {
   }
   vp() { return { x: 0, y: 0, w: this.w, h: this.h }; }
 
+  // Characters are built in the background. prepare() resolves once they are ready; gate() is the
+  // per-frame check: while they are still being built it starts the build and draws a loading card.
+  prepare(styles, onProgress) {
+    if (!this.use3d) { if (onProgress) onProgress(1); return Promise.resolve(); }
+    return this.stage.prepare(styles, onProgress);
+  }
+  gate(styles) {
+    if (!this.use3d || this.stage.ready(styles)) return true;
+    const key = styles.map((s) => JSON.stringify(s)).join('|');
+    if (this._gateKey !== key) {
+      this._gateKey = key;
+      this._gateP = 0;
+      this.stage.prepare(styles, (p) => { if (this._gateKey === key) this._gateP = p; }).catch((e) => console.warn(e));
+    }
+    this.resize();
+    this.clear2();
+    this.loadingCard(this._gateP || 0);
+    return false;
+  }
+  loadingCard(p) {
+    const c = this.ctx2, w = this.w, h = this.h;
+    c.fillStyle = '#0d0c0b';
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = '#c9a45c';
+    c.font = '600 13px system-ui, sans-serif';
+    c.textAlign = 'center';
+    c.fillText('GETTING YOUR CORNER READY', w / 2, h / 2 - 14);
+    const bw = Math.min(220, w * 0.5);
+    c.fillStyle = 'rgba(255,255,255,0.12)';
+    c.fillRect(w / 2 - bw / 2, h / 2, bw, 3);
+    c.fillStyle = '#c9a45c';
+    c.fillRect(w / 2 - bw / 2, h / 2, bw * Math.max(0.04, p), 3);
+  }
+
   // First person: me looking at the coach
   fp(sc, t, o) {
+    if (this.use3d && !this.gate(this.stage.stylesFor({ coachStyle: o.coachStyle, gloveColor: o.gloveColor }))) return;
     this.resize();
     this.clear2();
     const c = this.ctx2;
@@ -54,6 +89,7 @@ export class View {
 
   // Side-on demo view with optional teaching arrows
   side(sc, t, o) {
+    if (this.use3d && !this.gate(this.stage.stylesFor(o))) return;
     this.resize();
     this.clear2();
     const c = this.ctx2;

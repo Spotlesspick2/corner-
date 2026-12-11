@@ -7,7 +7,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { ik2, BONES, mittNormal } from './rig.js';
 import {
-  V, cone, ell, sphere, rbox, mirrorPrim, field, mesh, sampler, primDist, fbm3, noise3, rotX, rotY, rotZ, rmul, smin, smax, refine,
+  V, cone, ell, sphere, rbox, mirrorPrim, field, mesh, sampler, primDist, fbm3, noise3, rotX, rotY, rotZ, rmul, smin, smax, refine, bump,
 } from './sdf.js';
 
 export const BONE_LIST = ['pelvis', 'spine', 'chest', 'neck', 'head', 'lClav', 'lUpper', 'lFore', 'lHand', 'rClav', 'rUpper', 'rFore', 'rHand', 'lThigh', 'lShin', 'lFoot', 'rThigh', 'rShin', 'rFoot'];
@@ -302,9 +302,13 @@ function bakeAO(pos, nrm, fOf, steps, k, minAO = 0.3) {
     const f = fOf(v);
     const px = pos[v * 3], py = pos[v * 3 + 1], pz = pos[v * 3 + 2];
     const nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
+    // fields shaped with swells are not exact distances: rescale by the local gradient
+    const e = 0.15, f0 = f(px, py, pz);
+    const gl = Math.hypot(f(px + e, py, pz) - f0, f(px, py + e, pz) - f0, f(px, py, pz + e) - f0) / e;
+    const gs = gl > 0.3 && gl < 3 ? 1 / gl : 1;
     let occ = 0, w = 1, ws = 0;
     for (const h of steps) {
-      const d = f(px + nx * h, py + ny * h, pz + nz * h);
+      const d = (f(px + nx * h, py + ny * h, pz + nz * h) - f0) * gs;
       occ += w * Math.max(0, h - d) / h;
       ws += w; w *= 0.8;
     }
@@ -387,22 +391,28 @@ export function headPrims(style, fp) {
   add(ell([0, 3.4, -0.9], [7.6 * s, 9.6 * s, 9.4 * s]), 'skull');
   add(ell([0, 7.2, -1.6], [7.0 * s, 5.8 * s, 8.0 * s]), 'skull', { k: 3.0 });
   add(ell([0, 5.0, 4.5], [5.7 * s, 5.4, 4.7]), 'skull', { k: 3.0 });
-  both(ell([6.6, 4.2, 4.6], [1.2, 2.6, 2.6]), 'temple', { op: 'sub', k: 2.6 });
+  if (T.oldTemple) both(ell([6.6, 4.2, 4.6], [1.2, 2.6, 2.6]), 'temple', { op: 'sub', k: 2.6 });
   // brow ridge: a soft bar above the eyes, strongest at the glabella
   both(cone([0, 3.1, 7.9], [4.4, 3.25, 7.25], 1.0 * fp.brow, 0.85 * fp.brow), 'brow', { k: 1.8 });
   add(ell([0, 2.0, 9.7], [0.95, 0.65, 0.5]), 'nasion', { op: 'sub', k: 0.9 });
-  // mid-face (maxilla) and the soft tissue of the cheeks
-  add(ell([0, -2.3, 5.4], [4.9 * jw, 4.8, 4.7]), 'face', { k: 3.0 * kf });
-  both(ell([3.5, -2.7, 5.5], [2.3, 2.3, 2.1]), 'cheek', { k: 3.0 * kf });
-  // cheekbones: the malar body under the eye and the arch running back to the ear
-  both(ell([4.5, -0.85, 6.9], [1.9 * fp.cheek, 1.45, 1.65], rotY(0.45)), 'cheekbone', { k: 2.4 * kf });
+  // mid-face (maxilla), cheekbones, jaw and chin as smooth masses...
+  const kj = T.kj ?? 1;
+  add(ell([0, -2.3, 5.4], [4.9 * jw, 4.8, 4.7]), 'face', { k: 3.0 * kj });
   both(cone([5.0, -0.55, 5.8], [6.35, 0.35, 1.6], 1.0, 0.7), 'cheekbone', { k: 2.2 });
-  // masseter and mandible: ramus down from under the ear, body forward to the chin
-  both(cone([4.3 * jw, -1.8, -0.7], [3.85 * jw, -6.3, 0.1], 1.2, 1.25), 'jaw', { k: 2.0 * (kf + 1) / 2 });
-  both(cone([3.8 * jw, -6.55, 0.4], [1.9 * jw, -9.25, 7.6], 1.3, 1.2), 'jaw', { k: 1.8 * (kf + 1) / 2 });
-  add(ell([0, -9.1 - 0.3 * (ch - 1), 8.75], [2.2 * ch, 1.3, 1.45]), 'chin', { k: 1.8 * kf });
-  // mouth: the muzzle over the dental arch, then lips that wrap round it
-  add(ell([0, -5.6, 7.2], [3.0, 2.6, 2.7]), 'muzzle', { k: 2.2 * kf });
+  both(cone([4.3 * jw, -1.8, -0.7], [3.85 * jw, -6.3, 0.1], 1.2, 1.25), 'jaw', { k: 2.0 * kj });
+  both(cone([3.8 * jw, -6.55, 0.4], [1.9 * jw, -9.25, 7.6], 1.3, 1.2), 'jaw', { k: 1.8 * kj });
+  add(ell([0, -9.1 - 0.3 * (ch - 1), 8.75], [2.2 * ch, 1.3, 1.45]), 'chin', { k: 1.8 * kj });
+  add(ell([0, -5.6, 7.2], [3.0, 2.6, 2.7]), 'muzzle', { k: 2.2 * kj });
+  // ...then shaped with soft swells and dents, so every form flows into the next
+  const B = T.b ?? 1;
+  both(bump([4.35, -0.95, 6.5], [1.7 * fp.cheek, 1.15, 1.5], 0.6 * B, rotY(0.45)), 'f');     // cheekbone (malar)
+  both(bump([5.75, -0.1, 3.2], [0.8, 0.75, 2.0], 0.3 * B), 'f');                          // zygomatic arch
+  both(bump([4.95 * jw, -3.9, 1.5], [1.1, 2.3, 1.8], 0.38 * B), 'f');                      // masseter
+  both(bump([4.25, -3.7, 5.4], [1.6, 1.6, 1.4], -0.2 * B), 'f');                         // under the cheekbone
+  both(bump([2.95, -2.7, 7.7], [1.15, 1.3, 1.0], 0.28 * B), 'f');                           // cheek pad beside the nose
+  both(bump([4.1 * jw, -6.9, 0.9], [0.9, 0.7, 1.0], 0.3 * B), 'f');                         // jaw angle
+  add(bump([0, -8.85, 9.5], [1.3, 0.95, 0.9], 0.22 * B), 'f');                              // chin pad
+  both(bump([5.3, 3.6, 4.8], [1.2, 1.6, 1.4], -0.3 * B), 'f');                              // temple
   const lu = (pt) => [pt[0], pt[1], pt[2]];
   both(cone(lu([0, -5.36, 10.15]), lu([1.25, -5.5, 9.72]), 0.56 * L, 0.5 * L), 'lipU', { k: 0.5 });
   both(cone(lu([1.25, -5.5, 9.72]), lu([2.4, -5.95, 8.45]), 0.5 * L, 0.18), 'lipU', { k: 0.5 });
@@ -476,7 +486,8 @@ export function buildHumanData(style) {
   let body = mesh(bodyExact, [-36 * b - 2, -2, -18], [36 * b + 2, 156, 46], cellB, { margin: 4.5, keepGrid: true });
   const bodyF = sampler(body.grid);
   // cloth lies over the muscles rather than printing every groove: a blurred copy of the body field
-  const clothF = sampler(blurGrid(body.grid, 2));
+  const blurF = sampler(blurGrid(body.grid, 2));
+  const clothF = (x, y, z) => Math.min(bodyF(x, y, z), blurF(x, y, z));
   delete body.grid;
   tick('body', tq);
   // clothing regions (bind space). Negative = inside the garment.
@@ -749,7 +760,7 @@ export function buildHumanData(style) {
     let t = grownHair ? scalpT(x, y, z) : 0;
     const bc = beardCov(x, y, z);
     if (bc > 0) t = Math.max(t, (0.2 + 0.035 * noise3(x * 3.5, y * 3.5, z * 3.5) + 0.02 * noise3(x * 9, y * 9, z * 9)) * bc);
-    if (z > 5.5 && y > eyB + 0.6 && y < eyB + 3.4) t = Math.max(t, 0.085 * browCov(x, y, z));
+    if (z > 5.5 && y > eyB + 0.6 && y < eyB + 3.4 && !(globalThis.FACE_TUNE || {}).nbd) t = Math.max(t, 0.085 * browCov(x, y, z));
     return t;
   };
   let headField = headExact;
@@ -776,14 +787,14 @@ export function buildHumanData(style) {
   tick('head', tq);
   const HO = BJ.head; // head joint in bind space
   const TAGS = {};
-  const tag = (name) => (TAGS[name] ||= hp.filter((p) => p.tag === name && p.op !== 'sub'));
+  const tag = (name) => (TAGS[name] ||= hp.filter((p) => p.tag === name && p.op !== 'sub' && p.op !== 'bump'));
   const dTag = (name, p) => { let d = 1e9; for (const q of tag(name)) d = Math.min(d, primDist(q, p[0], p[1], p[2])); return d; };
   const ey = 1.25 + fp.eyeY * 0.2, ex = 3.2 + fp.eyeSp * 0.12;
   const skinLum = skinC[0] * 0.3 + skinC[1] * 0.59 + skinC[2] * 0.11;
   const darkSkin = 1 - sstep(0.12, 0.4, skinLum);
   const lipC = mix3(mix3(skinC, lin('#a04c4c'), 0.38), mix3(scl3(skinC, 0.62), lin('#5a2a30'), 0.35), darkSkin);
   const lipInner = mix3(skinC, lin('#b0585a'), 0.55);
-  const browC = mix3(skinC, hairC, 0.88);
+  const browC = scl3(mix3(skinC, hairC, 0.92), 0.85);
   const stubbleC = mix3(skinC, lin('#30303a'), 0.2);
   const beardC = mix3(hairC, skinC, 0.12);
   const stubble = style.stubble ?? 0.25;
@@ -829,7 +840,7 @@ export function buildHumanData(style) {
       const strand = noise3((ax * 9.0 - p[1] * 9.0 * (0.25 + lean)) , p[1] * 1.5, p[2] * 2) ;
       const hairy = sstep(0.38, 0.62, strand) * (0.6 + 0.4 * noise3(p[0] * 3, p[1] * 3, 1));
       const edge = 1 - sstep(0.35 + 0.25 * noise3(p[0] * 4, p[1] * 4, 2), 1.2, dy);
-      c = mix3(c, browC, edge * (0.55 + 0.45 * hairy) * (1 - sstep(0.85, 1, u) * 0.6));
+      c = mix3(c, browC, edge * (0.78 + 0.22 * hairy) * (1 - sstep(0.85, 1, u) * 0.6));
     }
     // stubble / beard base colour
     const bf = beardF(...p);
@@ -855,7 +866,7 @@ export function buildHumanData(style) {
       c = mix3(c, scl3(hc, grownHair ? 1 : grain), m * (grownHair ? 1 : grain));
       if (grownHair) hairMask[vi] = m;
     }
-    hairMask[vi] = Math.max(hairMask[vi], beardCov(p[0], p[1], p[2]) * 0.9, browCov(p[0], p[1], p[2]) * 0.85);
+    hairMask[vi] = Math.max(hairMask[vi], beardCov(p[0], p[1], p[2]) * 0.9, (globalThis.FACE_TUNE || {}).nbh ? 0 : browCov(p[0], p[1], p[2]) * 0.85);
     // lash lines: dark along the upper lid edge, lighter along the lower
     if (p[2] > EYE_Z - 0.15) {
       for (const sx of [ex, -ex]) {
@@ -1067,6 +1078,23 @@ export function mittData(color) {
   KIT.set(key, out);
   return out;
 }
+// ---------- background building hooks (see loader.js / buildWorker.js) ----------
+// A build job is (kind, args): 'human' [style] | 'glove' [colour, side, amateur] | 'mitt' [colour].
+export const buildKey = (kind, args) => (kind === 'human' ? 'h' + JSON.stringify(args[0]) : kind === 'glove' ? 'g' + args[0] + args[1] + (args[2] ?? true) : 'm' + args[0]);
+const keyIn = (kind, args) => (kind === 'human' ? JSON.stringify(args[0]) : buildKey(kind, args));
+export function isBuilt(kind, args) { return (kind === 'human' ? CACHE : KIT).has(keyIn(kind, args)); }
+export function seedBuilt(kind, args, data) { (kind === 'human' ? CACHE : KIT).set(keyIn(kind, args), data); }
+export function runBuild(kind, args) { return kind === 'human' ? buildHumanData(args[0]) : kind === 'glove' ? gloveData(args[0], args[1], args[2]) : mittData(args[0]); }
+export function dropBuilt() { CACHE.clear(); KIT.clear(); }
+// everything one character needs: its body and its gloves or mitts
+export function jobsFor(style) {
+  if (!style) return [];
+  const jobs = [['human', [style]]];
+  if (style.mitts) jobs.push(['mitt', [style.mittColor || '#1d1d1f']]);
+  else if (style.gloves) for (const s of ['l', 'r']) jobs.push(['glove', [style.gloves, s, !!style.headgear || !!style.amateur]]);
+  return jobs;
+}
+
 function mirrorMesh(m) {
   for (let i = 0; i < m.pos.length; i += 3) { m.pos[i] = -m.pos[i]; m.nrm[i] = -m.nrm[i]; }
   for (let i = 0; i < m.idx.length; i += 3) { const t = m.idx[i + 1]; m.idx[i + 1] = m.idx[i + 2]; m.idx[i + 2] = t; }
@@ -1154,12 +1182,12 @@ export function physMat(kind, opts = {}) {
     }
     if (hairAttr) {
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n  material.clearcoat *= 1.0 - vHair;\n#endif\n  material.roughness = mix( material.roughness, 0.72, vHair );\n  material.specularColor *= 1.0 - 0.55 * vHair;')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n  material.clearcoat *= 1.0 - vHair;\n#endif\n#ifdef USE_SHEEN\n  material.sheenColor *= 1.0 - vHair;\n#endif\n  material.roughness = mix( material.roughness, 0.72, vHair );\n  material.specularColor *= 1.0 - 0.75 * vHair;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (vHair > 0.01) {
           vec3 qh = vRest * vec3(7.0, 2.2, 7.0);
           float fh = 1.0 - smoothstep(0.4, 1.1, length(fwidth(qh)));
-          float hh = (vnoise(qh) * 0.6 + vnoise(qh * 2.3) * 0.4) * 0.05 * vHair * mix(0.3, 1.0, fh);
+          float hh = (vnoise(qh) * 0.6 + vnoise(qh * 2.3) * 0.4) * 0.014 * vHair * mix(0.3, 1.0, fh);
           normal = bumpN( - vViewPosition, normal, hh, faceDirection );
         }`);
     }

@@ -399,10 +399,11 @@ export class FormStudio {
   render(dt) {
     const v = this.view;
     if (!v || !this.sc) return;
+    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor || ME_STYLE.gloves };
+    if (v.use3d && !v.gate(v.stage.stylesFor({ coachStyle: this.coach.style, meStyle }))) return;
     v.resize();
     v.clear2();
     const sc = this.sc, t = this.st;
-    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor || ME_STYLE.gloves };
     const step = this.currentStep();
     const showLabels = this.labels && step && (this.held || this.speed < 1);
     const ctx = v.ctx2;

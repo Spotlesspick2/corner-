@@ -82,10 +82,24 @@ export class Player {
     this.lastMs = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));
     this.interval = setInterval(() => { if (document.hidden || this.audioMode) this.step(false); }, 80);
-    // start the flow
-    if (this.mode === 'learn' || this.mode === 'demo') this.startDemo({});
-    else if (this.mode === 'free') this.startSession(this.freeTimeline());
-    else this.startSession(this.lessonTimeline());
+    // start the flow once both characters are built (in the background, or straight from the device cache)
+    const go = () => {
+      if (this.closed) return;
+      this.lastMs = performance.now();
+      if (this.mode === 'learn' || this.mode === 'demo') this.startDemo({});
+      else if (this.mode === 'free') this.startSession(this.freeTimeline());
+      else this.startSession(this.lessonTimeline());
+    };
+    if (this.view && this.view.use3d) {
+      const styles = [...this.view.stage.stylesFor({ coachStyle: this.coach.style, meStyle: { ...ME_STYLE, gloves: this.s.gloveColor } }), ...this.view.stage.stylesFor({ coachStyle: this.coach.style, gloveColor: this.s.gloveColor })];
+      if (this.view.stage.ready(styles)) go();
+      else {
+        this.loading = 0;
+        const draw = () => { if (this.loading !== null && !this.closed) { this.view.resize(); this.view.loadingCard(this.loading); requestAnimationFrame(draw); } };
+        draw();
+        this.view.prepare(styles, (p) => { this.loading = p; }).catch((e) => console.warn(e)).finally(() => { this.loading = null; go(); });
+      }
+    } else go();
   }
 
   close(reason) {
