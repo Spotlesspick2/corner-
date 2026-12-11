@@ -7,7 +7,8 @@ import { Player } from './player.js';
 import { h } from '../ui/dom.js';
 import * as S from '../core/store.js';
 import { BOTS, BRAINS, tierOf, SPAR_SESSIONS, ROUND_TALK } from '../../data/bots.js';
-import { Fight, cornerAdvice, topKey, pct, KIND_SAY, LIMIT, RING_HALF, ZONE_TIP } from '../engine/spar.js';
+import { Fight, cornerAdvice, topKey, pct, KIND_SAY, LIMIT, RING_HALF, ZONE_TIP, reachOf } from '../engine/spar.js';
+import { offsetRoot } from '../track/puppet.js';
 import { makeTimeline, events as timelineEvents } from '../core/timer.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow } from '../core/audio.js';
@@ -34,7 +35,11 @@ export class SparPlayer extends Player {
     this.figureSilent = true; // the voice is your corner, not the man in front of you
     // the corner does the talking: no pad-drill cue lines on top
     this.s = { ...this.s, cuesOn: false };
+    // camera tracking: my real steps are my place in the ring (no pad-man follower), and he decides only a
+    // moment ahead so he answers what I really do
+    this.pinMe = true;
   }
+  get lookahead() { return this.ghost ? 0.45 : 2.5; }
 
   open() {
     super.open();
@@ -133,8 +138,13 @@ export class SparPlayer extends Player {
     const far = Math.max(Math.hypot(botTo.x - b0.x, botTo.z - b0.z), Math.hypot(meTo.x - m0.x, meTo.z - m0.z));
     const n = Math.max(1, Math.ceil(far / 40)); // a walking step is about 40 cm
     const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k });
-    for (let i = 1; i <= n; i++) t = f.place(t, lerp(b0, botTo, i / n), lerp(m0, meTo, i / n), 0.4, 0.05) - 0.03;
+    // between rounds both of us walk (with the camera too: the ring resets, your room does not)
+    const g = f.ghost;
+    f.ghost = false;
+    for (let i = 1; i <= n; i++) t = f.place(t, lerp(b0, botTo, i / n), lerp(m0, meTo, i / n), 0.4, 0.05, true) - 0.03;
+    f.ghost = g;
     f.busyUntil = t;
+    this.lastLive = null;
   }
 
   scheduleNext(seg, segEndSt) {
@@ -149,6 +159,7 @@ export class SparPlayer extends Player {
   }
 
   updateSession() {
+    if (this.ghost) this.liveRing();
     super.updateSession();
     if (!this.sc || this.ghost || this.phase !== 'session') return;
     // Automatic mode: when one of his gets through, you feel it
@@ -173,6 +184,58 @@ export class SparPlayer extends Player {
   }
 
   // ---------- camera tracking ----------
+  // My real steps ARE my position in the ring: each frame the change in where the camera sees me goes onto
+  // my ring position (turned the way I face), I always face him (you face the screen), and I can't walk
+  // through him. Then he answers my movement his way, a human reaction time later.
+  liveRing() {
+    const an = this.tracker && this.tracker.analyser;
+    const L = an && an.ready ? an.live : null;
+    const f = this.fight, sc = this.sc;
+    if (!L || !sc || !f) return;
+    const sx = this.mirror ? -1 : 1;
+    const cur = [L.root[0] * sx, L.root[1]];
+    const prev = this.lastLive;
+    this.lastLive = cur;
+    const seg = this.tl && this.segIdx >= 0 ? this.tl.segs[this.segIdx] : null;
+    if (!prev || !seg || seg.type !== 'work' || this.paused) return;
+    // let the walk to the centre finish first
+    const last = sc.me.roots[sc.me.roots.length - 1];
+    if (last.t0 + last.dur > this.st) return;
+    const me = sc.me.rootAt(this.st), bot = sc.coach.rootAt(this.st);
+    const d = [cur[0] - prev[0], cur[1] - prev[1]];
+    if (Math.hypot(d[0], d[1]) > 40) return; // a tracking jump, not a step
+    let p = offsetRoot(me, d);
+    p = { x: Math.max(-LIMIT, Math.min(LIMIT, p.x)), z: Math.max(-LIMIT, Math.min(LIMIT, p.z)) };
+    const dx = p.x - bot.x, dz = p.z - bot.z, dist = Math.hypot(dx, dz) || 1;
+    if (dist < 76) { p.x = bot.x + (dx * 76) / dist; p.z = bot.z + (dz * 76) / dist; }
+    let rot = Math.atan2(bot.x - p.x, bot.z - p.z);
+    while (rot - me.rot > Math.PI) rot -= Math.PI * 2;
+    while (rot - me.rot < -Math.PI) rot += Math.PI * 2;
+    const at = { x: p.x, z: p.z, rot };
+    sc.me.roots = [{ t0: -1e9, dur: 0, from: at, to: at }];
+    // how far I have really moved in the last ~0.4 s
+    const hist = (this.liveHist || (this.liveHist = []));
+    hist.push({ t: this.st, x: p.x, z: p.z });
+    while (hist.length && hist[0].t < this.st - 0.4) hist.shift();
+    const moved = Math.hypot(p.x - hist[0].x, p.z - hist[0].z);
+    // he keeps square to me: a turn when I have gone round him and he is not already stepping
+    const bLast = sc.coach.roots[sc.coach.roots.length - 1];
+    const want = Math.atan2(p.x - bot.x, p.z - bot.z);
+    let err = want - bot.rot;
+    while (err > Math.PI) err -= Math.PI * 2;
+    while (err < -Math.PI) err += Math.PI * 2;
+    if (Math.abs(err) > 0.3 && bLast.t0 + bLast.dur < this.st) sc.coach.moveRoot(this.st + 0.12, 0.3, { rot: bot.rot + err }, { lift: 3, pivot: true });
+    // a real step from me while he is between actions: he answers it now (his footwork filler is dropped)
+    if (moved > 22 && f.busyUntil < this.st && this.nextRepT !== null && this.nextRepT > this.st + 0.5) {
+      const react = 0.42 - 0.2 * (this.tier.ringIQ ?? 0.5);
+      const t0 = this.st + react;
+      sc.coach.roots = sc.coach.roots.filter((r, i) => i === 0 || r.t0 <= this.st);
+      sc.coach.actions = sc.coach.actions.filter((a) => !(a.t0 > this.st && (a.tag === 'rhythm' || a.tag === 'idle')));
+      f.busyUntil = t0;
+      this.nextRepT = t0;
+      this.liveHist = [];
+    }
+  }
   onStrike(e) {
     if (!this.sc || this.paused || this.phase !== 'session' || !this.fight) return;
     const stt = this.tl && this.segIdx >= 0 ? this.tl.segs[this.segIdx] : null;
@@ -186,6 +249,14 @@ export class SparPlayer extends Player {
     this.scoreLine();
   }
   judgeDefence(m, an) {
+    // out of his reach when it arrived (I stepped back or off the line): it misses, whatever my hands did
+    const me = this.sc.me.rootAt(m.t), bot = this.sc.coach.rootAt(m.t);
+    if (Math.hypot(me.x - bot.x, me.z - bot.z) > reachOf(m.his || m.punch) + 22) {
+      this.score.defence('step back', { ok: true, how: 'step', seen: true });
+      m.judgedLanded = false;
+      this.fight.judged(m, false, 'step');
+      return;
+    }
     const r = an.defended(this.wallOf(m.t), m.punch);
     const c = this.score.defence(m.defence, r);
     const landed = c === 0;

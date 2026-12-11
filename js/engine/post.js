@@ -149,7 +149,7 @@ export class Post {
     this.mPre.uniforms.knee.value = s.knee;
     this._pass(this.mPre, this.lv[0][0]);
     this._blur(this.lv[0], 1.0);
-    for (let i = 1; i < 3; i++) {
+    for (let i = 1; i < (this.lite ? 2 : 3); i++) {
       const src = this.lv[i - 1][0];
       this.mDown.uniforms.tSrc.value = src.texture;
       this.mDown.uniforms.texel.value.set(0.5 / src.width, 0.5 / src.height);
@@ -157,7 +157,7 @@ export class Post {
       this._blur(this.lv[i], 1.0 + i * 0.5);
     }
     // background blur for depth of field (quarter res, two blur passes)
-    if (s.dof > 0) {
+    if (s.dof > 0 && !this.lite) {
       this.mDown.uniforms.tSrc.value = this.rtScene.texture;
       this.mDown.uniforms.texel.value.set(0.5 / this.w, 0.5 / this.h);
       this._pass(this.mDown, this.dof[0]);
@@ -170,9 +170,10 @@ export class Post {
     const U = this.mComp.uniforms;
     U.tScene.value = this.rtScene.texture;
     U.tDepth.value = this.rtScene.depthTexture;
-    U.tB1.value = this.lv[0][0].texture; U.tB2.value = this.lv[1][0].texture; U.tB3.value = this.lv[2][0].texture;
+    U.tB1.value = this.lv[0][0].texture; U.tB2.value = this.lv[1][0].texture; U.tB3.value = this.lv[this.lite ? 1 : 2][0].texture;
     U.tDof.value = this.dofQ[0].texture;
     for (const k of ['bloom', 'vignette', 'grain', 'ca', 'dof', 'focus', 'range', 'sat', 'contrast']) U[k].value = s[k];
+    if (this.lite) U.dof.value = 0;
     U.cnear.value = camera.near; U.cfar.value = camera.far;
     U.time.value = this.time ?? (performance.now() - this.t0) / 1000;
     U.res.value.set(this.w, this.h);

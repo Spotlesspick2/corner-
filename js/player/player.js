@@ -8,6 +8,7 @@ import { COACHES, ME_STYLE } from '../../data/coaches.js';
 import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
 import { TIME_CALLS } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
+import { RHYTHMS } from '../engine/poses.js';
 import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit, coachCircle } from '../engine/choreo.js';
 import { SessionScore } from '../track/moves.js';
 import { puppetPose, offsetRoot } from '../track/puppet.js';
@@ -237,7 +238,8 @@ export class Player {
   }
 
   newScene(guard) {
-    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchLead: this.s.catchHand !== 'rear', coachBase: this.o.defence ? 'high' : undefined });
+    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchLead: this.s.catchHand !== 'rear', coachBase: this.o.defence ? 'high' : undefined,
+      coachRhythm: this.o.defence ? RHYTHMS.standard : this.coach && this.coach.school === 'cuban' ? RHYTHMS.cubanHolder : RHYTHMS.holder });
     preloadVoice(this.coach, ['one', 'two', 'three', 'four', 'five', 'six', 'one body', 'two body', 'three body', 'four body', 'slip right', 'slip left', 'roll', 'catch', 'block', 'step back', 'pivot'].map((text) => ({ text, kind: 'combo' })));
     this.st = 0; this.lastSound = -1; this.lastSpeech = -1; this.pruneAt = 0;
     if (this.follower) this.follower.reset();
@@ -564,7 +566,7 @@ export class Player {
     // keep reps scheduled ~2.5 s ahead, inside this work period
     const segEndSt = this.sessT0 + seg.t1;
     if (this.nextRepT === null || this.nextRepT < this.sessT0 + seg.t0 + 0.9) this.nextRepT = Math.max(this.st + 0.3, this.sessT0 + seg.t0 + 0.9);
-    while (this.nextRepT < this.st + 2.5 && this.nextRepT < segEndSt - 1.2) {
+    while (this.nextRepT < this.st + (this.lookahead ?? 2.5) && this.nextRepT < segEndSt - 1.2) {
       const ok = this.scheduleNext(seg, segEndSt);
       if (!ok) break;
     }

@@ -49,3 +49,35 @@ slip 15-20 cm across and 10 cm down; roll 21 cm down and 14-20 cm across on a U 
 shoulder roll 17 cm back behind the lead shoulder. Each reaches 30%->peak in 0.10-0.16 s (whole move
 ~0.2 s). Footwork: steps 32 cm (side-steps 38) in 0.32-0.40 s, pivots 57-90 deg, lead foot first going
 forward and rear first going back (step-and-drag). tests/defence.test.js keeps the defence ranges.
+
+## Pad holding as built (Dec 2026 pass)
+- Mapping in the app: head punches use the crossover the user asked for (jab / lead hook -> holder's LEFT mitt,
+  the pad on the boxer's right as he sees it; cross / rear hook -> holder's RIGHT mitt). Body shots stay on their own side.
+- Holder guard ~140 cm high, chest width apart, elbows in: straights fed at shoulder-to-forehead height just
+  outside the head (11-15 cm off centre, 36-40 cm in front), hooks turned in at 143 cm, 40 cm in front.
+  The mitts no longer sit in front of the holder's face (face hidden 40% of the time before, 6% after; the rest is
+  the through-the-guard drills). Sources: pressbooks.cuny.edu/homefitness/chapter/punch-mitts-and-focus-pads/,
+  fitness.edu.au ("Get focused: improve your boxing pad holding technique"), blog.ringside.com/?p=745.
+- After a pivot/angle call the holder squares up to the new angle first (~0.4 s turn) and the next feed waits
+  ~0.3 s after that; end-of-rep reset brings him back to range so he never ends up inside the boxer.
+
+## Sparring activity (what the bots aim for)
+- Elite male amateurs: ~20 punches/min, ~1.4 actions/s, ~47 vertical hip movements (bounces/dips) per minute
+  (doi:10.1123/ijspp.2013-0474). Elite women: ~16 punches/min, ~63 vertical movements/min (doi:10.1123/ijspp.2014-0133).
+- Dunn et al. 2017 (doi:10.1371/journal.pone.0188675): ~77-80 punches per 3-min round, ~30 defensive actions per
+  round; round 1 ~57 s bouncing and ~64 s stepping; bounce falls and the guard drops more in later rounds,
+  clinching rises; winners are more accurate, volume alone does not predict the winner.
+- Bot targets (punches/min at Olympic tier): Cuban counter-puncher 20, volume puncher 36, outboxer 18,
+  counter-puncher 18, pressure inside fighter 32, shoulder-roll 16, all-rounder 25. Tiers scale the rate
+  (beginner x0.5, club x0.7, national x0.88, Olympic x1, champion x1.08) and the foot speed (1.15 -> 0.8 of a step's time).
+  No bot goes longer than ~3-9 s without throwing (shorter for busier styles).
+- Pressure fighters walk forward behind a bob-and-weave rhythm and cut the ring with lateral steps that mirror
+  the opponent (expertboxing.com/how-to-cut-off-the-ring, evolve-mma.com/blog/how-to-improve-ring-generalship-for-boxing/).
+  Nobody stays on the ropes: a bot pinned there jabs or feints, then pivots/turns out toward the most open ring.
+
+## Rhythm between punches (track.js RHYTHMS)
+Bounce on the balls of the feet is small and relaxed (expertboxing.com/boxing-bounce-step-footwork-technique),
+done in spells rather than constantly, and fades with fatigue (~35% smaller, hands ~4 cm lower by the late rounds).
+Measured vertical movements/min at a 0.9 cm threshold: standard 41, holder 40, Cuban holder 76, Cuban 71,
+Soviet 36, outboxer 71, pressure 53 (plus a 4 cm side-to-side weave), volume 42, counter 34 (in-out rock),
+shoulder-roll 14 (a slow rock behind the lead shoulder instead of a bounce).

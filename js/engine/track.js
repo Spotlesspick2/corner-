@@ -14,6 +14,7 @@
 import { lerp, ease, easeOut } from './rig.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const smooth01 = (x) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
 const TAU = Math.PI * 2;
 
 function blendInto(out, target, w, only) {
@@ -74,6 +75,9 @@ export class Track {
     this.bounces = []; // {t0, t1, amp, hz}
     this.phase = opts.phase || 0;
     this.sway = opts.sway ?? 1;
+    // his rhythm (RHYTHMS): how much of the time he bounces, and his own head/upper-body motion
+    this.rhythm = opts.rhythm || null;
+    this.fatigue = 0; // 0..1: later rounds bounce less and the hands drift down (studies of elite bouts)
     // optional offset for the guard hands only ({lead, rear}); punches still land on their absolute targets.
     // First-person view uses it to sit the gloves a little lower and wider so you can see past them.
     this.handBias = null;
@@ -133,8 +137,22 @@ export class Track {
   // vertical bounce offset (cm, <= 0) at time t: cameras use it to steady first-person view
   bounceAt(t) {
     let amp = this.bounce, hz = this.bounceHz;
+    const R = this.rhythm;
+    if (R) { amp = R.amp; hz = R.hz; }
     for (const b of this.bounces) if (t >= b.t0 && t <= b.t1) { amp = b.amp; hz = b.hz; }
-    return -amp * (0.5 + 0.5 * Math.sin((t + this.phase) * TAU * hz));
+    if (R) {
+      // real boxers don't bounce like a metronome: spells of bouncing on the balls of the feet alternate with
+      // flatter, stepping spells (elite rounds: roughly a third of the time each), and they bounce less as
+      // they tire
+      const tt = t + this.phase * 7.3;
+      const slow = 0.5 + 0.3 * Math.sin(tt * TAU * 0.071) + 0.2 * Math.sin(tt * TAU * 0.163 + 1.3);
+      const on = smooth01((slow - (1 - R.share)) / 0.18 + 0.5);
+      amp *= (R.flat ?? 0.3) + (1 - (R.flat ?? 0.3)) * on;
+      amp *= 1 - 0.35 * this.fatigue;
+    }
+    // a bounce is a small hop: the body floats at the top and the knees absorb a quick dip at each landing
+    const p = (((t + this.phase) * hz) % 1 + 1) % 1;
+    return -amp * (1 - Math.pow(Math.sin(Math.PI * p), 0.7));
   }
 
   envelope(a, t) {
@@ -180,6 +198,33 @@ export class Track {
       if (pose.rh) pose.rh = [pose.rh[0], pose.rh[1] + 0.6 * s * sn(0.71, 1.7), pose.rh[2] + 0.8 * s * sn(0.53, 0.2)];
       const breath = 0.45 * s * sn(0.26, 0.9);
       pose.lSh = (pose.lSh || 0) + breath; pose.rSh = (pose.rSh || 0) + breath;
+      const R = this.rhythm;
+      if (R && R.weave) {
+        // the pressure fighter's bob and weave: the head swings side to side under an imaginary rope,
+        // dipping through the knees at the bottom of each swing; the body follows the head
+        const w = R.weave * s, ph = sn(R.weaveHz || 0.55, 0.2);
+        pose.head[0] += w * ph; pose.head[1] -= 0.35 * w * Math.abs(ph);
+        pose.hip[0] += 0.45 * w * ph; pose.hip[1] -= 0.3 * w * Math.abs(ph);
+        pose.tilt = (pose.tilt || 0) + 0.012 * w * ph;
+        pose.yaw += 0.01 * w * ph;
+      }
+      if (R && R.rock) {
+        // the shoulder-roll man rocks his weight back and forth over the rear leg, reading you
+        const k = R.rock * s * sn(R.rockHz || 0.45, 1.7);
+        pose.lean += 0.035 * k; pose.hip[2] += 2.2 * k; pose.head[2] += 3 * k;
+        pose.yaw += 0.04 * k;
+      }
+      if (R && R.level) {
+        // the Cuban's level changes and hand feints: a dip and a pawing lead hand every few seconds
+        const k = Math.max(0, sn(R.levelHz || 0.21, 0.4)) ** 6 * R.level * s;
+        pose.hip[1] -= 6 * k; pose.head[1] -= 6 * k;
+        if (pose.lh) pose.lh = [pose.lh[0], pose.lh[1] - 4 * k, pose.lh[2] + 6 * k];
+      }
+      if (this.fatigue > 0 && pose.lh && pose.rh) {
+        // hands drift down as the rounds go on
+        pose.lh = [pose.lh[0], pose.lh[1] - 4 * this.fatigue, pose.lh[2]];
+        pose.rh = [pose.rh[0], pose.rh[1] - 3 * this.fatigue, pose.rh[2]];
+      }
     }
     let biasOf = null;
     if (this.handBias) {

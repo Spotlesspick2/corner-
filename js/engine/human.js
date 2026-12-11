@@ -1032,8 +1032,16 @@ export function gloveData(color, side, model = 'comp') {
   // thumb: a short, stuffed stub on the side of the fist, low down just above the strap, joined to the
   // fist all the way along (as on a real glove: it sits on the side, not out in front of the palm).
   const T = G.thumb;
-  const thumb = cone([hw - 0.95, fy - 4.4, pz + 3.0], [hw - 1.3, fy - 1.3, pz + 2.1], T + 0.1, T - 0.1);
-  const tip = ell([hw - 1.45, fy - 0.75, pz + 1.95], [T - 0.35, T - 0.5, T - 0.4]);
+  // It is not a straight peg: it rises nearly upright from the cuff, swells a touch away from the
+  // fist through the middle, then curls gently round toward the palm so the end lies along the fist
+  // instead of pointing into it. Built as a smooth chain of short tapered segments along that arc.
+  const thumbAt = (u) => [hw - 0.92 + 0.16 * Math.sin(Math.PI * u) - 0.42 * u * u, fy - 4.6 + 3.9 * u, pz + 3.1 - 0.25 * u - 0.75 * u * u];
+  const thumbR = (u) => T + 0.02 - 0.28 * u;
+  const TU = [0, 0.3, 0.58, 0.82, 1];
+  const thumbSeg = TU.slice(1).map((u, i) => cone(thumbAt(TU[i]), thumbAt(u), thumbR(TU[i]), thumbR(u)));
+  const thumb = { d: (x, y, z) => { let d = Infinity; for (const sg of thumbSeg) d = smin(d, primDist(sg, x, y, z), 0.5); return d; } };
+  const tE = thumbAt(1.06);
+  const tip = ell([tE[0] - 0.1, tE[1], tE[2]], [T - 0.35, T - 0.45, T - 0.4]);
   // cuff: an oval tube (pre-curved toward the palm on some sparring gloves), strap or lacing on it
   const [cx, czr] = G.cuffR, cE = G.cuffEnd, cyTop = fy - hl * 0.55;
   const cz0 = 0.25;
@@ -1045,11 +1053,11 @@ export function gloveData(color, side, model = 'comp') {
     const back = sstep(1.0, 2.6, z - czAt(y)) * sstep(3.8, 3.0, Math.abs(x));   // the overlapping tab sits proud on the back
     return capD(ovalD(x, y, z, cx + 0.32 + 0.16 * back, czr + 0.32 + 0.16 * back), G.strap[1] + 0.35, G.strap[0] - 0.35, y) - 0.33;
   } : null;
-  const fT = (x, y, z) => Math.min(primDist(thumb, x, y, z), primDist(tip, x, y, z));
+  const fT = (x, y, z) => Math.min(thumb.d(x, y, z), primDist(tip, x, y, z));
   const solid = (x, y, z) => {
     let d = smin(fist(x, y, z), primDist(roll, x, y, z), 1.2);
     d = smax(d, -primDist(crease, x, y, z), 0.7);
-    d = smin(d, primDist(thumb, x, y, z), 0.9);
+    d = smin(d, thumb.d(x, y, z), 0.9);
     d = smin(d, primDist(tip, x, y, z), 0.6);
     d = smin(d, cuff(x, y, z), 2.2);
     if (strap) d = smin(d, strap(x, y, z), 0.25);
@@ -1298,6 +1306,48 @@ function mirrorMesh(m) {
 }
 
 // ---------- three.js glue ----------
+// Shadow stand-in for the dense rigid props (gloves, mitts: 60-80k triangles each): the same
+// shape clustered to a ~1.2 cm grid (a few thousand triangles). It casts the shadow and draws
+// nothing, so the shadow maps stop re-drawing every glove triangle twice a frame.
+const PROXY = new WeakMap();
+let proxyMat = null;
+export function shadowProxy(m, cell = 1.2) {
+  let g = PROXY.get(m);
+  if (g) return g;
+  const P = m.pos, I = m.idx, n = P.length / 3;
+  const ids = new Map(), remap = new Int32Array(n), acc = [];
+  for (let v = 0; v < n; v++) {
+    const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+    const key = ((Math.round(x / cell) + 512) * 1024 + (Math.round(y / cell) + 512)) * 1024 + (Math.round(z / cell) + 512);
+    let id = ids.get(key);
+    if (id === undefined) { id = acc.length / 4; ids.set(key, id); acc.push(0, 0, 0, 0); }
+    remap[v] = id;
+    acc[id * 4] += x; acc[id * 4 + 1] += y; acc[id * 4 + 2] += z; acc[id * 4 + 3]++;
+  }
+  const cnt = acc.length / 4, pos = new Float32Array(cnt * 3);
+  for (let i = 0; i < cnt; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = acc[i * 4 + k] / acc[i * 4 + 3];
+  const idx = [];
+  for (let t = 0; t < I.length; t += 3) {
+    const a = remap[I[t]], b = remap[I[t + 1]], c = remap[I[t + 2]];
+    if (a !== b && b !== c && a !== c) idx.push(a, b, c);
+  }
+  g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(cnt > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
+  g.computeBoundingSphere();
+  PROXY.set(m, g);
+  return g;
+}
+function addShadowProxy(mesh, m) {
+  if (!proxyMat) proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const p = new THREE.Mesh(shadowProxy(m), proxyMat);
+  p.castShadow = true; p.receiveShadow = false; p.frustumCulled = false;
+  p.userData.proxy = true;
+  mesh.castShadow = false; mesh.userData.hasProxy = true;
+  mesh.add(p);
+  return p;
+}
+
 export function toGeometry(m, skinned) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
@@ -1726,11 +1776,15 @@ if (!data.eye.mh) {
       if (style.mitts) {
         const md = mittData(style.mittColor || '#1d1d1f');
         const body = rigid(md.body, M.leather, hgp);
+        if (shadow) addShadowProxy(body, md.body);
         const faceMat = this.low ? new THREE.MeshLambertMaterial({ vertexColors: true }) : physMat('mittFace', { rough: 0.62, sheen: 0.3, sheenRough: 0.5, sheenColor: '#ffffff', bump: 0.012, freq: 5 });
         const face = rigid(md.face, faceMat, hgp);
+        if (shadow) addShadowProxy(face, md.face);
         Object.assign(h, { body, face, faceMat, mitt: true });
       } else if (style.gloves) {
-        rigid(gloveData(style.gloves, s, gloveModelOf(style)), M.leather, hgp);
+        const gd = gloveData(style.gloves, s, gloveModelOf(style));
+        const gm = rigid(gd, M.leather, hgp);
+        if (shadow) addShadowProxy(gm, gd);
       }
       this.hands[s] = h;
     }
@@ -1750,9 +1804,10 @@ if (!data.eye.mh) {
     const solid = a >= 0.99;
     this.group.traverse((o) => {
       if (!o.isMesh) return;
+      if (o.userData.proxy) { o.castShadow = solid && !this.low; return; }
       if (!o.userData.ownMat) { o.material = o.material.clone(); o.userData.ownMat = true; }
       o.material.transparent = !solid; o.material.opacity = a; o.material.depthWrite = solid;
-      o.castShadow = solid && !this.low;
+      o.castShadow = solid && !this.low && !o.userData.hasProxy;
     });
   }
   setHeadVisible(v) { this.parts.head.visible = v; this.headGrp.visible = v; if (this.parts.hair) this.parts.hair.visible = v; if (this.parts.headgear) this.parts.headgear.visible = v; }

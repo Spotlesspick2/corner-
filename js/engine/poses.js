@@ -16,14 +16,32 @@ export const GUARD_POSES = {
   crossarm: P({ yaw: 0.78, lean: 0.12, head: [0, -5, 2], lh: [0, 125, 34], rh: [-4, 148, 27], lElb: 0.35, rElb: 0.1, lRoll: 1.3, rRoll: 0.5 }),
   // Cuban: relaxed, hands a little lower, more upright, ready to move.
   cuban: P({ yaw: 0.62, lean: 0.03, head: [0, -2, 2], lh: [12, 132, 38], rh: [-14, 141, 20], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
-  // Mitt holder: square-ish, mitts up in front of the chest, ready to present.
-  // a pad man's ready position: mitts up either side of his face, about shoulder width apart (centres
-  // ~36 cm), facing the boxer, elbows tucked to the ribs
-  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [15, 147, 29], rh: [-21, 147, 28], lElb: 0.2, rElb: 0.2 }),
+  // Mitt holder's ready position: mitts up in front of his shoulders at chin height, chest width apart
+  // (centres ~36 cm), facing the boxer, elbows tucked to the ribs, so the boxer sees his face over them
+  // (coaching guides: "shoulder height, 10-15 cm in front of the shoulders", "not wide", elbows in)
+  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [16, 140, 30], rh: [-20, 140, 29], lElb: 0.2, rElb: 0.2 }),
   neutral: P({ yaw: 0.15, hipYaw: 0.15, lean: 0.02, hip: [0, 93, 0], head: [0, 0, 0], lh: [20, 96, 10], rh: [-20, 96, 10], lf: [10, 0, 6], rf: [-10, 0, -6], lfa: 0.1, rfa: 0.1, lElb: 0.1, rElb: 0.1 }),
 };
 
 export function guardPose(name) { return GUARD_POSES[name] || GUARD_POSES.high; }
+
+// Each fighter's rhythm between punches (Track.rhythm). amp: bounce height (cm) while bouncing; hz: bounces a
+// second; share: part of the round spent in bouncing spells (the rest is flatter stepping, at flat x amp).
+// Elite amateurs show ~47-63 vertical hip movements a minute, bounce ~1/3 of the round and step ~1/3, and
+// bounce less in later rounds (notational studies, doi 10.1371/journal.pone.0188675, 10.1123/ijspp.2013-0474).
+// weave: bob-and-weave swing (cm); rock: weight rocking over the rear leg; level: Cuban dips and hand feints.
+export const RHYTHMS = {
+  standard: { amp: 1.8, hz: 1.5, share: 0.45, flat: 0.3 },
+  holder: { amp: 1.4, hz: 1.2, share: 0.55, flat: 0.35 },
+  cubanHolder: { amp: 2.2, hz: 1.55, share: 0.7, flat: 0.4 },
+  cuban: { amp: 2.6, hz: 1.65, share: 0.6, flat: 0.35, level: 1 },
+  soviet: { amp: 1.5, hz: 1.4, share: 0.45, flat: 0.3 },
+  outboxer: { amp: 2.4, hz: 1.7, share: 0.6, flat: 0.3 },
+  pressure: { amp: 1.0, hz: 1.2, share: 0.25, flat: 0.45, weave: 4, weaveHz: 0.55 },
+  volume: { amp: 1.6, hz: 1.45, share: 0.45, flat: 0.3, weave: 1.6, weaveHz: 0.6 },
+  counter: { amp: 1.6, hz: 1.3, share: 0.45, flat: 0.3, rock: 0.5 },
+  philly: { amp: 1.1, hz: 1.05, share: 0.3, flat: 0.55, rock: 1, rockHz: 0.42 },
+};
 
 // --- coach mitt presentation (coach local) ---
 // How a real pad man holds for an orthodox boxer (coach facing him):
@@ -37,10 +55,12 @@ export function guardPose(name) { return GUARD_POSES[name] || GUARD_POSES.high; 
 // (face down), 3 body hook (turned out at his ribs), 4 body straight. Hooks and uppercuts are shorter
 // punches, so the holder brings those mitts in closer.
 const PRESENT = {
-  // straights land on the centre line (his nose): the jab on his left mitt just left of it, the cross on
-  // his right mitt just right of it, so both punches come across the line as they do on a real opponent
-  '1': ['lh', [3, 151, 38], 0], '2': ['rh', [-3, 150, 42], 0],
-  '3': ['lh', [5, 151, 46], 1], '4': ['rh', [-5, 151, 44], 1],
+  // straights at chin height, a hand's width either side of his head (the jab on his left mitt, the cross
+  // on his right), so both punches come across toward the line as on a real opponent and he looks over
+  // and between the mitts: they never cover his face
+  '1': ['lh', [11, 146, 36], 0], '2': ['rh', [-15, 145, 40], 0],
+  // hooks: turned in, jaw height, close to the line, a little in front of his chin
+  '3': ['lh', [4, 143, 40], 1], '4': ['rh', [-8, 143, 40], 1],
   '5': ['lh', [5, 131, 50], 2], '6': ['rh', [-5, 131, 53], 2],
   '1b': ['rh', [-3, 113, 37], 4], '2b': ['lh', [3, 113, 41], 4],
   '3b': ['rh', [-15, 111, 47], 3], '4b': ['lh', [15, 111, 42], 3],
@@ -135,25 +155,34 @@ export function defencePose(g, d, punch) {
   const shiftHands = (dx, dy, dz = 0) => ({ lh: add3(g.lh, [dx, dy, dz]), rh: add3(g.rh, [dx, dy, dz]) });
   const p = String(punch || '1');
   switch (d) {
+    // Head movement comes from the legs and the waist, not the neck: knees bend, the weight goes onto
+    // one leg, the hips shift under it, the torso tilts and turns, and the head rides along with it.
+    // Slip right (outside the jab): shoulders turn clockwise, weight settles over the rear knee.
     case 'slip right':
-      return { pose: { head: [g.head[0] - 5, g.head[1] - 4, g.head[2] + 3], tilt: -0.13, yaw: g.yaw + 0.14, hip: add3(g.hip, [-3, -6, 0]), ...shiftHands(-6, -5) } };
+      return { pose: { head: [g.head[0] - 1.5, g.head[1] - 2, g.head[2] + 2], tilt: -0.16, yaw: g.yaw + 0.26, hipYaw: g.hipYaw + 0.1, lean: g.lean + 0.04,
+        hip: add3(g.hip, [-6, -8, -2]), lSh: 2, ...shiftHands(-7, -7) } };
     case 'lean right':
-      return { pose: { head: [g.head[0] - 8, g.head[1] - 3, g.head[2] + 2], tilt: -0.12, yaw: g.yaw + 0.1, ...shiftHands(-5, -3) } };
+      return { pose: { head: [g.head[0] - 2, g.head[1] - 2, g.head[2] + 1], tilt: -0.15, yaw: g.yaw + 0.12, hip: add3(g.hip, [-5, -4, -1]), ...shiftHands(-6, -4) } };
+    // Slip left (inside): shoulders turn the other way, head goes out over the lead knee.
     case 'slip left':
     case 'lean left':
-      return { pose: { head: [g.head[0] + 5, g.head[1] - 4, g.head[2] + 4], tilt: 0.13, yaw: g.yaw - 0.22, hip: add3(g.hip, [3, -6, 2]), ...shiftHands(6, -5, 1) } };
+      return { pose: { head: [g.head[0] + 1.5, g.head[1] - 2, g.head[2] + 2], tilt: 0.16, yaw: g.yaw - 0.3, hipYaw: g.hipYaw - 0.14, lean: g.lean + 0.06,
+        hip: add3(g.hip, [6, -8, 3]), rSh: 2, ...shiftHands(7, -7, 2) } };
     case 'roll out left': return defencePose(g, 'roll left', '3');
     case 'roll out right': return defencePose(g, 'roll right', '4');
+    // Roll: a U under the punch, made with the knees (the hips drop and travel across), the waist hinging
+    // a little forward and the shoulders turning with it.
     case 'roll':
     case 'roll left':
       if (p[0] === '4') return defencePose(g, 'roll right', punch);
-      return { pose: { head: [g.head[0] + 9, g.head[1] - 5, g.head[2] + 5], hip: add3(g.hip, [3, -6, 0]), tilt: 0.1, lean: g.lean + 0.1, ...shiftHands(6, -7) },
-        arc: { head: [0, -8, 0], hip: [0, -8, 0] } };
+      return { pose: { head: [g.head[0] + 2.5, g.head[1] - 3, g.head[2] + 3], hip: add3(g.hip, [7, -9, 1]), tilt: 0.13, lean: g.lean + 0.14, yaw: g.yaw - 0.18, hipYaw: g.hipYaw - 0.08, ...shiftHands(7, -9) },
+        arc: { head: [0, -4, 0], hip: [0, -10, 0] } };
     case 'roll right':
-      return { pose: { head: [g.head[0] - 9, g.head[1] - 5, g.head[2] + 5], hip: add3(g.hip, [-3, -6, 0]), tilt: -0.1, lean: g.lean + 0.1, ...shiftHands(-6, -7) },
-        arc: { head: [0, -8, 0], hip: [0, -8, 0] } };
+      return { pose: { head: [g.head[0] - 2.5, g.head[1] - 3, g.head[2] + 3], hip: add3(g.hip, [-7, -9, -1]), tilt: -0.13, lean: g.lean + 0.14, yaw: g.yaw + 0.18, hipYaw: g.hipYaw + 0.08, ...shiftHands(-7, -9) },
+        arc: { head: [0, -4, 0], hip: [0, -10, 0] } };
+    // Pull: the weight rocks back onto the rear leg, the hips go back and the torso leans back over them.
     case 'pull':
-      return { pose: { hip: add3(g.hip, [-2, 1, -7]), lean: -0.12, head: [g.head[0] - 1, g.head[1], g.head[2] - 6], rh: add3(g.rh, [0, 0, -4]) } };
+      return { pose: { hip: add3(g.hip, [-3, -2, -10]), lean: -0.09, head: [g.head[0] - 1, g.head[1] - 1, g.head[2] - 2], yaw: g.yaw + 0.08, rh: add3(g.rh, [0, -1, -5]), lh: add3(g.lh, [0, -1, -3]) } };
     case 'shoulder roll':
       return { pose: { yaw: g.yaw + 0.5, lSh: 10, head: [g.head[0] - 4, g.head[1] - 5, g.head[2] - 6], lean: -0.04, tilt: -0.09, hip: add3(g.hip, [-3, -2, -6]),
         lh: [1, 116, 27], rh: [-9, 146, 22], lElb: 0, rElb: 0, lRoll: 1.2 } };

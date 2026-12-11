@@ -78,12 +78,13 @@ export const STYLE_TAGS = {
 // defence: chance he defends one of your punches. counter: chance he answers after defending.
 // mistake: chance a known mistake shows when its moment comes. ringIQ: cutting off, using the ropes.
 // land: (Automatic mode only) chance one of his punches gets through on your on-screen boxer.
+// foot: how long his steps take (x the normal ~0.4 s step). rateMul: x his style's punch rate.
 export const TIERS = [
-  { id: 'beginner', name: 'Beginner', blurb: 'First spars. Single shots and 1-2s, slow hands, clear tells, lots of mistakes.', reaction: 0.8, gap: [2.6, 3.6], maxCombo: 2, defence: 0.22, counter: 0.1, feint: 0, mistake: 0.7, ringIQ: 0.1, land: 0.06 },
-  { id: 'club', name: 'Club', blurb: 'A decent club boxer. Three-punch combinations, some defence, still makes his mistakes often.', reaction: 0.66, gap: [2.0, 3.0], maxCombo: 3, defence: 0.38, counter: 0.25, feint: 0.1, mistake: 0.5, ringIQ: 0.3, land: 0.1 },
-  { id: 'national', name: 'National', blurb: 'National-championship level. Sharp, fit, uses feints and the ring, mistakes only now and then.', reaction: 0.55, gap: [1.5, 2.4], maxCombo: 4, defence: 0.52, counter: 0.4, feint: 0.2, mistake: 0.35, ringIQ: 0.55, land: 0.15 },
-  { id: 'olympic', name: 'Olympic', blurb: 'International amateur level. Fast hands, sets traps, punishes you every time you stand still.', reaction: 0.47, gap: [1.2, 2.0], maxCombo: 4, defence: 0.64, counter: 0.55, feint: 0.3, mistake: 0.22, ringIQ: 0.75, land: 0.2 },
-  { id: 'champion', name: 'Champion', blurb: 'The champion version of his style: hides his tells, never wastes a step, and his mistakes are rare and small.', reaction: 0.42, gap: [1.0, 1.8], maxCombo: 5, defence: 0.72, counter: 0.68, feint: 0.35, mistake: 0.12, ringIQ: 0.9, land: 0.24 },
+  { id: 'beginner', name: 'Beginner', blurb: 'First spars. Single shots and 1-2s, slow hands, clear tells, lots of mistakes.', reaction: 0.8, gap: [2.6, 3.6], maxCombo: 2, defence: 0.22, counter: 0.1, feint: 0, mistake: 0.7, ringIQ: 0.1, land: 0.06, foot: 1.15, rateMul: 0.5 },
+  { id: 'club', name: 'Club', blurb: 'A decent club boxer. Three-punch combinations, some defence, still makes his mistakes often.', reaction: 0.66, gap: [2.0, 3.0], maxCombo: 3, defence: 0.38, counter: 0.25, feint: 0.1, mistake: 0.5, ringIQ: 0.3, land: 0.1, foot: 1.05, rateMul: 0.7 },
+  { id: 'national', name: 'National', blurb: 'National-championship level. Sharp, fit, uses feints and the ring, mistakes only now and then.', reaction: 0.55, gap: [1.5, 2.4], maxCombo: 4, defence: 0.52, counter: 0.4, feint: 0.2, mistake: 0.35, ringIQ: 0.55, land: 0.15, foot: 0.95, rateMul: 0.88 },
+  { id: 'olympic', name: 'Olympic', blurb: 'International amateur level. Fast hands, sets traps, punishes you every time you stand still.', reaction: 0.47, gap: [1.2, 2.0], maxCombo: 4, defence: 0.64, counter: 0.55, feint: 0.3, mistake: 0.22, ringIQ: 0.75, land: 0.2, foot: 0.85, rateMul: 1 },
+  { id: 'champion', name: 'Champion', blurb: 'The champion version of his style: hides his tells, never wastes a step, and his mistakes are rare and small.', reaction: 0.42, gap: [1.0, 1.8], maxCombo: 5, defence: 0.72, counter: 0.68, feint: 0.35, mistake: 0.12, ringIQ: 0.9, land: 0.24, foot: 0.8, rateMul: 1.08 },
 ];
 export const DEFAULT_TIER = 'national';
 export function tierOf(id) { return TIERS.find((t) => t.id === id) || TIERS.find((t) => t.id === DEFAULT_TIER); }
@@ -103,6 +104,9 @@ export const ROUND_TALK = {
 
 // ---------- FIGHT BRAINS ----------
 // range: where he likes to be (cm between the two of you: inside ~100, mid ~140, outside ~180)
+// rate: punches a minute at Olympic level. Elite amateurs average ~20-26 a minute (notational studies of
+// international and national bouts: ~20/min, ~77 a 3-min round; sparring ~19/min), volume and pressure men
+// well above, counter-punchers below.
 // lead: how often he starts the exchange (the rest of the time he waits for you and counters)
 // attacks: what he throws at each range. counters: what he throws back after he defends your
 // straight shots, hooks or body shots. defence: how he defends (weights). move: how he moves (weights).
@@ -110,7 +114,7 @@ export const ROUND_TALK = {
 // pull (when he pulls from your jab), circle, entry (walking in), clinch, feint (his), myFeint (yours), stepIn (when you step in), ropes.
 export const BRAINS = {
   ferrer: {
-    tags: ['counter', 'outboxer'], range: 172, lead: 0.35, tempo: 0.9, feintMul: 1.8,
+    tags: ['counter', 'outboxer'], range: 172, rhythm: 'cuban', rate: 20, lead: 0.35, tempo: 0.9, feintMul: 1.8,
     attacks: { outside: ['1', '1', '1b', '1-1', '1-2'], mid: ['1-2', '2', '3', '1b-2', '3-2', '1-2-3'], inside: ['3-2', '5-2', '2-3'] },
     favourites: ['2 (the pull counter)', '1-2', 'the lead hook off a feint'],
     counters: { straight: ['2', '3-2'], hook: ['2'], body: ['3', '2-3'] },
@@ -138,7 +142,7 @@ export const BRAINS = {
     ],
   },
   hlynenko: {
-    tags: ['volume', 'pressure'], range: 138, lead: 0.65, tempo: 1.25, feintMul: 0.8,
+    tags: ['volume', 'pressure'], range: 138, rhythm: 'volume', rate: 36, lead: 0.65, tempo: 1.25, feintMul: 0.8,
     attacks: { outside: ['1-1', '1-1-2', '1'], mid: ['1-1-2', '1-2-3', '1-2-3-2', '1-2', '2-3-2', '1-1-2-3', '1b-2-3'], inside: ['3-2-3', '3b-3-2', '2-3', '5-2-3'] },
     favourites: ['1-1-2', '1-2-3-2', '3b-3'],
     counters: { straight: ['1-2', '2-3'], hook: ['3-2'], body: ['2-3'] },
@@ -162,7 +166,7 @@ export const BRAINS = {
     ],
   },
   lindqvist: {
-    tags: ['outboxer'], range: 186, lead: 0.5, tempo: 0.9, feintMul: 0.8, clinch: true,
+    tags: ['outboxer'], range: 186, rhythm: 'outboxer', rate: 18, lead: 0.5, tempo: 0.9, feintMul: 0.8, clinch: true,
     attacks: { outside: ['1', '1', '1-1', '1-2', '1b'], mid: ['1-2', '1-1-2', '1-2-3', '2'], inside: ['5-2', '3', '6-3'] },
     favourites: ['1', '1-1', '1-2 then out to the side'],
     counters: { straight: ['1', '1-2'], hook: ['2'], body: ['1-2'] },
@@ -190,7 +194,7 @@ export const BRAINS = {
     ],
   },
   carrow: {
-    tags: ['counter', 'southpaw'], range: 165, lead: 0.4, tempo: 0.85, feintMul: 1.2,
+    tags: ['counter', 'southpaw'], range: 165, rhythm: 'counter', rate: 18, lead: 0.4, tempo: 0.85, feintMul: 1.2,
     attacks: { outside: ['1', '2', '1-2'], mid: ['2', '1-2', '2-3', '1b-2', '3'], inside: ['3', '3-2', '6-3'] },
     favourites: ['the straight left over your jab', '1-2', 'the check hook'],
     counters: { straight: ['2', '3'], hook: ['3'], body: ['2'] },
@@ -214,7 +218,7 @@ export const BRAINS = {
     ],
   },
   marchetti: {
-    tags: ['pressure'], range: 112, lead: 0.75, tempo: 1.15, feintMul: 0.6,
+    tags: ['pressure'], range: 112, rhythm: 'pressure', rate: 32, lead: 0.75, tempo: 1.15, feintMul: 0.6,
     attacks: { outside: ['1', '1-2'], mid: ['1-2-3', '2-3', '3b-3', '1-2-3b', '5-2'], inside: ['3b-3', '3-2-3', '4b-3', '6-3-2', '3-3', '2b-3', '5-6-3'] },
     favourites: ['3b-3', '6-3', '1-2-3b'],
     counters: { straight: ['3-2'], hook: ['3', '6-3'], body: ['3b-3'] },
@@ -238,7 +242,7 @@ export const BRAINS = {
     ],
   },
   delane: {
-    tags: ['counter'], range: 150, lead: 0.3, tempo: 0.8, feintMul: 1, bursts: true,
+    tags: ['counter'], range: 150, rhythm: 'philly', rate: 16, lead: 0.3, tempo: 0.8, feintMul: 1, bursts: true,
     attacks: { outside: ['1b', '1', '2'], mid: ['2', '1b-2', '2-3', '3-2', '1-2-3', '2-3-2'], inside: ['3', '6-3', '2b-3'] },
     favourites: ['the lead right hand', 'the jab to the body', '2-3'],
     counters: { straight: ['2', '2-3'], hook: ['3'], body: ['3'] },
@@ -266,7 +270,7 @@ export const BRAINS = {
     ],
   },
   brereton: {
-    tags: ['boxer-puncher'], range: 148, lead: 0.55, tempo: 1, feintMul: 1,
+    tags: ['boxer-puncher'], range: 148, rhythm: 'standard', rate: 25, lead: 0.55, tempo: 1, feintMul: 1,
     attacks: { outside: ['1', '1-1', '1-2', '1b'], mid: ['1-2', '1-2-3', '1-1-2', '2-3-2', '1b-2', '1-2-3b', '1-6-3'], inside: ['3b-3', '6-3', '3-2', '2b-3-2'] },
     favourites: ['1-2', '1-2-3b', 'the right hand to the body, hook to the head'],
     counters: { straight: ['2-3'], hook: ['3-2'], body: ['3-2'] },

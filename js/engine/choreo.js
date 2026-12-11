@@ -5,7 +5,7 @@ import { localJoints, toWorld, v, mittNormal, GLOVE_REACH, MITT_FACE, PAD_GIVE }
 import {
   guardPose, presentPose, presentInfo, punchPose, defencePose, feintPose, attackPose, coachWindPose,
   coachReaction, COACH_SHELL, isHook, isUpper, isBody, GUARD_POSES,
-  DEF_OPTS,
+  DEF_OPTS, RHYTHMS,
 } from './poses.js';
 import { speakCombo, defenceCall, moveCall, feintCall, simName } from '../core/notation.js';
 
@@ -64,9 +64,9 @@ export function jointsAt(track, t) {
 export function createScene(opts = {}) {
   if (opts.catchLead !== undefined) DEF_OPTS.catchLead = !!opts.catchLead;
   const myGuard = opts.guard || 'high';
-  const me = new Track(guardPose(myGuard), opts.myRoot || { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.6, phase: 0.27, bounceHz: opts.bounceHz || 1.25 });
+  const me = new Track(guardPose(myGuard), opts.myRoot || { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.6, phase: 0.27, bounceHz: opts.bounceHz || 1.25, rhythm: opts.myRhythm || null });
   const coachBase = opts.coachBase || 'holder';
-  const coach = new Track(opts.coachPose || guardPose(coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 1.9, bounceHz: opts.bounceHz || 1.1 });
+  const coach = new Track(opts.coachPose || guardPose(coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 1.9, bounceHz: opts.bounceHz || 1.1, rhythm: opts.coachRhythm || (coachBase === 'holder' ? RHYTHMS.holder : null) });
   return {
     me, coach, myGuard, coachBase,
     calls: [], speech: [], sounds: [], fp: [], arrows: [], floor: [], marks: [],
@@ -250,7 +250,10 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         tLight = tLand - 0.22;
       }
       // after an angle change the next punch goes in as he finishes turning to face me
-      if (followEnd > 0 && tLand < followEnd - 0.12) { tLand = followEnd - 0.12; tLight = Math.min(tLight, tLand - 0.22); }
+      // (with the camera it's your real feet: a real pivot or step, heard and done, takes ~0.7-0.9 s, so he
+      // gives you that before the mitt comes up again)
+      const settle = ghost ? 0.45 : 0.1;
+      if (followEnd > 0 && tLand < followEnd + settle) { tLand = followEnd + settle; tLight = Math.min(tLight, tLand - 0.22); }
       followEnd = -1;
       afterDefence = false; quickNext = false;
       const switched = !!(b.switched || sc.switched);
@@ -344,15 +347,20 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         tStart = sc.lastMove.t0 - 0.04;
         tImpact = Math.max(tStart + 0.3, sc.lastMove.t0 + sc.lastMove.dur * 0.85);
       } else {
-        tStart = t;
+        // after an angle change he first finishes squaring up to me, and gives me a beat to set my feet
+        // (~0.3 s: a human choice reaction) before he lets the next one go
+        tStart = followEnd > 0 ? Math.max(t, followEnd + 0.3) : t;
         tImpact = tStart + reaction;
       }
+      if (!chained) followEnd = -1;
       // coach footwork for this attack
       if (!chained && (b.stepIn || b.pressure)) {
         const cr = coach.rootAt(tStart);
         const cf = fwdOf(cr.rot);
-        const d = b.pressure ? 26 : 18;
-        coach.moveRoot(tStart, 0.3, { x: cr.x + cf[0] * d, z: cr.z + cf[1] * d, rot: cr.rot });
+        const myR = me.rootAt(tImpact);
+        const room = Math.hypot(myR.x - cr.x, myR.z - cr.z) - 90;
+        const d = Math.max(0, Math.min(b.pressure ? 26 : 18, room));
+        if (d > 2) coach.moveRoot(tStart, 0.3, { x: cr.x + cf[0] * d, z: cr.z + cf[1] * d, rot: cr.rot });
       }
       if (!chained && b.lunge) {
         const cr = coach.rootAt(tStart);
@@ -398,6 +406,13 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           const to = myMoveTarget(sc, d, me.rootAt(tImpact - 0.26), tImpact - 0.26);
           me.moveRoot(tImpact - 0.26, dur, to);
           if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: tImpact - 0.26, b: tImpact - 0.26 + dur, t0: tImpact - 0.3, t1: tImpact + 0.8, label: 'FEET' });
+          // he turns and re-sets on my new angle a beat after I land (a person reacts, he doesn't wait for me
+          // to walk back in front of him), unless his next punch is already coming
+          const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
+          if (!ghost && !chainedNext && !(next && next.type === 'move' && next.actor === 'me')) {
+            const delay = /pivot|step off|l-step|step around/.test(d) ? 0.22 : 0.1;
+            followEnd = coachFollow(sc, tImpact - 0.26 + dur + delay, 0.42);
+          }
         } else {
           const dp = defencePose(g, d, b.punch);
           const pose = sc.switched ? mirrorPartial(dp.pose) : dp.pose;
@@ -427,7 +442,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       if (b.type === 'sim') {
         // my simultaneous punch lands on his free mitt held at his face
         const freeHand = ap.hand === 'lh' ? 'rh' : 'lh';
-        const ppos = freeHand === 'rh' ? [-7, 152, 33] : [7, 152, 33];
+        const ppos = freeHand === 'rh' ? [-14, 146, 34] : [11, 146, 34];
         coach.add({ t0: tStart, rise: 0.12, hold: tImpact - tStart, fall: 0.2, pose: { [freeHand]: ppos }, ease: 'smooth', tag: 'present' });
         const fs = freeHand[0];
         coach.addFx(tStart, tImpact + 0.1, fs + 'Glow', true);
@@ -501,9 +516,9 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       if (!suppress && b.move !== 'step across left' && b.move !== 'step across right') {
         const delay = /pivot|step off|l-step|step around/.test(b.move) ? 0.3 : 0.12;
         const fEnd = coachFollow(sc, endT + delay, 0.42);
-        if (next && next.type === 'hit') t = Math.max(endT, fEnd - pc.counterLead + 0.05);
-        else t = endT;
-      } else t = endT;
+        if (next && next.type === 'hit') t = Math.max(endT + (ghost ? 0.45 : 0), fEnd - pc.counterLead + (ghost ? 0.4 : 0.12));
+        else t = endT + (ghost ? 0.45 : 0);
+      } else t = endT + (ghost ? 0.45 : 0);
       quickNext = true;
     } else if (b.type === 'feint') {
       const g = myGuardPose(sc);
@@ -547,6 +562,16 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
     me.setBase(ts + 0.16, myGuardPose(sc));
     me.moveRoot(ts, 0.32, me.rootAt(ts), { lift: 4 });
     t = Math.max(t, ts + 0.32);
+  }
+  // end of the rep: a real pad man re-sets his range and squares up to me before he feeds the next one
+  // (after walking forward, a check hook or my angle change he is no longer where he started)
+  if (!ghost) {
+    const ts = Math.max(t, lastLand + 0.3);
+    const m = me.lastRoot(), c = coach.rootAt(ts), home = coachHome(sc, m, RANGE.pad);
+    let dr = home.rot - c.rot;
+    while (dr > Math.PI) dr -= 2 * Math.PI;
+    while (dr < -Math.PI) dr += 2 * Math.PI;
+    if (Math.hypot(home.x - c.x, home.z - c.z) > 12 || Math.abs(dr) > 0.15) t = Math.max(t, coachFollow(sc, ts, 0.42) - 0.1);
   }
   return t + 0.3;
 }

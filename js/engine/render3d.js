@@ -683,7 +683,12 @@ export class Stage3D {
   constructor(canvas, opts = {}) {
     this.low = !!opts.lowPower;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.low, powerPreference: 'high-performance', alpha: false });
-    this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, this.low ? 1 : 2));
+    // resolution governor: start at the screen's density (max 2) and step it down in 0.25s
+    // when frames run long, so punches stay readable on a phone that is also running the tracker
+    this.maxDpr = Math.min(globalThis.devicePixelRatio || 1, this.low ? 1 : 2);
+    this.dpr = this.maxDpr;
+    this.ft = { last: 0, acc: 0, n: 0, good: 0, need: 3, base: 1e9, lastUp: -1e9 };
+    this.renderer.setPixelRatio(this.dpr);
     this.renderer.shadowMap.enabled = !this.low;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -711,7 +716,8 @@ export class Stage3D {
     this.key = key;
     const spot = new THREE.SpotLight('#fff0dc', 6, 0, 0.6, 0.5, 0);
     spot.castShadow = !this.low;
-    spot.shadow.mapSize.set(2048, 2048);
+    const touch = (globalThis.navigator && navigator.maxTouchPoints > 0);
+    spot.shadow.mapSize.set(touch ? 1024 : 2048, touch ? 1024 : 2048);
     spot.shadow.camera.near = 100; spot.shadow.camera.far = 1600;
     spot.shadow.bias = -0.0004; spot.shadow.normalBias = 1.4; spot.shadow.radius = 5; spot.shadow.blurSamples = 12;
     spot.visible = false;
@@ -785,7 +791,39 @@ export class Stage3D {
     for (const g of hidden) g.visible = true;
   }
 
+  // frame pacing: compare the average frame interval with the best the display has shown
+  // (60, 120, or 30 Hz in low-power mode) and trade resolution for frame rate
+  _pace() {
+    const now = performance.now(), F = this.ft;
+    if (F.last) { const dt = now - F.last; if (dt < 200) { F.acc += dt; F.n++; } }
+    F.last = now;
+    if (F.n < 40) return;
+    const avg = F.acc / F.n; F.acc = 0; F.n = 0;
+    F.base = Math.max(7, Math.min(F.base, avg));
+    const slow = avg > Math.max(F.base * 1.3, 19), fast = avg < F.base * 1.12;
+    if (slow) {
+      F.good = 0;
+      if (now - F.lastUp < 8000) F.need = Math.min(24, F.need * 2); // it flapped: wait longer before trying again
+      if (this.dpr > 1) this.setDpr(Math.max(1, this.dpr - 0.25));
+      else if (this.post && !this.post.lite) this.post.lite = true;
+      else if (this.dpr > 0.75 && this.maxDpr > 1) this.setDpr(0.75);
+    } else if (fast) {
+      if (++F.good >= F.need) {
+        F.good = 0;
+        if (this.post && this.post.lite && this.dpr >= 1) this.post.lite = false;
+        else if (this.dpr < this.maxDpr) { this.setDpr(Math.min(this.maxDpr, this.dpr + 0.25)); F.lastUp = now; }
+      }
+    } else F.good = 0;
+  }
+  setDpr(d) {
+    if (d === this.dpr) return;
+    this.dpr = d;
+    this.renderer.setPixelRatio(d);
+    this.renderer.setSize(this.w, this.h, false);
+  }
+
   _render() {
+    if (!this.still) this._pace();
     if (this.post) this.post.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
   }

@@ -11,7 +11,7 @@
 //  - Camera tracking (ghost): my real body is the boxer; he reacts to my real punches (onMyPunch) and the
 //    tracker decides whether his punches land. My feet still follow the ring (the corner calls the moves).
 import { fwdOf, leftOf, worldToLocal, jointsAt, mirrorPose, mirrorPartial, createScene } from './choreo.js';
-import { guardPose, punchPose, defencePose, attackPose, coachWindPose, feintPose, isHook, isUpper, isBody } from './poses.js';
+import { guardPose, punchPose, defencePose, feintPose, isHook, isUpper, isBody, RHYTHMS } from './poses.js';
 import { v, GLOVE_REACH } from './rig.js';
 import { BOTS, BRAINS, tierOf, SPAR_SHOUTS, STYLE_TIPS } from '../../data/bots.js';
 import { COUNTERS, EXIT_MOVE } from '../../data/counters.js';
@@ -55,6 +55,28 @@ export function spaceBehind(me, other) {
   return Math.max(0, s);
 }
 const inCorner = (p) => Math.abs(p.x) > LIMIT - 60 && Math.abs(p.z) > LIMIT - 60;
+// room to the nearest rope from a point
+const roomAt = (p) => Math.min(LIMIT - Math.abs(p.x), LIMIT - Math.abs(p.z));
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// a point rotated round a centre by angle a (radians, + = anticlockwise seen from above)
+// the turn round the other man (angle, radians) that leaves the most ring behind the mover: a small turn
+// off a rope, a big one out of a corner
+const bestTurn = (mover, other, r) => {
+  let best = null;
+  for (const a of [0.55, 0.75, 0.95, 1.2, 1.45, 1.7]) {
+    for (const dir of [1, -1]) {
+      const p = clampPos(turnAbout(mover, other, dir * a, r));
+      const sc = Math.min(160, spaceBehind(p, other)) + Math.min(60, roomAt(p)) - a * 25;
+      if (!best || sc > best.sc) best = { a: dir * a, sc };
+    }
+  }
+  return best;
+};
+const turnAbout = (p, c, a, r = null) => {
+  const dx = p.x - c.x, dz = p.z - c.z, l = Math.hypot(dx, dz) || 1, k = r ? r / l : 1;
+  const cs = Math.cos(a), sn = Math.sin(a);
+  return { x: c.x + (dx * cs + dz * sn) * k, z: c.z + (-dx * sn + dz * cs) * k };
+};
 
 export class Fight {
   constructor({ botId, tier, guard = 'high', rng, ghost = false, labelsOff = false, callMistakes = true, scene = null, punches = null }) {
@@ -72,7 +94,7 @@ export class Fight {
     this.botG = guardPose(this.bot.guard); // his guard in his own (orthodox) frame
     const base = this.southpaw ? mirrorPose(this.botG) : this.botG;
     const start = Math.max(160, this.brain.range); // the opening bell: centre of the ring, out of range
-    this.sc = scene || createScene({ guard: this.myGuard, coachPose: base, coachBase: this.bot.guard,
+    this.sc = scene || createScene({ guard: this.myGuard, coachPose: base, coachBase: this.bot.guard, coachRhythm: RHYTHMS[this.brain.rhythm] || RHYTHMS.standard,
       myRoot: { x: 0, z: start / 2, rot: Math.PI }, coachRoot: { x: 0, z: -start / 2, rot: 0 } });
     this.stats = { ...newStats(), rounds: [] };
     this.round = 0;
@@ -83,12 +105,30 @@ export class Fight {
     this.openMistake = null;
     this.log = [];
     this.roundLog = [];
+    this.hisTimes = []; // impact times of his punches (work rate)
+    this.lastHis = 0;
+    this.roundT0 = 0;
   }
+  // his style's punch rate this round (punches a minute), and the longest he goes without throwing
+  targetRate() { return (this.brain.rate || 20) * (this.tier.rateMul || 1) * clamp(this.aggr, 0.8, 1.35); }
+  maxIdle() { return clamp(130 / this.targetRate(), 3, 9); }
+  recentRate(t) {
+    const win = Math.min(20, Math.max(6, t - this.roundT0));
+    const n = this.hisTimes.filter((x) => x > t - win && x <= t + 1).length;
+    return (60 * n) / win;
+  }
+  styleIs(tag) { return this.brain.tags.includes(tag); }
+  // how far under (>1) or over (<1) his style's punch rate he is right now
+  rk() { return this.rateK ?? 1; }
 
   // ---------- rounds ----------
   startRound(n, aggr) {
     this.round = n;
     this.aggr = aggr || 1;
+    // later rounds: less bounce, hands a little lower (more so at the lower levels)
+    this.sc.coach.fatigue = Math.min(1, (n - 1) * 0.3 * (1.3 - (this.tier.ringIQ ?? 0.5)));
+    this.roundT0 = this.busyUntil || 0;
+    this.lastHis = this.roundT0;
     this.roundLog = [];
     this.log.push(this.roundLog);
     this.rs = newStats();
@@ -113,16 +153,28 @@ export class Fight {
     const B = this.brain, T = this.tier, s = this.state();
     if (s.myRopes) this.count((x) => { x.ropes += 1; });
     if (s.hisRopes) this.count((x) => { x.hisRopes += 1; });
+    const press = this.styleIs('pressure');
+    // work rate: real fighters keep throwing (elite amateurs ~20 punches a minute, pressure men more).
+    // Below his style's rate he looks for the attack more; above it, less.
+    const rateK = this.rateK = clamp(this.targetRate() / Math.max(4, this.recentRate(t)), 0.3, 2.6);
+    const ropesHabit = this.brain.mistakes.some((m) => m.trigger === 'ropes');
     let end;
-    // forced: off the ropes before anything else (Automatic mode does it for you; the corner calls it either way)
-    if (s.myRopes && (this.rng.chance(0.55) || s.myCorner)) {
+    if (s.hisRopes && !(ropesHabit && this.rng.chance(T.mistake)) && this.rng.chance(0.45 + 0.55 * T.ringIQ)) {
+      // he never stays on the ropes: off them at an angle, straight away
+      end = this.hisOffRopes(t, s);
+    } else if (s.myRopes && !this.ghost && (s.myCorner || this.rng.chance(press ? 0.22 : 0.45))) {
+      // forced: off the ropes (Automatic mode does it for you; the corner calls it either way)
       this.shout(t, s.myCorner ? SPAR_SHOUTS.corner : SPAR_SHOUTS.ropes, 2);
       end = this.myPivotOut(t, s);
+    } else if (t - this.lastHis > this.maxIdle() && !s.hisRopes) {
+      // too long without a punch: he lets one go (a feint first, sometimes)
+      end = this.hisAttackChoice(t, s);
     } else {
+      if (s.myRopes && this.ghost) this.shout(t, s.myCorner ? SPAR_SHOUTS.corner : SPAR_SHOUTS.ropes, 2);
       const w = {
-        attack: B.lead * this.aggr * (s.myRopes ? 1.4 : 1) * (s.range === 'outside' ? 0.75 : 1),
+        attack: B.lead * this.aggr * rateK * (s.myRopes ? (press ? 2.6 : 1.5) : 1) * (s.range === 'outside' && !press ? 0.75 : 1),
         mine: (1 - B.lead) * (s.hisRopes ? 1.7 : 1) * (this.ghost ? 0.25 : 1),
-        move: 0.6 + Math.min(1.2, Math.abs(s.dist - B.range) / 45),
+        move: 0.5 + Math.min(1.2, Math.abs(s.dist - B.range) / 45) * (press && s.dist > B.range ? 1.6 : 1),
         feint: T.feint * (B.feintMul || 1),
         clinch: B.clinch && s.dist < 118 ? 1.4 : 0,
         ropes: s.hisRopes && this.mistake('ropes') ? 1.2 : 0,
@@ -140,7 +192,91 @@ export class Fight {
     // the Philly-shell man: slow, slow, then a sudden burst
     const k = B.bursts && this.rng.chance(0.25) ? 0.25 : 0.55;
     this.busyUntil = end;
-    return end + gap * k;
+    // between actions his feet never stop: small steps that keep his range and his angle
+    const next = end + gap * k;
+    if (next - end > 0.42) this.rhythm(end + 0.04, next);
+    return next;
+  }
+  // footwork between the actions, in his style. Real boxers are never still: they bounce or step the whole
+  // round (elite: ~50-60 vertical hip movements a minute, ~1.4-1.6 actions a second all told).
+  rhythm(t0, t1) {
+    const B = this.brain, A = Fight.along, foot = this.tier.foot || 1;
+    const press = this.styleIs('pressure'), out = this.styleIs('outboxer'), counter = this.styleIs('counter');
+    let t = t0, n = 0;
+    while (t1 - t > 0.36 && n < 2) {
+      const s = this.state();
+      const off = s.dist - B.range;
+      let fwd, side;
+      if (press) { fwd = clamp(off * 0.6, -4, 18); side = this.rng.range(-12, 12); }
+      else if (out) { fwd = clamp(off * 0.45, -16, 10); side = this.circleDir() * this.rng.range(8, 18); }
+      else if (counter) { fwd = clamp(off * 0.35, -9, 9) + (this.rng.chance(0.5) ? 7 : -7); side = this.rng.range(-7, 7); }
+      else { fwd = clamp(off * 0.45, -12, 14) + this.rng.range(-5, 5); side = this.rng.range(-12, 12); }
+      // never a step toward the ropes, never into a clinch
+      if (fwd < 0 && s.hisBehind + fwd < 80) fwd = Math.max(0, fwd + 10);
+      if (s.dist - fwd < 92) fwd = Math.min(fwd, s.dist - 92);
+      let to = A(s.bot, s.me, fwd, side);
+      if (roomAt(to) < 45) to = A(s.bot, s.me, Math.max(0, fwd), -side);
+      const dur = this.rng.range(0.24, 0.3) * foot;
+      this.place(t, to, null, dur, 0, true);
+      // the head moves with the feet: the pressure man bobs, the counter-puncher rocks, everyone dips now and then
+      const lr = side >= 0 ? 1 : -1;
+      if (press && this.rng.chance(0.6)) {
+        this.sc.coach.add({ t0: t, rise: 0.16, hold: 0.04, fall: 0.2, add: this.frame({ head: [4 * lr, -7, 2], hip: [2 * lr, -6, 0], tilt: 0.07 * lr, lean: 0.04 }), ease: 'smooth', tag: 'rhythm' });
+      } else if (counter && this.rng.chance(0.5)) {
+        const back = fwd < 0 ? 1 : -1;
+        this.sc.coach.add({ t0: t, rise: 0.18, hold: 0.06, fall: 0.22, add: this.frame({ head: [-2, -1, 4 * -back], hip: [0, -2, 3 * -back], lean: -0.04 * back, yaw: 0.06 }), ease: 'smooth', tag: 'rhythm' });
+      } else if (this.rng.chance(0.25)) {
+        this.sc.coach.add({ t0: t, rise: 0.15, hold: 0.03, fall: 0.18, add: this.frame({ head: [2 * lr, -4, 1], hip: [0, -4, 0] }), ease: 'smooth', tag: 'rhythm' });
+      }
+      t += dur + this.rng.range(0.06, 0.22);
+      n++;
+    }
+  }
+  // the way he circles (his habit, else away from the ropes)
+  circleDir() {
+    const B = this.brain;
+    const l = B.move.circleL || 0, r = B.move.circleR || 0;
+    const s = this.state(), A = Fight.along;
+    const open = roomAt(A(s.bot, s.me, 0, 40)) >= roomAt(A(s.bot, s.me, 0, -40)) ? 1 : -1;
+    if (roomAt(s.bot) < 100) return open; // near the ropes he always turns toward the open ring
+    if (Math.abs(l - r) > 0.6) return l > r ? 1 : -1;
+    return open;
+  }
+  // a step back that never ends on the ropes: what he cannot take straight back he takes sideways
+  retreat(s, back, side = 0) {
+    const A = Fight.along;
+    const can = Math.max(0, s.hisBehind - 78);
+    const b = Math.min(back, can);
+    let sd = side;
+    if (b < back * 0.7) {
+      const dir = side ? Math.sign(side) : this.circleDir();
+      const better = roomAt(A(s.bot, s.me, -b, 40 * dir)) + 15 >= roomAt(A(s.bot, s.me, -b, -40 * dir)) ? dir : -dir;
+      sd = better * Math.max(Math.abs(side), 26 + (back - b) * 0.7);
+    }
+    return A(s.bot, s.me, -b, sd);
+  }
+  // off the ropes: a touch (jab or feint) to freeze you, then two quick steps that turn the angle so the
+  // ropes are behind YOU (the pressure man walks forward through it, the boxer steps out)
+  hisOffRopes(t, s) {
+    const foot = this.tier.foot || 1;
+    this.roundLog.push('off-ropes');
+    let tt = t;
+    if (this.rng.chance(0.55)) {
+      if (this.rng.chance(0.5) && (!this.allowed || this.allowed.has('1'))) tt = this.hisAttack(t, '1', { quiet: true }) - 0.12;
+      else tt = this.hisFeint(t, s, true) - 0.05;
+    }
+    const s1 = this.state();
+    const press = this.styleIs('pressure');
+    // the turn that puts the most ring behind him, the smaller the better (in a corner he has to go further round)
+    const r0 = press ? Math.max(100, s1.dist - 15) : Math.max(125, s1.dist + 10);
+    const best = bestTurn(s1.bot, s1.me, r0);
+    const steps = Math.abs(best.a) > 1.0 ? 3 : 2;
+    let end = tt;
+    for (let i = 1; i <= steps; i++) {
+      const r = s1.dist + (r0 - s1.dist) * (i / steps);
+      end = this.place(end - (i > 1 ? 0.02 : 0), turnAbout(s1.bot, s1.me, best.a * (i / steps), r), null, 0.29 * foot, 0, true);
+    }
+    return end;
   }
   pickW(w) {
     const tot = Object.values(w).reduce((a, b) => a + b, 0);
@@ -190,19 +326,27 @@ export class Fight {
 
   // ---------- movement ----------
   // move one or both fighters; both always end facing each other, inside the ropes
-  place(t, botTo, meTo, dur = 0.42, myDelay = 0.1) {
+  // dur: the step's length at a normal pace (his tier makes his quicker or slower; exact: already his)
+  // With the camera my real feet place me, so only he moves.
+  place(t, botTo, meTo, dur = 0.42, myDelay = 0.1, exact = false) {
     const sc = this.sc;
+    if (this.ghost) meTo = null;
     const b0 = sc.coach.lastRoot(), m0 = sc.me.lastRoot();
     const B = clampPos(botTo || b0), M = clampPos(meTo || m0);
+    const bDur = exact ? dur : dur * (this.tier.foot || 1);
     // never closer than a clinch, never further than a big step out of range
     const d = Math.hypot(M.x - B.x, M.z - B.z);
-    if (d < 74) { const f = 74 / (d || 1); M.x = B.x + (M.x - B.x) * f; M.z = B.z + (M.z - B.z) * f; }
+    if (d < 74) {
+      const f = 74 / (d || 1);
+      if (meTo) { M.x = B.x + (M.x - B.x) * f; M.z = B.z + (M.z - B.z) * f; } else { B.x = M.x + (B.x - M.x) * f; B.z = M.z + (B.z - M.z) * f; }
+    }
     const Bf = clampPos(B), Mf = clampPos(M);
     Bf.rot = near(b0.rot, faceRot(Bf, Mf));
     Mf.rot = near(m0.rot, faceRot(Mf, Bf));
-    if (botTo || Math.abs(Bf.rot - b0.rot) > 0.02) sc.coach.moveRoot(t, dur, { x: Bf.x, z: Bf.z, rot: Bf.rot }, { lift: 6 });
+    if (botTo || Math.abs(Bf.rot - b0.rot) > 0.02) sc.coach.moveRoot(t, bDur, { x: Bf.x, z: Bf.z, rot: Bf.rot }, { lift: bDur < 0.32 ? 4 : 6 });
+    if (this.ghost) return t + bDur;
     if (meTo || Math.abs(Mf.rot - m0.rot) > 0.02) sc.me.moveRoot(t + myDelay, dur, { x: Mf.x, z: Mf.z, rot: Mf.rot }, { lift: 5 });
-    return t + myDelay + dur;
+    return Math.max(t + bDur, meTo ? t + myDelay + dur : 0);
   }
   // a point d cm from a toward/away from b, plus a sideways shift (+ = a's own left)
   static along(a, b, d, side = 0) {
@@ -224,60 +368,78 @@ export class Fight {
     const A = Fight.along;
     let end = t + 0.5;
     if (kind === 'in' || kind === 'pressure') {
-      const d = Math.max(18, Math.min(42, s.dist - (kind === 'pressure' ? RANGES.inside + 10 : B.range - 10)));
-      const bot = A(s.bot, s.me, d);
-      let me = null;
-      // he walks me back: I give ground if I have it, otherwise I have to turn off the ropes
-      if (kind === 'pressure' || s.dist - d < 105) me = s.behind > 40 ? A(s.me, s.bot, -Math.min(30, s.behind - 12)) : null;
-      end = this.place(t, bot, me, 0.42, 0.12);
+      const press = this.styleIs('pressure');
+      const want = kind === 'pressure' ? RANGES.inside + 8 : B.range - 10;
+      // a long way out he takes two steps; the pressure man comes in behind his head movement
+      const steps = s.dist - want > 60 ? 2 : 1;
+      let tt = t, s1 = s;
+      for (let i = 0; i < steps; i++) {
+        const d = Math.max(16, Math.min(40, (s1.dist - want) / (steps - i)));
+        const lr = this.rng.chance(0.5) ? 1 : -1;
+        if (press) this.sc.coach.add({ t0: tt, rise: 0.17, hold: 0.04, fall: 0.2, add: this.frame({ head: [6 * lr, -9, 3], hip: [3 * lr, -8, 0], tilt: 0.09 * lr, lean: 0.05 }), ease: 'smooth', tag: 'rhythm' });
+        let me = null;
+        // he walks me back: I give ground if I have it, otherwise I have to turn off the ropes
+        if (kind === 'pressure' || s1.dist - d < 105) me = s1.behind > 40 ? A(s1.me, s1.bot, -Math.min(26, s1.behind - 12)) : null;
+        tt = this.place(tt, A(s1.bot, s1.me, d, press ? 8 * lr : 0), me, 0.36, 0.12) - 0.04;
+        s1 = this.state();
+      }
+      end = tt;
       const m = this.mistake('entry');
       if (m) end = this.punishWith(end - 0.25, m);
-      else if (kind === 'pressure' && this.rng.chance(0.55 * this.aggr)) end = this.hisAttack(end + 0.05, this.comboFor(this.state()), {});
+      else if ((kind === 'pressure' || press) && this.rng.chance(Math.min(0.9, 0.7 * Math.min(1.2, this.aggr) * this.rk()))) end = this.hisAttack(end + 0.03, this.comboFor(this.state()), {});
+      else if (this.rng.chance(0.35 * Math.min(1, this.rk())) && (!this.allowed || this.allowed.has('1'))) end = this.hisAttack(end, '1', {});
     } else if (kind === 'out') {
-      const d = Math.min(38, s.hisBehind - 10);
-      end = this.place(t, A(s.bot, s.me, -Math.max(12, d)), null, 0.4);
+      end = this.place(t, this.retreat(s, 38), null, 0.38);
       // I follow him (take the centre) about half the time
-      if (!this.ghost || true) {
-        const s2 = this.state();
-        if (s2.dist > (B.tags.includes('outboxer') ? 165 : 175) && this.rng.chance(0.65)) {
-          end = this.place(end + 0.05, null, A(s2.me, s2.bot, Math.min(32, s2.dist - 140)), 0.36, 0);
-          if (B.tags.includes('outboxer')) this.shout(t, SPAR_SHOUTS.cutOff, 1);
-        }
+      const s2 = this.state();
+      if (s2.dist > (B.tags.includes('outboxer') ? 165 : 175) && this.rng.chance(0.65)) {
+        end = this.place(end + 0.05, null, A(s2.me, s2.bot, Math.min(32, s2.dist - 140)), 0.36, 0);
+        if (B.tags.includes('outboxer')) this.shout(t, SPAR_SHOUTS.cutOff, 1);
       }
-      const m = this.mistake('afterCombo', false) && null; void m;
     } else if (kind === 'circleL' || kind === 'circleR') {
-      const dir = kind === 'circleL' ? 1 : -1;
-      const sideStep = 34 * dir;
-      const to = A(s.bot, s.me, s.dist - Math.max(110, Math.min(200, B.range)), sideStep);
-      end = this.place(t, to, null, 0.44);
+      let dir = kind === 'circleL' ? 1 : -1;
+      const toward = (dd) => A(s.bot, s.me, s.dist - Math.max(110, Math.min(200, B.range)), 34 * dd);
+      // never circle into the ropes: the other way if that side is closed
+      if (roomAt(toward(dir)) < 50 && roomAt(toward(-dir)) > roomAt(toward(dir))) dir = -dir;
+      end = this.place(t, toward(dir), null, 0.4);
+      // the quick ones take a second step, and turn you
+      if (this.tier.ringIQ >= 0.55 && this.rng.chance(0.5)) {
+        const s2 = this.state();
+        const p2 = turnAbout(s2.bot, s2.me, dir * 0.32, Math.max(120, Math.min(200, B.range)));
+        if (roomAt(p2) > 50) end = this.place(end - 0.03, p2, null, 0.32);
+      }
       const m = this.mistake('circle');
       if (m && m.dir === (dir > 0 ? 'L' : 'R')) end = this.punishWith(end - 0.1, m);
       else if (this.rng.chance(0.25)) this.shout(t + 0.2, SPAR_SHOUTS.turn, 1);
     } else if (kind === 'cut') {
       // cut off my escape: step forward and across to the side I have more room on
       const lft = A(s.me, s.bot, 0, 40), rgt = A(s.me, s.bot, 0, -40);
-      const room = (p) => Math.min(LIMIT - Math.abs(p.x), LIMIT - Math.abs(p.z));
-      const side = room(lft) > room(rgt) ? -1 : 1; // his side that covers my open side
-      end = this.place(t, A(s.bot, s.me, Math.min(30, s.dist - 120), 24 * side), null, 0.42);
+      const side = roomAt(lft) > roomAt(rgt) ? -1 : 1; // his side that covers my open side
+      end = this.place(t, A(s.bot, s.me, Math.max(0, Math.min(30, s.dist - 120)), 26 * side), null, 0.38);
+      if (this.styleIs('pressure') && this.rng.chance(0.45 * Math.min(1.4, this.rk()))) end = this.hisAttack(end, this.comboFor(this.state()), {});
     } else {
-      // still: rhythm, a touch of head movement, reading me
-      this.sc.coach.add({ t0: t, rise: 0.25, hold: 0.3, fall: 0.3, pose: this.frame({ head: add3(this.botG.head, [this.rng.range(-4, 4), -2, 2]) }), ease: 'smooth', tag: 'idle' });
-      end = t + 0.7;
+      // set: reading you, weight rocking, a little head movement, a half step (never stood like a statue)
+      const lr = this.rng.chance(0.5) ? 1 : -1;
+      this.sc.coach.add({ t0: t, rise: 0.22, hold: 0.18, fall: 0.26, add: this.frame({ head: [3 * lr, -3, this.rng.range(-3, 3)], hip: [2 * lr, -3, 0], yaw: 0.05 * lr }), ease: 'smooth', tag: 'idle' });
+      const s2 = this.state();
+      const half = A(s2.bot, s2.me, clamp((s2.dist - B.range) * 0.4, -8, 10), this.rng.range(-8, 8));
+      if (roomAt(half) > 45) this.place(t + 0.12, half, null, 0.28);
+      end = t + 0.6;
     }
     return end;
   }
   // me: off the ropes / out of the corner, at an angle
   myPivotOut(t, s) {
-    const A = Fight.along;
-    const lft = A(s.me, s.bot, 6, 48), rgt = A(s.me, s.bot, 6, -48);
-    const room = (p) => Math.min(LIMIT - Math.abs(p.x), LIMIT - Math.abs(p.z));
-    const to = room(lft) >= room(rgt) ? lft : rgt;
+    // a real pivot / turn: I go round him so the ropes end up behind HIM, not along the ropes
+    const r = Math.max(118, s.dist);
+    const a = bestTurn(s.me, s.bot, r).a;
     this.roundLog.push('pivot-out');
+    let end = this.place(t, null, turnAbout(s.me, s.bot, a * 0.55, r), 0.3, 0);
+    end = this.place(end - 0.03, null, turnAbout(s.me, s.bot, a, r), 0.3, 0);
     // he follows to keep me there if he's smart
-    const end = this.place(t, null, to, 0.5, 0);
     if (this.rng.chance(this.tier.ringIQ * 0.6)) {
       const s2 = this.state();
-      return this.place(end, A(s2.bot, s2.me, Math.min(25, s2.dist - this.brain.range + 20), 0), null, 0.38);
+      return this.place(end, Fight.along(s2.bot, s2.me, Math.max(0, Math.min(25, s2.dist - this.brain.range + 20)), 0), null, 0.34);
     }
     return end;
   }
@@ -345,6 +507,12 @@ export class Fight {
     const sc = this.sc, me = sc.me, bot = sc.coach, T = this.tier, B = this.brain;
     combo = this.allowCombo(combo);
     if (!combo) return t + 0.3;
+    // pacing: well over his style's rate he holds back (a feint or footwork instead), as real fighters pace a round
+    if (!o.counter && !o.mistake && !o.quiet && this.recentRate(t) > 1.2 * this.targetRate() && this.rng.chance(0.75)) {
+      this.roundLog.push('hold');
+      this.rhythm(t, t + 0.75);
+      return t + 0.75;
+    }
     const ps = combo.split('-');
     this.roundLog.push('A:' + combo);
     const react = (T.reaction / Math.min(1.3, Math.max(0.85, this.aggr))) * (o.counter ? 0.72 : 1);
@@ -359,6 +527,14 @@ export class Fight {
       if (ps.length >= 3) trig.push('after3');
       if (ps.length >= 2) trig.push('afterCombo');
       for (const tr of this.rng.shuffle(trig)) { m = this.mistake(tr); if (m) break; }
+    }
+    // a long way out: a step to get there first (two-stage entry), the pressure man bobbing in behind it
+    {
+      const s0 = this.state(), need0 = reachOf(ps[0]);
+      if (s0.dist > need0 + 52 && !o.counter) {
+        if (this.styleIs('pressure')) { const lr = this.rng.chance(0.5) ? 1 : -1; bot.add({ t0: t, rise: 0.16, hold: 0.04, fall: 0.2, add: this.frame({ head: [6 * lr, -9, 3], hip: [3 * lr, -8, 0], tilt: 0.09 * lr }), ease: 'smooth', tag: 'rhythm' }); }
+        t = this.place(t, Fight.along(s0.bot, s0.me, Math.min(42, s0.dist - need0 - 40)), null, 0.32) - 0.08;
+      }
     }
     const mIdx = !m ? -1 : m.trigger === 'jab' ? 0 : m.trigger === 'cross' ? ps.indexOf('2') : m.trigger === 'hook' ? ps.indexOf('3')
       : m.trigger === 'body' ? ps.findIndex((p) => isBody(p)) : ps.length - 1;
@@ -395,9 +571,14 @@ export class Fight {
       // does it land? (Automatic mode decides now; with the camera, your real defence decides)
       const forced = m && i === mIdx && m.def;
       const landed = !this.ghost && !forced && !o.noLand && this.rng.chance(T.land * (o.counter ? 1.25 : 1) * Math.min(1.3, this.aggr));
-      aim = [aim[0], aim[1], aim[2] - (landed ? 8 : 14)];
-      const ap = attackPose(p, aim);
-      const wind = coachWindPose(p);
+      // a real punch, the same kinetic chain as mine (feet, hips, shoulders, then the fist), at his wrist target
+      aim = [aim[0], aim[1], aim[2] - (landed ? 9 : 15) - GLOVE_REACH];
+      const ap = { ...punchPose(this.botG, p, aim), hand: ['1', '3', '5'].includes(p[0]) ? 'lh' : 'rh' };
+      ap.pose = { ...ap.pose };
+      // the load before it is small at this level (a weight shift, not a wind-up)
+      const g0 = this.botG;
+      const wind = p[0] === '3' ? { hip: add3(g0.hip, [2, -2, 0]), yaw: g0.yaw - 0.06 } : p[0] === '4' || p[0] === '2' ? { hip: add3(g0.hip, [-2, -1, -1]), yaw: g0.yaw + 0.05 }
+        : isUpper(p) ? { hip: add3(g0.hip, [0, -4, 0]) } : { hip: add3(g0.hip, [0, -1, 0]) };
       // his mistakes, visible in the punch itself
       if (m && i === mIdx) {
         if (m.id === 'jab-drop' || m.id === 'jab-low') ap.pose.rh = [-11, 121, 27];
@@ -424,6 +605,9 @@ export class Fight {
       sc.marks.push({ kind: 'def', t: tImpact, t0: tStart, punch: myP, his: p, defence: def, spar: true, landed, zone, attackHand: hand });
       if (!this.ghost) this.tallyHis(p, zone, landed, def);
       outcomes.push({ p, landed, tImpact });
+      this.hisTimes.push(tImpact);
+      if (this.hisTimes.length > 80) this.hisTimes.splice(0, 40);
+      this.lastHis = Math.max(this.lastHis, tImpact);
       lastImpact = tImpact; lastStart = tStart; end = tImpact + 0.3;
     });
     // after his combination
@@ -436,7 +620,7 @@ export class Fight {
       }
       if (m.id === 'straight-back') {
         const s = this.state();
-        this.place(lastImpact + 0.25, Fight.along(s.bot, s.me, -32), null, 0.35);
+        this.place(lastImpact + 0.25, Fight.along(s.bot, s.me, -Math.max(0, Math.min(32, s.hisBehind - 50))), null, 0.35);
       }
       this.noteMistake(m, (m.tell ? lastStart - 0.35 : lastStart), !this.ghost);
       if (!this.ghost) end = this.punishWith(lastImpact + 0.2, m, { already: true });
@@ -445,10 +629,9 @@ export class Fight {
     // his exit, his way
     const s = this.state();
     if (B.tags.includes('outboxer') || (B.tags.includes('counter') && this.rng.chance(0.6))) {
-      const side = (B.move.circleL || 0) >= (B.move.circleR || 0) ? 1 : -1;
-      end = this.place(end, Fight.along(s.bot, s.me, -Math.min(36, s.hisBehind - 8), 22 * side), null, 0.38);
+      end = this.place(end, this.retreat(s, 34, 22 * this.circleDir()), null, 0.36);
     } else if (B.tags.includes('volume') && this.rng.chance(0.5)) {
-      end = this.place(end, Fight.along(s.bot, s.me, -22, this.rng.chance(0.5) ? 18 : -18), null, 0.36);
+      end = this.place(end, this.retreat(s, 22, this.rng.chance(0.5) ? 18 : -18), null, 0.34);
     }
     // Automatic mode: I answer some of his combinations with the textbook counter
     if (!this.ghost && !outcomes.some((x) => x.landed) && this.rng.chance(0.42)) {
@@ -522,7 +705,7 @@ export class Fight {
     if (setup) return end;
     const m = this.mistake('feint');
     if (m) { this.noteMistake(m, t, !this.ghost); if (!this.ghost) end = this.punishWith(t + 0.12, m, { already: true }); return end; }
-    if (this.rng.chance(0.55)) end = this.hisAttack(t + 0.32, this.comboFor(s), {});
+    if (this.rng.chance(Math.min(0.85, 0.55 * this.rk()))) end = this.hisAttack(t + 0.32, this.comboFor(s), {});
     void B;
     return end;
   }
@@ -541,7 +724,7 @@ export class Fight {
     if (!this.ghost) { const g = guardPose(this.myGuard); sc.me.add({ t0: end0 - 0.05, rise: 0.2, hold: 0.95, fall: 0.3, pose: { lh: [7, 141, 22], rh: [-7, 141, 21], lean: g.lean + 0.12, head: add3(g.head, [0, -4, 2]) }, ease: 'smooth', tag: 'clinch' }); }
     this.shout(end0, SPAR_SHOUTS.clinch, 2);
     const s2 = this.state();
-    return this.place(end0 + 1.25, Fight.along(s2.bot, s2.me, -60), Fight.along(s2.me, s2.bot, -18), 0.42, 0.05);
+    return this.place(end0 + 1.25, this.retreat(s2, 60), Fight.along(s2.me, s2.bot, -18), 0.42, 0.05);
   }
 
   // ---------- my attacks (Automatic mode; with the camera these are your real punches) ----------
@@ -611,7 +794,7 @@ export class Fight {
       last = tLand; lastP = p; end = tLand + 0.25;
     });
     // he answers if he made me miss
-    if (anyDef && !o.open && this.rng.chance(T.counter * (B.tags.includes('counter') ? 1.25 : 1))) {
+    if (anyDef && !o.open && this.rng.chance(Math.min(0.92, T.counter * (B.tags.includes('counter') ? 1.25 : 1) * clamp(this.rk(), 0.6, 1.5)))) {
       const k = isBody(lastP) ? 'body' : isHook(lastP) || isUpper(lastP) ? 'hook' : 'straight';
       const c = this.rng.pick(B.counters[k] || ['2']);
       return this.hisAttack(last + 0.14, c, { counter: true });
@@ -654,7 +837,7 @@ export class Fight {
     const d = out.def;
     if (d === 'step') {
       const s = this.state();
-      this.place(t - 0.3, Fight.along(s.bot, s.me, -Math.min(34, s.hisBehind - 6)), null, 0.32);
+      this.place(t - 0.3, this.retreat(s, 34), null, 0.3, 0, true);
       this.sc.sounds.push({ t, name: 'whoosh' });
       return;
     }
