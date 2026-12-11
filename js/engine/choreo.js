@@ -1,14 +1,17 @@
 // Choreographer: turns parsed beats into a timed performance for two actors (me + coach),
 // plus on-screen calls, speech, sounds, first-person glove moves and demo arrows.
 import { Track } from './track.js';
-import { localJoints, toWorld, v } from './rig.js';
+import { localJoints, toWorld, v, mittNormal, GLOVE_REACH, MITT_FACE, PAD_GIVE } from './rig.js';
 import {
   guardPose, presentPose, presentInfo, punchPose, defencePose, feintPose, attackPose, coachWindPose,
   coachReaction, COACH_SHELL, isHook, isUpper, isBody, GUARD_POSES,
 } from './poses.js';
 import { speakCombo, defenceCall, moveCall, feintCall, simName } from '../core/notation.js';
 
-export const RANGE = { pad: 100, out: 172, in: 76 };
+// Hip-to-hip distances (cm). At pad range a jab lands with the arm almost straight; for hooks and
+// uppercuts the holder steps in by CLOSE_STEP, the way real pad men work the range.
+export const RANGE = { pad: 142, out: 200, in: 96 };
+export const CLOSE_STEP = 18;
 
 export const PACES = {
   slow: { gap: 0.46, step: 0.55, lead: 0.8, counterLead: 0.38, repGap: [1.6, 2.2] },
@@ -25,6 +28,7 @@ export function mirrorPose(p) {
   m.lSh = p.rSh; m.rSh = p.lSh;
   m.lfa = p.rfa; m.rfa = p.lfa;
   m.lMitt = p.rMitt; m.rMitt = p.lMitt;
+  m.lRoll = p.rRoll; m.rRoll = p.lRoll;
   m.yaw = -p.yaw; m.hipYaw = -p.hipYaw; m.tilt = -p.tilt;
   m.head = fx(p.head); m.hip = fx(p.hip);
   return m;
@@ -34,7 +38,7 @@ function mirrorPartial(p) {
   const fx = (a) => [-a[0], a[1], a[2]];
   for (const k in p) {
     const val = p[k];
-    const swap = { lh: 'rh', rh: 'lh', lf: 'rf', rf: 'lf', lElb: 'rElb', rElb: 'lElb', lSh: 'rSh', rSh: 'lSh', lfa: 'rfa', rfa: 'lfa' }[k];
+    const swap = { lh: 'rh', rh: 'lh', lf: 'rf', rf: 'lf', lElb: 'rElb', rElb: 'lElb', lSh: 'rSh', rSh: 'lSh', lfa: 'rfa', rfa: 'lfa', lRoll: 'rRoll', rRoll: 'lRoll' }[k];
     const key = swap || k;
     if (Array.isArray(val)) out[key] = fx(val);
     else if (k === 'yaw' || k === 'hipYaw' || k === 'tilt') out[key] = -val;
@@ -109,7 +113,9 @@ function myMoveTarget(sc, move, root, t) {
     case 'step around': shift(12, 26); r.rot += 0.75; break;
     case 'pivot left': case 'pivot right': case 'pivot 90': {
       const J = jointsAt(sc.me, t);
-      const foot = sc.switched ? J.rAnk : J.lAnk;
+      // turn on the ball of the lead foot: the heel swings, the ball stays put
+      const an = sc.switched ? J.rAnk : J.lAnk, toe = sc.switched ? J.rToe : J.lToe;
+      const foot = [an[0] + (toe[0] - an[0]) * 0.72, 0, an[2] + (toe[2] - an[2]) * 0.72];
       const d = move === 'pivot right' ? -1.0 : move === 'pivot 90' ? Math.PI / 2 : 1.15;
       pivotAbout(foot, d);
       break;
@@ -142,20 +148,31 @@ function coachFollow(sc, t, dur = 0.45, range = RANGE.pad) {
   while (d < -Math.PI) d += Math.PI * 2;
   target.rot = cur.rot + d;
   const dist = Math.hypot(target.x - cur.x, target.z - cur.z);
+  sc.coachIn = false;
   if (dist < 2 && Math.abs(d) < 0.02) return t;
   sc.coach.moveRoot(t, dur, target, { lift: 6 });
   return t + dur;
 }
 
-function coachHandWorld(sc, hand, t) {
-  const J = jointsAt(sc.coach, t);
-  return hand === 'lh' ? J.lHand : J.rHand;
+// Where my WRIST must be for the glove's knuckles to land flush on the pad (sinking in a little).
+function padWrist(sc, hand, orient, t) {
+  const cs = sc.coach.poseAt(t);
+  const J = toWorld(localJoints(cs.pose), cs.root);
+  const mitt = hand === 'lh' ? J.lHand : J.rHand;
+  const n = mittNormal(orient, hand[0], J, cs.root.rot);
+  return { wrist: v.add(mitt, v.mul(n, MITT_FACE - PAD_GIVE + GLOVE_REACH)), n };
 }
-
-function contactPoint(sc, mitt, t) {
-  const myJ = jointsAt(sc.me, t);
-  const dir = v.norm(v.sub(myJ.head, mitt));
-  return v.add(mitt, v.mul(dir, 7));
+// a world direction in an actor's local frame
+function dirToLocal(root, d) {
+  const c = Math.cos(root.rot), s = Math.sin(root.rot);
+  return [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
+}
+// the holder's mitt gives with the punch, then springs back
+function padImpact(sc, hand, n, tLand, punch) {
+  const k = punch[0];
+  const amt = k === '1' ? 4 : k === '2' ? 6.5 : isHook(punch) ? 6 : 5;
+  const nl = dirToLocal(sc.coach.rootAt(tLand), n);
+  sc.coach.add({ t0: tLand, rise: 0.03, hold: 0, fall: 0.3, fallEase: 'spring', add: { [hand]: v.mul(nl, -amt), yaw: (hand === 'rh' ? 1 : -1) * 0.025 * amt / 5 }, tag: 'impact' });
 }
 
 // Schedule one repetition of a beat list starting at t0. Returns the end time.
@@ -197,6 +214,16 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       afterDefence = false; quickNext = false;
       const switched = !!(b.switched || sc.switched);
       const info = presentInfo(b.punch, switched);
+      // the holder works the range: in for hooks and uppercuts, back out for straight shots
+      const close = isHook(b.punch) || isUpper(b.punch);
+      if (close !== !!sc.coachIn) {
+        const ts = Math.max(tLight - 0.34, lastLand + 0.05);
+        const cr = coach.rootAt(ts);
+        const cf = fwdOf(cr.rot);
+        const dd = close ? CLOSE_STEP : -CLOSE_STEP;
+        coach.moveRoot(ts, 0.26, { x: cr.x + cf[0] * dd, z: cr.z + cf[1] * dd, rot: cr.rot }, { lift: 5 });
+        sc.coachIn = close;
+      }
       // coach presents the mitt
       coach.add({ t0: tLight - 0.15, rise: 0.15, hold: tLand + 0.06 - tLight, fall: 0.2, pose: presentPose(b.punch, switched), ease: 'smooth', tag: 'present' });
       coach.add({ t0: tLand - 0.07, rise: 0.07, hold: 0, fall: 0.12, add: { [info.hand]: [0, 0, 5] }, tag: 'meet' });
@@ -214,8 +241,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: tLand - 0.18, b: tLand - 0.18 + dur, t0: tLand - 0.3, t1: tLand + 0.9, label: 'FEET' });
       }
       // my punch
-      const mitt = coachHandWorld(sc, info.hand, tLand);
-      const cp = contactPoint(sc, mitt, tLand);
+      const pw = padWrist(sc, info.hand, info.orient, tLand);
+      const cp = pw.wrist;
       const myRootAtLand = me.rootAt(tLand);
       let local = worldToLocal(myRootAtLand, cp);
       const g = myGuardPose(sc);
@@ -226,8 +253,9 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         pp = { pose: mirrorPartial(pp.pose), arc: pp.arc ? mirrorPartial(pp.arc) : null };
       } else pp = punchPose(g, b.punch, local);
       const rise = isHook(b.punch) || isUpper(b.punch) ? 0.17 : 0.13;
-      me.add({ t0: tLand - rise, rise, hold: 0.04, fall: 0.18, pose: pp.pose, arc: pp.arc, tag: 'punch', meta: { punch: b.punch } });
       const myHand = (['1', '3', '5'].includes(b.punch[0]) !== switched) ? 'l' : 'r';
+      me.add({ t0: tLand - rise, rise, hold: 0.05, fall: 0.2, pose: pp.pose, arc: pp.arc, tag: 'punch', strike: myHand + 'h', meta: { punch: b.punch } });
+      padImpact(sc, info.hand, pw.n, tLand, b.punch);
       sc.fp.push({ kind: 'punch', hand: myHand, coachHand: info.hand, punch: b.punch, t0: tLand - rise, rise, hold: 0.04, fall: 0.18 });
       sound(sc, tLand, 'pop', { body: isBody(b.punch) });
       // the call for the whole combo of this step
@@ -286,6 +314,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       let aim = worldToLocal(cRoot, aimW);
       if (b.punch[0] === '3') aim = [aim[0] + 8, aim[1], aim[2]];
       if (b.punch[0] === '4') aim = [aim[0] - 8, aim[1], aim[2]];
+      // the mitt stops at the surface, not at the centre of my head
+      aim = [aim[0], aim[1], aim[2] - 12];
       const ap = attackPose(b.punch, aim);
       const strike = isHook(b.punch) ? 0.2 : isUpper(b.punch) ? 0.19 : 0.16;
       const windDur = Math.max(0.06, Math.min(0.14, tImpact - strike - tStart));
@@ -329,19 +359,19 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       if (b.type === 'sim') {
         // my simultaneous punch lands on his free mitt held at his face
         const freeHand = ap.hand === 'lh' ? 'rh' : 'lh';
-        const ppos = freeHand === 'rh' ? [-6, 154, 22] : [6, 154, 22];
+        const ppos = freeHand === 'rh' ? [-7, 152, 33] : [7, 152, 33];
         coach.add({ t0: tStart, rise: 0.12, hold: tImpact - tStart, fall: 0.2, pose: { [freeHand]: ppos }, ease: 'smooth', tag: 'present' });
         const fs = freeHand[0];
         coach.addFx(tStart, tImpact + 0.1, fs + 'Glow', true);
         if (!labelsOff) coach.addFx(tStart, tImpact + 0.1, fs + 'Label', b.mine.toUpperCase());
         coach.addFx(tImpact, tImpact + 0.09, fs + 'Pop', true);
         coach.addFx(tStart, tImpact + 0.3, fs + 'Mitt', 0);
-        const mitt = coachHandWorld(sc, freeHand, tImpact);
-        const cp = contactPoint(sc, mitt, tImpact);
-        const local = worldToLocal(me.rootAt(tImpact), cp);
+        const pws = padWrist(sc, freeHand, 0, tImpact);
+        const local = worldToLocal(me.rootAt(tImpact), pws.wrist);
         const pp = punchPose(g, b.mine, local);
         const rise = 0.15;
-        me.add({ t0: tImpact - rise, rise, hold: 0.04, fall: 0.18, pose: pp.pose, arc: pp.arc, tag: 'punch' });
+        me.add({ t0: tImpact - rise, rise, hold: 0.05, fall: 0.2, pose: pp.pose, arc: pp.arc, tag: 'punch', strike: ['1', '3', '5'].includes(b.mine[0]) ? 'lh' : 'rh' });
+        padImpact(sc, freeHand, pws.n, tImpact, b.mine);
         const myHand = ['1', '3', '5'].includes(b.mine[0]) ? 'l' : 'r';
         sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, hold: 0.04, fall: 0.18 });
         sound(sc, tImpact + 0.01, 'pop');
@@ -431,6 +461,15 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
     }
     prevStep = b.step;
   });
+  if (sc.coachIn) {
+    // back out to pad range once the combo is done
+    const ts = Math.max(t + 0.1, lastLand + 0.25);
+    const cr = coach.rootAt(ts);
+    const cf = fwdOf(cr.rot);
+    coach.moveRoot(ts, 0.32, { x: cr.x - cf[0] * CLOSE_STEP, z: cr.z - cf[1] * CLOSE_STEP, rot: cr.rot }, { lift: 5 });
+    sc.coachIn = false;
+    t = Math.max(t, ts + 0.1);
+  }
   return t + 0.3;
 }
 

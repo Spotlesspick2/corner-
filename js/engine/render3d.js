@@ -4,12 +4,35 @@
 import * as THREE from '../../vendor/three.min.js';
 import { localJoints, toWorld, clamp, lerp, BONES } from './rig.js';
 import { fwdOf } from './choreo.js';
+import { Human } from './human.js';
+import { ME_STYLE } from '../../data/coaches.js';
+import { Post } from './post.js';
+
+// Soft shadows without the per-pixel noise (three's PCF expects temporal AA to hide its dither).
+(function smoothPCF() {
+  const ch = THREE.ShaderChunk;
+  const src = ch.shadowmap_pars_fragment;
+  const a = src.indexOf('float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;');
+  const b = src.indexOf(') * 0.2;', a);
+  if (a < 0 || b < 0) return;
+  const body = `shadow = 0.0;
+				for ( int i = 0; i < 4; i ++ ) for ( int j = 0; j < 4; j ++ ) {
+					vec2 o = ( vec2( float( i ), float( j ) ) - 1.5 ) / 1.5;
+					o = vec2( o.x * 0.966 - o.y * 0.259, o.x * 0.259 + o.y * 0.966 );
+					shadow += texture( shadowMap, vec3( shadowCoord.xy + o * radius, shadowCoord.z ) );
+				}
+				shadow *= 0.0625;`;
+  ch.shadowmap_pars_fragment = src.slice(0, a) + body + src.slice(b + ') * 0.2;'.length);
+})();
+import { buildHall, buildPadRoom, RING } from './envs.js';
+export { RING };
 
 const UP = new THREE.Vector3(0, 1, 0);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3();
 const tmpM = new THREE.Matrix4();
 
 export const CAM_BACK_3D = 60;
+const FP_HAND_BIAS = { lead: [12, -18, 7], rear: [-12, -17, 9] };
 
 // ---------- procedural textures ----------
 function canvasTex(w, h, draw, repeat) {
@@ -506,7 +529,6 @@ function buildGym(scene, low) {
   return grp;
 }
 
-export const RING = { half: 245, apron: 60, ropes: [40, 70, 100, 130], postH: 150 };
 
 function buildRing(scene, low, opts = {}) {
   const grp = new THREE.Group();
@@ -644,16 +666,19 @@ export class Stage3D {
     this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, this.low ? 1 : 2));
     this.renderer.shadowMap.enabled = !this.low;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = this.low ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 5, 6000);
     this.env = null;
     this.envName = null;
     this.people = {};
-    // lights
+    // lights: ambient sky, a shadow-casting key (a spot from the ring rig), a soft front fill,
+    // and up to four local fills; image-based light comes from the room itself (PMREM)
     const hemi = new THREE.HemisphereLight('#dfe6ff', '#2a2118', 0.9);
     this.scene.add(hemi);
+    this.hemi = hemi;
     const key = new THREE.DirectionalLight('#fff1dc', 2.1);
     key.position.set(220, 520, 260);
     key.castShadow = !this.low;
@@ -664,10 +689,24 @@ export class Stage3D {
     key.shadow.normalBias = 0.6;
     this.scene.add(key, key.target);
     this.key = key;
+    const spot = new THREE.SpotLight('#fff0dc', 6, 0, 0.6, 0.5, 0);
+    spot.castShadow = !this.low;
+    spot.shadow.mapSize.set(2048, 2048);
+    spot.shadow.camera.near = 100; spot.shadow.camera.far = 1600;
+    spot.shadow.bias = -0.0004; spot.shadow.normalBias = 1.4; spot.shadow.radius = 5; spot.shadow.blurSamples = 12;
+    spot.visible = false;
+    this.scene.add(spot, spot.target);
+    this.spot = spot;
+    const fill = new THREE.DirectionalLight('#ffe2c4', 0);
+    this.scene.add(fill, fill.target);
+    this.fill = fill;
+    this.points = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight('#ffc98a', 0, 1000, 0); l.visible = false; this.scene.add(l); return l; });
     const rim = new THREE.DirectionalLight('#9fc3ff', 0.7);
     rim.position.set(-300, 260, -400);
     this.scene.add(rim);
-    this.hemi = hemi;
+    this.rim = rim;
+    this.post = this.low ? null : new Post(this.renderer);
+    this.envCfg = null;
     this.myArms = null;
     this.w = 1; this.h = 1;
   }
@@ -676,21 +715,78 @@ export class Stage3D {
     if (this.envName === name) return;
     if (this.env) { this.scene.remove(this.env); }
     this.envName = name;
-    this.env = name === 'ring' ? buildRing(this.scene, this.low) : name === 'camp' ? buildCamp(this.scene, this.low) : buildGym(this.scene, this.low);
-    this.hemi.intensity = name === 'ring' ? 0.55 : 0.9;
-    this.key.intensity = name === 'ring' ? 2.6 : 2.1;
+    let cfg = null;
+    if (name === 'ring') cfg = buildHall(this.scene, this.low);
+    else if (name === 'camp') this.env = buildCamp(this.scene, this.low);
+    else cfg = buildPadRoom(this.scene, this.low);
+    this.envCfg = cfg;
+    if (cfg) this.env = cfg.group;
+    const L = cfg && cfg.lights;
+    if (L) {
+      this.hemi.color.set(L.hemi[0]); this.hemi.groundColor.set(L.hemi[1]); this.hemi.intensity = L.hemi[2];
+      this.key.visible = false; this.rim.visible = false;
+      const k = L.key;
+      this.spot.visible = true; this.spot.color.set(k.color); this.spot.intensity = k.intensity;
+      this.spot.angle = k.angle; this.spot.penumbra = k.penumbra;
+      this.fill.color.set(L.fill.color); this.fill.intensity = L.fill.intensity;
+      this.points.forEach((p, i) => {
+        const d = L.points[i];
+        p.visible = !!d && !this.low;
+        if (d) { p.position.set(...d.pos); p.color.set(d.color); p.intensity = d.intensity; p.distance = d.distance; }
+      });
+      this.renderer.toneMappingExposure = this.low ? 1.05 : (L.exposure ?? 1);
+      this._placeLight(0, 70);
+      if (this.post) this.post.set(cfg.post || {});
+    } else {
+      this.key.visible = true; this.rim.visible = true; this.spot.visible = false;
+      this.fill.intensity = 0; this.points.forEach((p) => { p.visible = false; });
+      this.hemi.color.set('#dfe6ff'); this.hemi.groundColor.set('#2a2118');
+      this.hemi.intensity = 0.9; this.key.intensity = 2.1;
+      this.renderer.toneMappingExposure = 1.05;
+      if (this.post) this.post.set({});
+    }
+    this._bakeEnv(cfg ? cfg.probe : [0, 150, 70], L ? L.envIntensity : 0.4);
+  }
+
+  // image-based lighting: capture the room (lamps, walls, canvas) into a prefiltered environment map
+  _bakeEnv(probe, intensity) {
+    if (this.low) return;
+    const hidden = [];
+    for (const k in this.people) { const g = this.people[k].group; if (g.visible) { g.visible = false; hidden.push(g); } }
+    if (this.myArms && this.myArms.group.visible) { this.myArms.group.visible = false; hidden.push(this.myArms.group); }
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    const old = this.envRT;
+    this.scene.environment = null;
+    this.envRT = pm.fromScene(this.scene, 0.025, 2, 6000, { size: 256, position: new THREE.Vector3(...probe) });
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = intensity;
+    pm.dispose();
+    if (old) old.dispose();
+    for (const g of hidden) g.visible = true;
+  }
+
+  _render() {
+    if (this.post) this.post.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   person(id, style) {
     const p = this.people[id];
     if (p && p.style === style) return p;
     if (p) this.scene.remove(p.group);
-    const np = new Person3D(style, { lowPower: this.low });
+    const np = this.low || this.classic ? new Person3D(style, { lowPower: this.low }) : new Human(style, { lowPower: this.low });
     this.people[id] = np;
     this.scene.add(np.group);
     return np;
   }
   hidePerson(id) { if (this.people[id]) this.people[id].setVisible(false); }
+
+  // pose a person from RAW (unmirrored) joints; the mirror is applied by the figure itself
+  _drive(p, J, root, fx, pose, mirror, look) {
+    if (p instanceof Human) { p.update(J, root, fx || {}, pose || {}, { mirror, look }); return; }
+    if (mirror) p.update(mirrorJ(J), { ...root, x: -root.x, rot: -root.rot }, fx || {});
+    else p.update(J, root, fx || {});
+  }
 
   resize(w, h) {
     if (w === this.w && h === this.h) return;
@@ -716,22 +812,73 @@ export class Stage3D {
     };
   }
 
-  _placeLight(cx, cz) {
+  _placeLight(cx, cz, eye) {
     this.key.position.set(cx + 220, 520, cz + 260);
     this.key.target.position.set(cx, 0, cz);
     this.key.target.updateMatrixWorld();
+    const L = this.envCfg && this.envCfg.lights;
+    if (L) {
+      // the rig is fixed over the ring, but the beam leans toward the action
+      const k = L.key;
+      const ax = cx * 0.6, az = cz * 0.6;
+      this.spot.position.set(k.pos[0] + ax, k.pos[1], k.pos[2] + az);
+      this.spot.target.position.set(cx, 0, cz);
+      this.spot.target.updateMatrixWorld();
+      // soft front fill from the viewer's side
+      const e = eye || [cx + 200, 200, cz + 300];
+      this.fill.position.set(e[0] * 1.0 + (e[0] - cx) * 2, e[1] + 120, e[2] + (e[2] - cz) * 2);
+      this.fill.target.position.set(cx, 110, cz);
+      this.fill.target.updateMatrixWorld();
+    }
   }
 
-  // FIRST-PERSON: camera is my eyes (pulled back slightly so the whole opponent fits)
+  // FIRST-PERSON: the camera is my eyes. With the real body, my own arms, gloves and shoulders are the same
+  // skinned body the demos show (head hidden), driven by the same punches, so what I see is what I throw.
   renderFP(sc, t, o = {}) {
     const mirror = !!o.mirror;
     const coach = this.person('coach', o.coachStyle);
     coach.setVisible(true);
-    if (this.people.me) this.people.me.setVisible(false);
     const cs = sc.coach.poseAt(t);
     let cJ = toWorld(localJoints(cs.pose), cs.root);
+    const real = !(this.low || this.classic);
+    // in first person the guard sits a little lower and wider than in the demos, so you can see past your gloves
+    if (real) sc.me.handBias = o.handBias || FP_HAND_BIAS;
     const ms = sc.me.poseAt(t);
-    let mJ = toWorld(localJoints(ms.pose), ms.root);
+    sc.me.handBias = null;
+    const mJ = toWorld(localJoints(ms.pose), ms.root);
+    const rawC = cJ;
+    const aspect = this.w / this.h;
+    if (real) {
+      const me = this.person('me', o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves });
+      me.setVisible(true);
+      me.setHeadVisible(false);
+      if (this.myArms) this.myArms.group.visible = false;
+      this._drive(me, mJ, ms.root, {}, ms.pose, mirror, rawC.head);
+      const H = me.frames.head;
+      const back = o.camBack ?? 4;
+      let eye = [0, 1, 2].map((i) => H.o[i] + H.Y[i] * 1.3 + H.Z[i] * (7.5 - back));
+      eye[1] -= sc.me.bounceAt(t) * 0.6; // a steadier view than the head itself
+      let tgt = [rawC.head[0], rawC.head[1] - (o.lookDrop ?? 8), rawC.head[2]];
+      let up = [H.Y[0] * 0.45, 0.55 + H.Y[1] * 0.45, H.Y[2] * 0.45];
+      const eyeRaw = eye.slice();
+      if (mirror) { eye = [-eye[0], eye[1], eye[2]]; tgt = [-tgt[0], tgt[1], tgt[2]]; up = [-up[0], up[1], up[2]]; cJ = mirrorJ(cJ); }
+      this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, eyeRaw);
+      this.camera.fov = o.fov || (aspect < 0.8 ? 82 : aspect < 1.3 ? 74 : 66);
+      this.camera.aspect = aspect;
+      this.camera.near = 2.5;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(eye[0], eye[1], eye[2]);
+      this.camera.up.set(up[0], up[1], up[2]).normalize();
+      this.camera.lookAt(tgt[0], tgt[1], tgt[2]);
+      this.camera.updateMatrixWorld();
+      this._placeLight((eye[0] + cJ.hip[0]) / 2, (eye[2] + cJ.hip[2]) / 2, eye);
+      this._render();
+      this.camera.up.set(0, 1, 0);
+      this.camera.near = 5;
+      this.camera.updateProjectionMatrix();
+      return { coachJ: cJ, projector: this.projector(false), mirror };
+    }
+    if (this.people.me) this.people.me.setVisible(false);
     const target = sc.coach.rootAt(t);
     const h = mJ.head;
     const ang = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
@@ -742,13 +889,10 @@ export class Stage3D {
     let pos = [h[0] - f[0] * back, h[1] + 6, h[2] - f[1] * back];
     const dist = Math.hypot(target.x - pos[0], target.z - pos[2]);
     let look = [pos[0] + f[0] * dist, o.lookY ?? 112, pos[2] + f[1] * dist];
-    const rootM = { ...cs.root };
     if (mirror) {
       cJ = mirrorJ(cJ); pos = [-pos[0], pos[1], pos[2]]; look = [-look[0], look[1], look[2]];
-      rootM.x = -rootM.x; rootM.rot = -rootM.rot;
     }
-    coach.update(cJ, rootM, cs.fx);
-    const aspect = this.w / this.h;
+    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, [h[0], h[1], h[2]]);
     const fovV = aspect < 0.8 ? 74 : aspect < 1.3 ? 64 : 56;
     this.camera.fov = o.fov || fovV;
     this.camera.aspect = aspect;
@@ -758,7 +902,7 @@ export class Stage3D {
     this.camera.updateMatrixWorld();
     this._placeLight((pos[0] + cJ.hip[0]) / 2, (pos[2] + cJ.hip[2]) / 2);
     this._updateArms(sc, t, cJ, o, mirror);
-    this.renderer.render(this.scene, this.camera);
+    this._render();
     return { coachJ: cJ, projector: this.projector(false), mirror };
   }
 
@@ -768,6 +912,7 @@ export class Stage3D {
     const coach = this.person('coach', o.coachStyle);
     const me = this.person('me', o.meStyle);
     coach.setVisible(true); me.setVisible(true);
+    if (me.setHeadVisible) me.setHeadVisible(true);
     if (this.myArms) this.myArms.group.visible = false;
     const cs = sc.coach.poseAt(t), ms = sc.me.poseAt(t);
     let cJ = toWorld(localJoints(cs.pose), cs.root);
@@ -780,16 +925,15 @@ export class Stage3D {
     let nx = -az, nz = ax;
     if (mirror) { nx = -nx; nz = -nz; }
     const d = o.camDist || 560;
-    const cr = { ...cs.root }, mr = { ...ms.root };
     let camPos = [cx + nx * d, 118, cz + nz * d];
     let look = [cx, 102, cz];
+    const rawC = cJ, rawM = mJ;
     if (mirror) {
       cJ = mirrorJ(cJ); mJ = mirrorJ(mJ);
       camPos = [-camPos[0], camPos[1], camPos[2]]; look = [-look[0], look[1], look[2]];
-      cr.x = -cr.x; cr.rot = -cr.rot; mr.x = -mr.x; mr.rot = -mr.rot;
     }
-    coach.update(cJ, cr, cs.fx);
-    me.update(mJ, mr, {});
+    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head);
+    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head);
     const aspect = this.w / this.h;
     // fit ~340 cm wide and ~215 cm tall
     const halfH = Math.max(108, (340 / aspect) / 2);
@@ -799,8 +943,8 @@ export class Stage3D {
     this.camera.position.set(camPos[0], camPos[1], camPos[2]);
     this.camera.lookAt(look[0], look[1], look[2]);
     this.camera.updateMatrixWorld();
-    this._placeLight(look[0], look[2]);
-    this.renderer.render(this.scene, this.camera);
+    this._placeLight(look[0], look[2], camPos);
+    this._render();
     const proj = this.projector(mirror);
     proj.kind = 'side';
     proj.scale = (this.h / 2) / halfH;
@@ -816,6 +960,7 @@ export class Stage3D {
     const coach = this.person('coach', o.coachStyle);
     const me = this.person('me', o.meStyle);
     me.setVisible(true);
+    if (me.setHeadVisible) me.setHeadVisible(true);
     if (this.myArms) this.myArms.group.visible = false;
     const cs = sc.coach.poseAt(t), ms = sc.me.poseAt(t);
     let cJ = toWorld(localJoints(cs.pose), cs.root);
@@ -834,14 +979,12 @@ export class Stage3D {
     const lookY = o.lookY ?? 100;
     let camPos = [fx + Math.sin(ang) * dist, camY, fz + Math.cos(ang) * dist];
     let look = [fx, lookY, fz];
-    const cr = { ...cs.root }, mr = { ...ms.root };
     if (mirror) {
       cJ = mirrorJ(cJ); mJ = mirrorJ(mJ);
       camPos = [-camPos[0], camPos[1], camPos[2]]; look = [-look[0], look[1], look[2]];
-      cr.x = -cr.x; cr.rot = -cr.rot; mr.x = -mr.x; mr.rot = -mr.rot;
     }
-    if (op > 0.02) coach.update(cJ, cr, cs.fx);
-    me.update(mJ, mr, {});
+    if (op > 0.02) this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head);
+    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head);
     const aspect = this.w / this.h;
     const d3 = Math.hypot(dist, camY - lookY);
     const halfH = Math.max((o.fitH || 220) / 2, (o.fitW || 260) / aspect / 2);
@@ -851,8 +994,8 @@ export class Stage3D {
     this.camera.position.set(camPos[0], camPos[1], camPos[2]);
     this.camera.lookAt(look[0], look[1], look[2]);
     this.camera.updateMatrixWorld();
-    this._placeLight(look[0], look[2]);
-    this.renderer.render(this.scene, this.camera);
+    this._placeLight(look[0], look[2], camPos);
+    this._render();
     const proj = this.projector(mirror);
     proj.kind = 'side';
     proj.scale = (this.h / 2) / (d3 * Math.tan(this.camera.fov * Math.PI / 360));
@@ -865,7 +1008,8 @@ export class Stage3D {
     if (this.myArms) this.myArms.group.visible = false;
     const p = this.person(id, style);
     p.setVisible(true);
-    p.update(J, root, o.fx || {});
+    if (p.setHeadVisible) p.setHeadVisible(true);
+    this._drive(p, J, root, o.fx || {}, o.pose || {}, false, o.look);
     const aspect = this.w / this.h;
     const d = o.camDist || 520;
     const halfH = Math.max(115, (o.fitW || 260) / aspect / 2);
@@ -878,7 +1022,7 @@ export class Stage3D {
     this.camera.lookAt(cx, o.lookY ?? 95, cz);
     this.camera.updateMatrixWorld();
     this._placeLight(cx, cz);
-    this.renderer.render(this.scene, this.camera);
+    this._render();
     return { projector: this.projector(false) };
   }
 

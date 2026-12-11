@@ -6,7 +6,7 @@
 
 export const BONES = {
   spine: 52, neckToHead: 14, shoulderHalf: 19, hipHalf: 10,
-  upperArm: 29, foreArm: 28, thigh: 45, shin: 45, ankle: 7,
+  upperArm: 31, foreArm: 32, thigh: 45, shin: 45, ankle: 7,
   headR: 11, gloveR: 6.8, mittR: 10.5, handR: 4.5,
 };
 
@@ -51,11 +51,31 @@ export function ik2(root, target, l1, l2, pole) {
 // ---------- pose → joints (local) ----------
 const DEFAULT_POSE = {
   hip: [-4, 92, 0], yaw: 0.6, hipYaw: 0.7, lean: 0.08, tilt: 0,
-  head: [0, -2, 3], lh: [8, 150, 22], rh: [-7, 151, 14],
+  head: [0, -2, 3], lh: [5, 149, 44], rh: [-8, 145, 29],
   lf: [5, 0, 24], rf: [-17, 0, -22], lfa: 0.25, rfa: 1.0,
   lElb: 0.1, rElb: 0.1, lSh: 0, rSh: 0, lMitt: 0, rMitt: 0, lHand: 0, rHand: 0,
+  // fist turn: 0 = thumb up (palm facing the midline), PI/2 = palm down, negative = palm toward yourself
+  lRoll: 0.3, rRoll: 0.4,
 };
 export { DEFAULT_POSE };
+
+// Kit geometry the choreography needs to land punches exactly.
+export const GLOVE_REACH = 10.5; // wrist (hand joint) to the knuckle face of a 10-12 oz glove, cm
+export const MITT_FACE = 4;      // mitt hand joint to the pad face, cm
+export const PAD_GIVE = 1.5;     // how far a glove sinks into the pad on impact
+
+// Which way a focus mitt's pad faces. orient 0: at the boxer; 1: turned for hooks (facing the side the
+// hook comes from); 2: facing down for uppercuts. J: the holder's world joints; side: 'l' | 'r'.
+export function mittNormal(orient, side, J, rootRot) {
+  const fwd = [Math.sin(rootRot), 0, Math.cos(rootRot)];
+  if (orient === 1) {
+    const left = v.norm([J.lSh[0] - J.rSh[0], 0, J.lSh[2] - J.rSh[2]]);
+    const out = side === 'r' ? v.mul(left, -1) : left;
+    return v.norm(v.add(out, v.mul(fwd, 0.55)));
+  }
+  if (orient === 2) return v.norm([fwd[0] * 0.45, -1, fwd[2] * 0.45]);
+  return fwd;
+}
 
 export function localJoints(p, scale = 1) {
   const s = scale;

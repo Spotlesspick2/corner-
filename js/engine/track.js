@@ -1,9 +1,24 @@
 // Animation track for one actor: a base pose plus time-windowed pose actions and root moves.
 // A pose is a pure function of time, so slow motion, replays and scrubbing come for free.
+//
+// Real-movement rules built in here:
+//  - Punches run through the kinetic chain: feet and hips start first, the shoulders follow and the fist
+//    arrives last (still accelerating at impact), turning over in the final stretch. On the way back the
+//    hand leads and snaps a touch past the guard before it settles.
+//  - Footwork never slides a planted foot: during a root move each foot stays fixed on the floor until
+//    its own turn to step (lead foot first going forward, rear foot first going back, the near foot first
+//    going sideways), then lifts a few cm and is placed down again. Pivots turn on the ball of the
+//    planted foot.
+//  - Idle life: rhythm through the knees, a little weight shift and head movement, the lead hand pawing,
+//    breathing in the shoulders.
 import { lerp, ease, easeOut } from './rig.js';
 
-function blendInto(out, target, w) {
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const TAU = Math.PI * 2;
+
+function blendInto(out, target, w, only) {
   for (const k in target) {
+    if (only && !only(k)) continue;
     const tv = target[k];
     const ov = out[k];
     if (Array.isArray(tv)) {
@@ -25,6 +40,28 @@ function addInto(out, add, w) {
   }
 }
 
+// ---- kinetic chain ----
+const GROUP = {
+  hip: 'lower', hipYaw: 'lower', lf: 'lower', rf: 'lower', lfa: 'lower', rfa: 'lower',
+  yaw: 'torso', lean: 'torso', tilt: 'torso', lSh: 'torso', rSh: 'torso', head: 'torso',
+  lh: 'hand', rh: 'hand', lElb: 'hand', rElb: 'hand',
+  lRoll: 'roll', rRoll: 'roll',
+};
+// windows as fractions of the rise (r) and of the fall (f)
+const CHAIN = {
+  lower: { r: [0, 0.7], f: [0.15, 1] },
+  torso: { r: [0.06, 0.9], f: [0.05, 0.95] },
+  hand: { r: [0.15, 1], f: [0, 0.78] },
+  roll: { r: [0.5, 1], f: [0, 0.6] },
+};
+const CHAIN_TAGS = new Set(['punch', 'attack']);
+// fist path speed: slow start, still accelerating into the target (the hold is the impact stop)
+const punchCurve = (u) => u * u * (2.2 - 1.2 * u);
+// return to guard with a small snap past it, then settle
+const snapBack = (u) => 1 - ease(u) - 0.07 * Math.sin(Math.PI * u) * u * u;
+// a struck mitt or a jolted body: quick give, a damped wobble back
+const spring = (u) => Math.exp(-3.2 * u) * Math.cos(2.6 * Math.PI * u) * (1 - u);
+
 export class Track {
   constructor(base, root, opts = {}) {
     this.base = base;
@@ -36,6 +73,10 @@ export class Track {
     this.bounceHz = opts.bounceHz ?? 1.9;
     this.bounces = []; // {t0, t1, amp, hz}
     this.phase = opts.phase || 0;
+    this.sway = opts.sway ?? 1;
+    // optional offset for the guard hands only ({lead, rear}); punches still land on their absolute targets.
+    // First-person view uses it to sit the gloves a little lower and wider so you can see past them.
+    this.handBias = null;
   }
 
   setBase(t, base) { this.baseChanges.push({ t, base }); this.baseChanges.sort((a, b) => a.t - b.t); }
@@ -45,10 +86,11 @@ export class Track {
     return b;
   }
 
-  // action: {t0, rise, hold, fall, pose, add, arc, ease:'out'|'smooth', tag, meta}
+  // action: {t0, rise, hold, fall, pose, add, arc, ease:'out'|'smooth', fallEase:'spring', tag, meta}
   add(a) {
     const act = { rise: 0.15, hold: 0.05, fall: 0.2, ...a };
     act.t1 = act.t0 + act.rise + act.hold + act.fall;
+    act.chain = act.chain ?? CHAIN_TAGS.has(act.tag);
     this.actions.push(act);
     return act;
   }
@@ -57,7 +99,7 @@ export class Track {
 
   addBounce(t0, t1, amp, hz) { this.bounces.push({ t0, t1, amp, hz }); }
 
-  // Root move. to: {x,z,rot} absolute. pivot: optional world point that stays fixed.
+  // Root move. to: {x,z,rot} absolute.
   moveRoot(t0, dur, to, opts = {}) {
     const from = this.rootAt(t0);
     this.roots.push({ t0, dur, from, to: { ...from, ...to }, lift: opts.lift ?? 7, pivot: opts.pivot || null });
@@ -66,22 +108,33 @@ export class Track {
 
   lastRoot() { return this.roots[this.roots.length - 1].to; }
 
-  rootAt(t) {
+  _moveAt(t) {
     let cur = this.roots[0];
     for (const r of this.roots) {
       if (r.t0 > t) break;
       cur = r;
     }
+    return cur;
+  }
+
+  rootAt(t) {
+    const cur = this._moveAt(t);
     const u = cur.dur > 0 ? Math.min(1, Math.max(0, (t - cur.t0) / cur.dur)) : 1;
     const e = ease(u);
-    const out = {
+    return {
       x: lerp(cur.from.x, cur.to.x, e),
       z: lerp(cur.from.z, cur.to.z, e),
       rot: lerp(cur.from.rot, cur.to.rot, e),
       stepU: u < 1 ? u : -1,
       lift: cur.lift || 0,
     };
-    return out;
+  }
+
+  // vertical bounce offset (cm, <= 0) at time t: cameras use it to steady first-person view
+  bounceAt(t) {
+    let amp = this.bounce, hz = this.bounceHz;
+    for (const b of this.bounces) if (t >= b.t0 && t <= b.t1) { amp = b.amp; hz = b.hz; }
+    return -amp * (0.5 + 0.5 * Math.sin((t + this.phase) * TAU * hz));
   }
 
   envelope(a, t) {
@@ -92,18 +145,50 @@ export class Track {
       return a.ease === 'smooth' ? ease(u) : easeOut(u);
     }
     if (r < a.rise + a.hold) return 1;
-    return 1 - ease((r - a.rise - a.hold) / a.fall);
+    const u = (r - a.rise - a.hold) / a.fall;
+    return a.fallEase === 'spring' ? spring(u) : 1 - ease(u);
+  }
+
+  // per-channel envelope for kinetic-chain actions
+  chainEnv(a, t, group) {
+    if (t < a.t0 || t > a.t1) return 0;
+    const c = CHAIN[group];
+    const r = t - a.t0;
+    if (r < a.rise) {
+      const u = clamp01((r / a.rise - c.r[0]) / (c.r[1] - c.r[0]));
+      return group === 'hand' ? punchCurve(u) : ease(u);
+    }
+    if (r < a.rise + a.hold) return 1;
+    const u = clamp01(((r - a.rise - a.hold) / a.fall - c.f[0]) / (c.f[1] - c.f[0]));
+    return group === 'hand' ? snapBack(u) : 1 - ease(u);
   }
 
   poseAt(t) {
     const base = this.baseAt(t);
     const pose = { ...base };
     for (const k in base) if (Array.isArray(base[k])) pose[k] = base[k].slice();
-    // bounce: light rhythmic bounce through the knees
-    let amp = this.bounce, hz = this.bounceHz;
-    for (const b of this.bounces) if (t >= b.t0 && t <= b.t1) { amp = b.amp; hz = b.hz; }
-    const ph = Math.sin((t + this.phase) * Math.PI * 2 * hz);
-    pose.hip = [pose.hip[0], pose.hip[1] - amp * (0.5 + 0.5 * ph), pose.hip[2]];
+    // rhythm: a light bounce through the knees
+    pose.hip = [pose.hip[0], pose.hip[1] + this.bounceAt(t), pose.hip[2]];
+    // idle life: weight shift, head movement, the lead hand pawing, breathing
+    if (this.sway > 0) {
+      const s = this.sway, tt = t + this.phase * 3.1;
+      const sn = (hz, ph = 0) => Math.sin(tt * TAU * hz + ph);
+      pose.hip[0] += 1.1 * s * sn(0.47, 0.4);
+      pose.head = [pose.head[0] + 1.3 * s * sn(0.47, 1.1), pose.head[1] + 0.5 * s * sn(0.94, 0.3), pose.head[2] + 0.7 * s * sn(0.31, 2.0)];
+      pose.yaw += 0.035 * s * sn(0.39, 0.7);
+      if (pose.lh) pose.lh = [pose.lh[0] + 0.6 * s * sn(0.83, 2.2), pose.lh[1] + 1.0 * s * sn(0.83, 0.5), pose.lh[2] + 2.0 * s * sn(0.61, 1.3)];
+      if (pose.rh) pose.rh = [pose.rh[0], pose.rh[1] + 0.6 * s * sn(0.71, 1.7), pose.rh[2] + 0.8 * s * sn(0.53, 0.2)];
+      const breath = 0.45 * s * sn(0.26, 0.9);
+      pose.lSh = (pose.lSh || 0) + breath; pose.rSh = (pose.rSh || 0) + breath;
+    }
+    let biasOf = null;
+    if (this.handBias) {
+      const leadK = pose.lh[2] >= pose.rh[2] ? 'lh' : 'rh';
+      const sx = leadK === 'lh' ? 1 : -1;
+      const B = this.handBias;
+      biasOf = (k, p) => { const b = k === leadK ? B.lead : B.rear; return [p[0] + b[0] * sx, p[1] + b[1], p[2] + b[2]]; };
+      pose.lh = biasOf('lh', pose.lh); pose.rh = biasOf('rh', pose.rh);
+    }
     const active = [];
     for (const a of this.actions) {
       if (t < a.t0 || t > a.t1) continue;
@@ -111,6 +196,30 @@ export class Track {
     }
     active.sort((a, b) => a.t0 - b.t0);
     for (const a of active) {
+      if (a.chain) {
+        let ap = a.pose;
+        // the hand that is not striking keeps its guard offset
+        if (ap && biasOf && a.strike) {
+          const k = a.strike === 'lh' ? 'rh' : 'lh';
+          if (ap[k]) ap = { ...ap, [k]: biasOf(k, ap[k]) };
+        }
+        if (ap) for (const g of ['lower', 'torso', 'hand', 'roll']) {
+          const w = this.chainEnv(a, t, g);
+          if (w !== 0) blendInto(pose, ap, w, (k) => (GROUP[k] || 'torso') === g);
+        }
+        if (a.add) addInto(pose, a.add, this.envelope(a, t));
+        if (a.arc) {
+          const r = t - a.t0;
+          if (r < a.rise) {
+            for (const k in a.arc) {
+              const c = CHAIN[GROUP[k] || 'torso'];
+              const u = clamp01((r / a.rise - c.r[0]) / (c.r[1] - c.r[0]));
+              addInto(pose, { [k]: a.arc[k] }, Math.sin(Math.PI * u));
+            }
+          }
+        }
+        continue;
+      }
       const w = this.envelope(a, t);
       if (a.pose) blendInto(pose, a.pose, w);
       if (a.add) addInto(pose, a.add, w);
@@ -121,16 +230,61 @@ export class Track {
         addInto(pose, a.arc, s);
       }
     }
-    // stepping feet during root moves
     const root = this.rootAt(t);
-    if (root.stepU >= 0 && root.lift) {
-      const u = root.stepU;
-      if (u < 0.5) pose.lf = [pose.lf[0], pose.lf[1] + Math.sin(u * 2 * Math.PI) * root.lift * 0.8, pose.lf[2]];
-      else pose.rf = [pose.rf[0], pose.rf[1] + Math.sin((u - 0.5) * 2 * Math.PI) * root.lift, pose.rf[2]];
-    }
+    if (root.stepU >= 0) this._plantFeet(pose, t, root);
     const fx = {};
     for (const f of this.fx) if (t >= f.t0 && t <= f.t1) fx[f.key] = f.value;
     return { pose, root, fx, active };
+  }
+
+  // Feet stay where they are on the floor until it is their turn to step.
+  _plantFeet(pose, t, root) {
+    const mv = this._moveAt(t);
+    if (!(mv.dur > 0)) return;
+    const u = root.stepU;
+    const b0 = this.baseAt(mv.t0), b1 = this.baseAt(mv.t0 + mv.dur - 1e-6);
+    const toW = (r, p) => {
+      const c = Math.cos(r.rot), s = Math.sin(r.rot);
+      return [p[0] * c + p[2] * s + r.x, -p[0] * s + p[2] * c + r.z];
+    };
+    const toL = (r, w) => {
+      const dx = w[0] - r.x, dz = w[1] - r.z;
+      const c = Math.cos(r.rot), s = Math.sin(r.rot);
+      return [dx * c - dz * s, dx * s + dz * c];
+    };
+    // world facing of each foot: left toe angle = +lfa, right = -rfa (local), plus the root turn
+    const angW = (b, f, r) => (f === 'lf' ? b.lfa : -b.rfa) + r.rot;
+    const from = mv.from, to = mv.to;
+    const dRot = to.rot - from.rot;
+    const travel = toL(from, [to.x, to.z]);
+    const pivot = Math.abs(dRot) > 0.25 && Math.hypot(travel[0], travel[1]) < 45;
+    // which foot leads the step
+    const leadKey = (b0.lf[2] >= b0.rf[2]) ? 'lf' : 'rf';
+    const rearKey = leadKey === 'lf' ? 'rf' : 'lf';
+    let first;
+    if (pivot) {
+      // turn on the planted foot (the one that ends up where it started)
+      const dl = Math.hypot(...toW(from, b0.lf).map((x, i) => x - toW(to, b1.lf)[i]));
+      const dr = Math.hypot(...toW(from, b0.rf).map((x, i) => x - toW(to, b1.rf)[i]));
+      first = dl <= dr ? 'lf' : 'rf';
+    } else if (Math.abs(travel[1]) >= Math.abs(travel[0]) * 0.7) first = travel[1] >= 0 ? leadKey : rearKey;
+    else first = travel[0] >= 0 ? 'lf' : 'rf';
+    const win = pivot ? { [first]: [0, 1], other: [0.12, 1] } : { [first]: [0, 0.62], other: [0.36, 1] };
+    const lift = Math.min(4.5, (mv.lift || 7) * 0.6);
+    for (const f of ['lf', 'rf']) {
+      const w = win[f] || win.other;
+      const uf = clamp01((u - w[0]) / (w[1] - w[0]));
+      const e = ease(uf);
+      const p0 = toW(from, b0[f]), p1 = toW(to, b1[f]);
+      const moved = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const pw = [lerp(p0[0], p1[0], e), lerp(p0[1], p1[1], e)];
+      const pl = toL(root, pw);
+      const up = moved > 3 && !(pivot && f === first) ? Math.sin(Math.PI * uf) * lift : 0;
+      const cur = pose[f] || b0[f];
+      pose[f] = [pl[0], Math.max(cur[1], 0) + up, pl[1]];
+      const a = lerp(angW(b0, f, from), angW(b1, f, to), e) - root.rot;
+      if (f === 'lf') pose.lfa = a; else pose.rfa = -a;
+    }
   }
 
   prune(t, keep = 6) {

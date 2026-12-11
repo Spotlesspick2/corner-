@@ -8,7 +8,7 @@ export const COACHES = {
     bio: 'Learned the game in back-street gyms where the shoulder roll is taught before the jab. Calm, sharp and rhythmic. Eli coaches ring IQ: make him miss by an inch, make him pay with a counter. Lead coach of CORNER.',
     personality: 'Calm, rhythmic, sharp. Talks low and in time with the pads.',
     voice: { pitch: 0.9, rate: 0.98 },
-    style: { skin: '#8d5a3b', hair: '#161616', hairStyle: 'cap', cap: '#d4a84b', beard: true, top: '#6b1d2a', trim: '#d4a84b', shorts: '#1c1c22', shoes: '#e9e9e9', mitts: true, mittColor: '#1d1d1f', build: 1.02 },
+    style: { skin: '#8d5a3b', hair: '#161616', hairStyle: 'buzz', beard: true, top: '#161618', trim: '#c9a45c', shorts: '#141416', shoes: '#18181a', mitts: true, mittColor: '#161618', build: 1.02 },
     colors: ['#6b1d2a', '#d4a84b'],
     catchphrases: ['Easy… easy… now.', 'Make him miss, make him pay.', 'Roll it, fire it.', 'Ring IQ beats muscle.', 'Smooth is fast.', "Don't chase him. Collect him."],
   },
