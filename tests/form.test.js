@@ -88,8 +88,8 @@ test('technique drills parse, have scripts and are placed in Perfect Form', () =
   }
 });
 
-test('six original sparring bots with looks and profiles', () => {
-  assert.equal(BOT_ORDER.length, 6);
+test('seven original sparring bots with looks and profiles', () => {
+  assert.equal(BOT_ORDER.length, 7);
   for (const id of BOT_ORDER) {
     const b = BOTS[id];
     for (const k of ['name', 'nickname', 'height', 'reach', 'stance', 'guard', 'style', 'backstory', 'look']) assert.ok(b[k], `${id}.${k}`);

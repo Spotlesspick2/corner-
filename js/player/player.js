@@ -71,7 +71,7 @@ export class Player {
     document.body.append(root);
     document.body.style.overflow = 'hidden';
     if (!this.audioMode) {
-      this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, env: 'gym' });
+      this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, env: this.o.env || 'gym' });
     }
     this.subTimer = null;
     onSubtitle((text) => this.subtitle(text));
@@ -214,7 +214,7 @@ export class Player {
     if (!this.paused && this.speed >= 1) {
       for (const sp of sc.speech) {
         if (sp.t > a2 && sp.t <= this.st + 0.02) {
-          if (this.labelsOff && !this.audioMode && sp.kind !== 'combo') continue;
+          if (this.labelsOff && !this.audioMode && sp.kind !== 'combo' && sp.kind !== 'corner') continue;
           // pad patter only when the coach is not already calling something
           this.say(sp.text, sp.kind === 'praise' ? 'cue' : 'call', { subtitle: this.audioMode || this.tv, kind: sp.kind });
         }

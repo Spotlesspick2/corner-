@@ -159,6 +159,31 @@ function route() {
     openPlayer({ mode: 'free', defence: d, pool: [], title: 'Defence Lab', coach: (S.settings().coachSwap || {}).all || 'mack', figure: PARTNER.style, doneId: 'defence:' + d.level }, '#/m/defence');
     return;
   }
+  if (a === 'spar' && b) {
+    if (!lastViewRoute) renderView(V.viewModule('bots'));
+    const set = S.settings();
+    const spar = { botId: b, tier: params.get('tier') || set.sparTier || 'national', session: params.get('session') || set.sparSession || 'competition', guard: params.get('guard') === 'philly' ? 'philly' : 'high' };
+    // the sparring player (and the fight brain) load only when you spar
+    import('./player/spar.js').then(({ SparPlayer }) => {
+      if (location.hash.slice(2).split('?')[0] !== 'spar/' + b) return;
+      openPlayer({ mode: 'free', spar, coach: (set.coachSwap || {}).all || 'mack', doneId: 'spar:' + b }, '#/m/bots', SparPlayer);
+    });
+    return;
+  }
+  if (a === 'drill' && b && c) {
+    // "drill the counter" to one of a sparring bot's mistakes, on the pads
+    const guard = params.get('guard') === 'philly' ? 'philly' : 'high';
+    import('../data/bots.js').then(({ BOTS, BRAINS }) => {
+      const bot = BOTS[b], mk = BRAINS[b]?.mistakes.find((x) => x.id === c);
+      const l = mk && L.customLesson({ id: `spar-${b}-${c}-${guard}`, name: `vs ${bot.nickname}: ${mk.name.toLowerCase()}`, seq: mk.seq[guard], guard, coach: 'mack',
+        key: [mk.detail, mk.how[guard]], mistake: 'Waiting to be sure. Let the counter go the moment you see it.', cue: mk.call, why: mk.how[guard], fight: `Against ${bot.name}: ${mk.detail}` });
+      if (!l) { location.replace('#/scout/' + b); return; }
+      if (!lastViewRoute) renderView(V.viewScout(b));
+      S.setLast(`drill/${b}/${c}?guard=${guard}`, l.name);
+      openPlayer({ mode: 'learn', lesson: l }, '#/scout/' + b);
+    });
+    return;
+  }
   if (a === 'free') {
     const pool = freePool(params);
     if (!lastViewRoute) renderView(V.viewHome());
@@ -181,6 +206,7 @@ function route() {
   else if (a === 'timer') v = viewTimer();
   else if (a === 'progress') v = V.viewProgress();
   else if (a === 'today') v = V.viewToday();
+  else if (a === 'scout' && b) v = V.viewScout(b);
   else v = V.viewNotFound();
   renderView(v);
 }

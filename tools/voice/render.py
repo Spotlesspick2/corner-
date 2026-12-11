@@ -19,12 +19,17 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, 'assets', 'voice')
 
-# each coach's own voice: a blend of the model's stock voices, so none is a stock voice as-is
+# each coach's own voice: a blend of the model's stock voices, so none is a stock voice as-is.
+# Eli and Mack are Philly gym coaches: rough, warm and loud enough to cut through a busy gym. Their
+# clips go through a "gym" chain: a touch lower, a little grit, a hard-walled room. Every short line
+# (calls, combinations, patter) gets two takes, so the same call never sounds copied and pasted.
 COACH_VOICE = {
-    'eli': {'mix': {'am_fenrir': 0.7, 'am_onyx': 0.3}, 'speed': 1.04, 'lang': 'en-us', 'punchy': True},
+    'eli': {'mix': {'am_onyx': 0.45, 'am_fenrir': 0.35, 'am_santa': 0.2}, 'speed': 0.98, 'lang': 'en-us', 'punchy': True,
+            'gym': {'semis': -1.2, 'drive': 1.8, 'room': 0.14}, 'take2': {'am_michael': 0.12}},
+    'mack': {'mix': {'am_fenrir': 0.5, 'am_michael': 0.3, 'am_echo': 0.2}, 'speed': 1.06, 'lang': 'en-us', 'punchy': True,
+             'gym': {'semis': -0.4, 'drive': 2.2, 'room': 0.12}, 'take2': {'am_onyx': 0.12}},
     'askar': {'mix': {'bm_george': 0.75, 'bm_lewis': 0.25}, 'speed': 0.94, 'lang': 'en-gb', 'punchy': False},
     'ramon': {'mix': {'am_puck': 0.7, 'am_michael': 0.3}, 'speed': 1.1, 'lang': 'en-us', 'punchy': True},
-    'mack': {'mix': {'am_michael': 0.55, 'am_onyx': 0.45}, 'speed': 1.0, 'lang': 'en-us', 'punchy': True},
     'ilyas': {'mix': {'bm_fable': 0.7, 'bm_daniel': 0.3}, 'speed': 0.92, 'lang': 'en-gb', 'punchy': False},
 }
 
@@ -63,6 +68,49 @@ def call_text(t, punchy):
     w = w[:1].upper() + w[1:]
     return w + ('!' if punchy else '.')
 
+def combo_text(t):
+    """'one, two, three body' -> 'One-two, three body!': called in one breath, the way a pad man calls it."""
+    parts = [p.strip() for p in t.split(',') if p.strip()]
+    out, run = [], []
+    for p in parts:
+        if p.endswith('body'):
+            if run: out.append('-'.join(run)); run = []
+            out.append(p)
+        else:
+            run.append(p)
+    if run: out.append('-'.join(run))
+    w = ', '.join(out)
+    return w[:1].upper() + w[1:] + '!'
+
+def gym(a, sr, g, seed):
+    """A coach in a gym, not a voice in a studio: presence, a little grit, a short hard-walled room."""
+    rng = np.random.default_rng(seed)
+    # cut the rumble, lift the presence (a raised voice lives around 2-4 kHz)
+    b = np.copy(a)
+    hp = np.zeros_like(b); prev_x = prev_y = 0.0; k = np.exp(-2 * np.pi * 110 / sr)
+    for i in range(len(b)):
+        prev_y = k * (prev_y + b[i] - prev_x); prev_x = b[i]; hp[i] = prev_y
+    hi = hp - np.concatenate([[0.0], hp[:-1]]) * 0.82
+    b = hp + 0.35 * hi
+    # grit: soft saturation
+    d = g.get('drive', 1.5)
+    b = np.tanh(b / (np.abs(b).max() + 1e-9) * d) / np.tanh(d)
+    # the room: early reflections off the walls plus a short, dark decay
+    n = int(sr * 0.42)
+    t = np.arange(n) / sr
+    ir = rng.standard_normal(n) * np.exp(-t * 16.5)
+    ir = np.convolve(ir, np.ones(6) / 6, mode='same')  # walls swallow the top end
+    ir[: int(0.006 * sr)] = 0
+    for ms, gain in ((7, 0.5), (13, 0.32), (21, 0.22), (34, 0.14)):
+        ir[int(ms * sr / 1000)] += gain
+    ir /= np.sqrt(np.sum(ir ** 2)) + 1e-9
+    L = len(b) + n
+    nf = 1 << (L - 1).bit_length()
+    wet = np.fft.irfft(np.fft.rfft(b, nf) * np.fft.rfft(ir, nf), nf)[:L]
+    dry = np.concatenate([b, np.zeros(n)])
+    out = dry + g.get('room', 0.12) * wet * (np.abs(dry).max() / (np.abs(wet).max() + 1e-9))
+    return out.astype(np.float32)
+
 def trim(a, sr):
     thr = max(0.012, float(np.abs(a).max()) * 0.04)
     idx = np.where(np.abs(a) > thr)[0]
@@ -91,41 +139,53 @@ def main():
     k = Kokoro(os.path.join(args.models, 'kokoro-v1.0.onnx'), os.path.join(args.models, 'voices-v1.0.bin'))
     corpus = json.load(open(os.path.join(ROOT, 'tools', 'voice', 'corpus.json')))
     coaches = list(COACH_VOICE) if args.coach == 'all' else args.coach.split(',')
+    import soundfile as sf
     for cid in coaches:
         cv = COACH_VOICE[cid]
         style = sum(k.get_voice_style(v) * w for v, w in cv['mix'].items())
+        style2 = None
+        if cv.get('take2'):
+            extra = cv['take2']; keep = 1 - sum(extra.values())
+            style2 = style * keep + sum(k.get_voice_style(v) * w for v, w in extra.items())
         d = os.path.join(OUT, cid)
         os.makedirs(d, exist_ok=True)
         ip = os.path.join(d, 'index.json')
         index = json.load(open(ip)) if os.path.exists(ip) else {}
-        jobs = []  # (key text, words to say)
+        jobs = []  # (key text, words to say, short line?)
         for t in corpus['tokens'] + corpus['calls']:
-            jobs.append((t, call_text(t, cv['punchy'])))
+            jobs.append((t, call_text(t, cv['punchy']), True))
+        for t in corpus.get('combos', []):
+            jobs.append((t, combo_text(t) if cv['punchy'] else tts_text(t).capitalize() + '.', True))
         sentences = []
         for t in corpus['lines'] + (corpus['long'] if args.only != 'short' else []):
-            for s in re.split(r'(?<=[.!?])\s+', t.strip()):
-                if s: sentences.append(s)
+            for s_ in re.split(r'(?<=[.!?])\s+', t.strip()):
+                if s_: sentences.append(s_)
         if args.only == 'short':
-            sentences = [s for s in sentences if len(s.split()) <= 9]
-        for s in sentences: jobs.append((s, tts_text(s)))
+            sentences = [x for x in sentences if len(x.split()) <= 9]
+        for x in sentences: jobs.append((x, tts_text(x), len(x.split()) <= 4))
         seen, todo = set(), []
-        for kt, say in jobs:
+        for kt, say, short in jobs:
             h = fnv(key_of(kt))
             if h in seen: continue
             seen.add(h)
-            if h in index and os.path.exists(os.path.join(d, h + '.mp3')): continue
-            todo.append((h, say))
+            takes = [(h, style, cv['speed'])]
+            if short and style2 is not None: takes.append((h + '-2', style2, cv['speed'] * 1.045))
+            for hk, st, sp in takes:
+                if hk in index and os.path.exists(os.path.join(d, hk + '.mp3')): continue
+                todo.append((hk, say, st, sp))
         print(cid, len(todo), 'to render', flush=True)
         tmp = tempfile.mkdtemp()
-        for i, (h, say) in enumerate(todo):
-            a, sr = k.create(say, voice=style, speed=cv['speed'], lang=cv['lang'])
+        g = cv.get('gym')
+        for i, (h, say, st, sp) in enumerate(todo):
+            a, sr = k.create(say, voice=st, speed=sp, lang=cv['lang'])
             a = trim(np.asarray(a, dtype=np.float32), sr)
+            if g: a = trim(gym(a, sr, g, int(h[:8], 16)), sr)
             peak = float(np.abs(a).max()) or 1.0
             a = a * (0.89 / peak)
             wav = os.path.join(tmp, 'c.wav')
-            import soundfile as sf
             sf.write(wav, a, sr)
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', wav, '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '40k', os.path.join(d, h + '.mp3')], check=True)
+            af = ['-af', 'asetrate=%d,aresample=24000,atempo=%.4f' % (int(sr * 2 ** (g['semis'] / 12)), 2 ** (-g['semis'] / 12))] if g and g.get('semis') else []
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', wav, *af, '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '40k', os.path.join(d, h + '.mp3')], check=True)
             index[h] = [int(round(len(a) / sr * 1000)), envelope(a, sr)]
             if i % 40 == 0 or i == len(todo) - 1:
                 json.dump(index, open(ip, 'w'), separators=(',', ':'))

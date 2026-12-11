@@ -323,3 +323,26 @@ body.tv .studio .st-cap { font-size: 44px; }
 .scorecard .big small { font-size: 20px; opacity: .7; margin-left: 4px; }
 .scorecard .tips { text-align: left; margin: 10px 0 4px; padding-left: 18px; }
 .scorecard .tips li { margin: 6px 0; }
+
+/* ---------- sparring ---------- */
+.ring-map { position: absolute; right: 10px; bottom: calc(128px + env(safe-area-inset-bottom, 0px)); width: 96px; height: 96px; z-index: 6; pointer-events: none; opacity: .9; }
+.player.audio .ring-map { display: none; }
+.p-panel.wide { width: min(900px, 100%); }
+.sgrid { display: grid; gap: 6px; margin: 10px 0; }
+.srow { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.05); font-size: 16px; }
+.srow b { text-align: right; }
+.heatmaps { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; margin: 14px 0; }
+.heat { margin: 0; text-align: center; }
+.heat figcaption { font-weight: 700; margin-top: 6px; display: grid; }
+.heat figcaption small { font-weight: 400; color: var(--muted, #9aa3b5); font-size: 12px; }
+.rtable { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 15px; }
+.rtable th, .rtable td { padding: 6px 8px; border-bottom: 1px solid var(--line, rgba(255,255,255,.12)); text-align: left; }
+.bots { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.bot-card { background: var(--bg2); border: 1px solid var(--line); border-left: 6px solid var(--gold); border-radius: 14px; padding: 14px 16px; }
+.bot-card p { margin: 8px 0; }
+.bot-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 18px; }
+.bot-head .nick { color: var(--gold); font-style: italic; }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.tags .tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,.08); border: 1px solid var(--line); }
+.mistake { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; margin: 10px 0; }
+.mistake h3 { margin: 0 0 6px; }

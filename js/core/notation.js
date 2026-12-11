@@ -20,7 +20,7 @@ export const PUNCH_NAMES = {
 export const NUM_WORDS = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
 
 export const DEFENCES = [
-  'slip left', 'slip right', 'roll', 'roll left', 'roll right', 'pull', 'catch', 'parry',
+  'slip left', 'slip right', 'roll', 'roll left', 'roll right', 'roll out left', 'roll out right', 'pull', 'catch', 'parry',
   'block', 'shoulder roll', 'elbow', 'shell', 'dip', 'lean right', 'lean left', 'forearm',
   // movement used as defence
   'step back', 'pivot left', 'pivot right', 'step off left', 'step off right',
@@ -44,10 +44,10 @@ export const RHYTHMS = ['slow', 'fast', 'pause', 'bounce', 'break'];
 export const ALLOWED_DEFENCE = {
   1: ['catch', 'parry', 'slip right', 'slip left', 'pull', 'step back', 'dip', 'block', 'shoulder roll', 'lean right', 'shell',
       'pivot left', 'pivot right', 'step off left', 'step off right', 'side-step left', 'side-step right', 'l-step', 'l-step right'],
-  2: ['block', 'shoulder roll', 'slip left', 'slip right', 'pull', 'step back', 'parry', 'catch', 'shell', 'roll', 'roll left', 'roll right',
+  2: ['block', 'shoulder roll', 'slip left', 'slip right', 'pull', 'step back', 'parry', 'catch', 'shell', 'roll', 'roll left', 'roll right', 'roll out left', 'roll out right',
       'pivot left', 'pivot right', 'step off left', 'step off right', 'side-step left', 'side-step right', 'l-step', 'l-step right'],
-  3: ['block', 'catch', 'roll', 'roll left', 'pull', 'step back', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'l-step'],
-  4: ['block', 'roll', 'roll right', 'shoulder roll', 'pull', 'step back', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'l-step'],
+  3: ['block', 'catch', 'roll', 'roll left', 'roll out left', 'pull', 'step back', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'l-step'],
+  4: ['block', 'roll', 'roll right', 'roll out right', 'shoulder roll', 'pull', 'step back', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'l-step'],
   5: ['forearm', 'catch', 'block', 'pull', 'step back', 'shell', 'parry'],
   6: ['forearm', 'catch', 'block', 'pull', 'step back', 'shell', 'parry'],
   '1b': ['elbow', 'block', 'step back', 'shell', 'parry', 'pull'],
@@ -100,6 +100,8 @@ function canonDefence(word) {
   if (/^slip (left|right)/.test(w)) return 'slip ' + w.match(/^slip (left|right)/)[1];
   if (/^lean (left|right)/.test(w)) return 'lean ' + w.match(/^lean (left|right)/)[1];
   if (/^slight lean right/.test(w)) return 'lean right';
+  // a roll that takes the feet with it: under the punch and out to the side, onto a new angle
+  if (/^(roll|weave)( under)?( and step)? out (left|right)/.test(w) || /^(roll|weave)( under)? (left|right) (and step )?out\b/.test(w)) return 'roll out ' + w.match(/(left|right)/)[1];
   if (/^(roll|weave)( under)? (left|right)/.test(w)) return 'roll ' + w.match(/(left|right)/)[1];
   if (/^(roll|weave)/.test(w)) return 'roll';
   if (/^pull/.test(w)) return 'pull';
@@ -432,7 +434,7 @@ export function speakCombo(punches) {
 }
 
 export const DEF_CALL = {
-  'slip left': 'SLIP LEFT', 'slip right': 'SLIP RIGHT', roll: 'ROLL', 'roll left': 'ROLL', 'roll right': 'ROLL',
+  'slip left': 'SLIP LEFT', 'slip right': 'SLIP RIGHT', roll: 'ROLL', 'roll left': 'ROLL', 'roll right': 'ROLL', 'roll out left': 'ROLL OUT LEFT', 'roll out right': 'ROLL OUT RIGHT',
   pull: 'PULL', catch: 'CATCH', parry: 'PARRY', block: 'BLOCK', 'shoulder roll': 'SHOULDER ROLL', elbow: 'ELBOW',
   shell: 'SHELL UP', dip: 'DIP', 'lean right': 'LEAN', 'lean left': 'LEAN', forearm: 'FOREARM',
   'step back': 'STEP BACK', 'pivot left': 'PIVOT', 'pivot right': 'PIVOT RIGHT', 'step off left': 'STEP OFF',

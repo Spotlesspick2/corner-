@@ -104,7 +104,7 @@ export const MODULES = [
       ],
     })),
   },
-  { id: 'bots', title: 'Sparring Bots', icon: 'bots', coach: 'mack', phase: 4, blurb: 'First-person ring sparring against six original fighters, with corner advice and scouting reports.' },
+  { id: 'bots', title: 'Sparring Bots', icon: 'bots', coach: 'mack', view: 'spar', blurb: 'First-person ring sparring against seven original fighters: five levels, a corner in your ear, scouting reports and a full report after every spar.' },
   { id: 'footwork', title: 'Footwork', icon: 'footwork', coach: 'ramon', phase: 2, blurb: 'Floor arrows and calls for a small-ring-sized space: pivots, L-steps, cutting off, escaping corners.' },
   { id: 'rounds', title: 'Shadow & Bag Rounds', icon: 'rounds', coach: 'eli', phase: 2, blurb: 'Themed rounds for shadowboxing, the heavy bag and the reflex bag.' },
   { id: 'conditioning', title: 'Conditioning Camp', icon: 'conditioning', coach: 'ilyas', phase: 3, blurb: 'Soviet-school conditioning: speed and reaction, speed-strength, circuits, coordination, hills, recovery.' },

@@ -331,3 +331,10 @@ export function counts() {
     errors: all.filter((l) => l.errors.length).map((l) => [l.id, l.errors]),
   };
 }
+
+// A one-off pad drill built from a sequence (sparring: "drill the counter" to a bot's mistake).
+// d: { id, name, seq, guard, coach, key[], mistake, cue, why, fight }
+export function customLesson(d) {
+  const l = makeLesson({ school: 'counters', level: 3, tags: ['sparring'], units: [], timing: d.timing || d.why || '', bd: {}, ...d });
+  return l.errors.length ? null : l;
+}

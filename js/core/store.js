@@ -2,7 +2,7 @@
 const KEY = 'corner.v1';
 
 export const DEFAULT_SETTINGS = {
-  voiceOn: true, voiceURI: '', voiceVolume: 1, voiceRate: 1, sfxVolume: 0.85,
+  voiceOn: true, voiceStyle: 'philly', voiceURI: '', voiceVolume: 1, voiceRate: 1, sfxVolume: 0.85,
   subtitles: true, display: 'auto', // auto | phone | tv | audio
   southpaw: false, level: 3, pace: 'medium', reaction: 0.6, fireBack: 0.3, labelsOff: false,
   cuesOn: true, cueMin: 15, cueMax: 40, lowPower: false, roundLen: 120, restLen: 60, bpm: 120, padSpeed: 1, trackMode: 'auto',
@@ -76,6 +76,17 @@ export function markDone(id, info = {}) {
 }
 
 export function isDone(id) { return !!progress().done[id]; }
+// sparring history per bot: sessions, the highest tier beaten, and the last few results
+export function recordSpar(botId, rec) {
+  const p = progress();
+  p.bots = p.bots || {};
+  const b = p.bots[botId] || { n: 0, results: [] };
+  b.n += 1;
+  b.results.push({ date: todayStr(), ...rec });
+  if (b.results.length > 30) b.results.shift();
+  p.bots[botId] = b;
+  save();
+}
 export function isFav(id) { return progress().favs.includes(id); }
 export function toggleFav(id) {
   const p = progress();

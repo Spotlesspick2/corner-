@@ -139,6 +139,8 @@ export function defencePose(g, d, punch) {
     case 'slip left':
     case 'lean left':
       return { pose: { head: [g.head[0] + 13, g.head[1] - 6, g.head[2] + 7], tilt: 0.2, yaw: g.yaw - 0.28, hip: add3(g.hip, [4, -6, 3]), ...shiftHands(9, -5, 2) } };
+    case 'roll out left': return defencePose(g, 'roll left', '3');
+    case 'roll out right': return defencePose(g, 'roll right', '4');
     case 'roll':
     case 'roll left':
       if (p[0] === '4') return defencePose(g, 'roll right', punch);

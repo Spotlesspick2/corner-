@@ -7,9 +7,9 @@ export const COACHES = {
     school: 'philly',
     bio: 'Learned the game in back-street gyms where the shoulder roll is taught before the jab. Calm, sharp and rhythmic. Eli coaches ring IQ: make him miss by an inch, make him pay with a counter. Lead coach of CORNER.',
     personality: 'Calm, rhythmic, sharp. Talks low and in time with the pads.',
-    // old-school American pad-man: low, quick, calls in time with the pads
+    // old-school Philly pad man: low, gritty, calls in time with the pads
     voice: { pitch: 0.82, rate: 1.06, lang: 'en-US', punchy: true },
-    patter: ['Good!', 'There it is!', "That's it, that's it.", 'Pop it!', 'Hands back home.', 'Sharp!', 'Ooh, nice.', 'Sit down on it.', 'Turn it over!', 'Again!', 'Chin down.', 'Snap it back.', 'Easy now.', 'Beautiful.', 'Roll with it.', 'Yeah, yeah!', 'Smooth.', "Now we're working.", 'Touch and go.', 'Relax them shoulders.'],
+    patter: ['Good!', "That's it, that's it!", 'There it go!', 'Pop it!', 'Hands back home.', 'Sit down on it!', 'Turn it over!', 'Again!', 'Chin down.', 'Snap it back!', 'Easy, easy.', "Now we're cooking!", 'Touch and go.', 'Relax them shoulders.', 'Ooh, I like that.', 'Stay in the pocket.', 'Roll it, fire it!', 'Smooth, champ.', "Don't load up, just let it go.", "Hit and don't get hit.", 'Yeah, yeah!', 'Make him miss, make him pay.', 'Beautiful.', 'Breathe, breathe.'],
     style: { skin: '#8d5a3b', hair: '#161616', hairStyle: 'buzz', beard: true, top: '#161618', trim: '#c9a45c', shorts: '#141416', shoes: '#18181a', mitts: true, mittColor: '#161618', build: 1.02 },
     colors: ['#6b1d2a', '#d4a84b'],
     catchphrases: ['Easy… easy… now.', 'Make him miss, make him pay.', 'Roll it, fire it.', 'Ring IQ beats muscle.', 'Smooth is fast.', "Don't chase him. Collect him."],
@@ -42,7 +42,7 @@ export const COACHES = {
     bio: 'An old-school pressure coach. Head off the centre line, gloves on the cheeks, slip in and dig to the body. Mack teaches you to be comfortable where most boxers panic: inside and on the ropes.',
     personality: 'Gruff, loud, encouraging. Lives inside the pocket.',
     voice: { pitch: 0.7, rate: 1.04, lang: 'en-US', punchy: true },
-    patter: ['Dig!', 'Good!', 'Head off the line!', 'Stay in there!', 'Rip it!', 'Again!', 'Gloves on the cheeks!', 'Stay small!'],
+    patter: ['Dig!', "Let's go!", 'Head off the line!', 'Stay in there!', 'Rip it!', 'Again!', 'Gloves on the cheeks!', 'Stay small!', "That's what I'm talking about!", 'Work, work, work!', "Don't stand there!", 'Get off first!', 'Bang the body!', 'Turn your hip over!', 'Get in and get out!', 'You good, keep going!'],
     style: { skin: '#f0c8a0', hair: '#5a4632', hairStyle: 'bald', beard: true, top: '#1e5b3a', trim: '#111111', shorts: '#111111', shoes: '#d8d8d8', mitts: true, mittColor: '#111111', build: 1.12 },
     colors: ['#1e5b3a', '#111111'],
     catchphrases: ['Head off the line!', 'Dig to the body, the head will come.', 'Small target, big intentions.', 'Slip, slip, make him pay rent inside.'],

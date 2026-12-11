@@ -4,6 +4,7 @@ import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
 import { DEF_LEVELS, DEF_PACES } from '../../data/defence.js';
+import { BOTS, BOT_ORDER, BRAINS, TIERS, SPAR_SESSIONS, STYLE_TAGS, STYLE_TIPS } from '../../data/bots.js';
 import { COACHES } from '../../data/coaches.js';
 // the coach whose voice the Settings test plays: the one swapped in for every drill, else the head coach
 const coachForTest = () => COACHES[(S.settings().coachSwap || {}).all] || COACHES.eli;
@@ -145,8 +146,97 @@ function viewDefence(m) {
     h('div', { style: { margin: '16px 0' } }, h('button', { class: 'btn play', onclick: () => { location.hash = `#/defence/go?guard=${opt.guard}&level=${opt.level}&pace=${opt.pace}`; } }, 'Start')),
     h('div', { class: 'info' }, h('h3', null, 'How it works'),
       h('p', null, 'Automatic mode: the partner throws and your guard on screen takes the punches cleanly. You defend for real in the room, eyes open on his chest. Labels (bottom bar) shows what he threw, just after it lands.'),
-      h('p', null, 'Camera tracking (phone) and VR will score your defence and land the shots you miss. They arrive with the tracking update.')));
+      h('p', null, 'Camera tracking (Settings › How you train): the phone watches you, scores your defence out of 100 and the shots you miss land on you.')));
   return { title: m.title, crumbs: [[m.title]], el };
+}
+
+// ---------------- SPARRING BOTS ----------------
+const sparOpts = () => {
+  const s = S.settings();
+  return { guard: s.sparGuard === 'philly' ? 'philly' : 'high', tier: TIERS.some((t) => t.id === s.sparTier) ? s.sparTier : 'national', session: SPAR_SESSIONS[s.sparSession] ? s.sparSession : 'competition' };
+};
+const sparHref = (id, o = sparOpts()) => `#/spar/${id}?tier=${o.tier}&session=${o.session}&guard=${o.guard}`;
+const botRecord = (id) => (S.progress().bots || {})[id] || null;
+function botFacts(b) {
+  return `${b.stance === 'southpaw' ? 'Southpaw' : 'Orthodox'} · ${GUARDS[b.guard] || b.guard} · ${b.height} cm, reach ${b.reach} cm`;
+}
+function viewSpar(m) {
+  const el = h('div');
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'First person in the ring against an original fighter with his own style, his own habits and his own mistakes. Your corner talks to you during the rounds, gives you two instructions at every rest, and you get a full report at the end: what landed, where you got hit, his mistakes and your weaknesses.'));
+  const opt = sparOpts();
+  const keyOf = { guard: 'sparGuard', tier: 'sparTier', session: 'sparSession' };
+  const row = (label, key, choices, note) => {
+    const sub = note ? h('div', { class: 'muted small' }, note(opt[key])) : null;
+    const btns = choices.map(([v, t]) => {
+      const b = h('button', { class: 'btn' + (opt[key] === v ? ' gold' : ''), onclick: () => {
+        opt[key] = v; S.setSetting(keyOf[key], v); btns.forEach((x) => x.classList.toggle('gold', x === b));
+        if (sub) sub.textContent = note(v);
+        el.querySelectorAll('a[data-bot]').forEach((a) => { a.href = sparHref(a.dataset.bot, opt); });
+      } }, t);
+      return b;
+    });
+    return h('div', { class: 'setting' }, h('div', { class: 'lab' }, h('b', null, label), sub), h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } }, ...btns));
+  };
+  el.append(
+    row('His level', 'tier', TIERS.map((t) => [t.id, t.name]), (v) => TIERS.find((t) => t.id === v)?.blurb || ''),
+    row('The session', 'session', Object.values(SPAR_SESSIONS).map((x) => [x.id, x.name]), (v) => SPAR_SESSIONS[v]?.blurb || ''),
+    row('My guard on screen', 'guard', [['high', 'High guard'], ['philly', 'Philly shell']]));
+  el.append(h('h2', null, 'Pick your opponent'));
+  const list = h('div', { class: 'bots' });
+  for (const id of BOT_ORDER) {
+    const b = BOTS[id], B = BRAINS[id], rec = botRecord(id);
+    const last = rec && rec.results[rec.results.length - 1];
+    list.append(h('div', { class: 'bot-card', style: { borderLeftColor: b.look.gloves } },
+      h('div', { class: 'bot-head' }, h('b', null, b.name), h('span', { class: 'nick' }, `“${b.nickname}”`)),
+      h('div', { class: 'tags' }, ...B.tags.map((t) => h('span', { class: 'tag' }, STYLE_TAGS[t] || t))),
+      h('div', { class: 'muted small' }, botFacts(b), ' · ', b.from),
+      h('p', null, b.style),
+      rec ? h('div', { class: 'muted small' }, `Sparred ${rec.n}×${last ? ` · last time you landed ${last.landed}, he landed ${last.took}` : ''}`) : null,
+      h('div', { class: 'row' }, h('a', { class: 'btn play', href: sparHref(id, opt), 'data-bot': id }, 'Spar'), h('a', { class: 'btn', href: '#/scout/' + id }, 'Scouting report'))));
+  }
+  el.append(list,
+    h('div', { class: 'info' }, h('h3', null, 'How it works'),
+      h('p', null, 'Automatic mode: your boxer on screen throws, defends and moves for you while you shadowbox along in the room. Listen to the corner: when he makes his mistake, they call the counter.'),
+      h('p', null, 'Camera tracking (Settings › How you train): your real punches land or miss on him, his punches land when you do not defend, and the report shows your real weaknesses.'),
+      h('p', { class: 'muted small' }, 'Every fighter here is fictional. Sparring is about learning: no knockouts, no damage counters.')));
+  return { title: m.title, crumbs: [[m.title]], el };
+}
+
+export function viewScout(id) {
+  const b = BOTS[id], B = BRAINS[id];
+  if (!b || !B) return viewNotFound();
+  const opt = sparOpts(), g = opt.guard;
+  const el = h('div');
+  el.append(h('h1', null, `${b.name} “${b.nickname}”`),
+    h('div', { class: 'tags' }, ...B.tags.map((t) => h('span', { class: 'tag' }, STYLE_TAGS[t] || t))),
+    h('p', { class: 'muted' }, botFacts(b), ' · ', b.from),
+    h('p', { class: 'lead' }, b.backstory),
+    h('div', { class: 'info' }, h('h3', null, 'His style'), h('p', null, b.style),
+      h('p', null, h('b', null, 'Favourite punches: '), B.favourites.join(', ')),
+      h('p', null, h('b', null, 'Game plan: '), (B.tags.map((t) => STYLE_TIPS[t]).filter(Boolean)).join(' '))),
+    h('h2', null, 'His tells'), h('ul', { class: 'tips' }, ...B.tells.map((t) => h('li', null, t))),
+    h('h2', null, 'His habits'), h('ul', { class: 'tips' }, ...B.habits.map((t) => h('li', null, t))),
+    h('h2', null, 'His mistakes and how to punish them'));
+  for (const mk of B.mistakes) {
+    el.append(h('div', { class: 'mistake' },
+      h('h3', null, mk.name), h('p', null, mk.detail),
+      h('p', null, h('b', null, 'High guard: '), mk.how.high),
+      h('p', null, h('b', null, 'Philly shell: '), mk.how.philly),
+      mk.how.other ? h('p', { class: 'muted small' }, mk.how.other) : null,
+      h('p', { class: 'muted small' }, 'The corner shouts: “', mk.call, '”'),
+      h('div', { class: 'row' },
+        h('a', { class: 'btn gold', href: `#/drill/${id}/${mk.id}?guard=${g}` }, `Drill this counter (${GUARDS[g]})`),
+        h('a', { class: 'btn', href: `#/drill/${id}/${mk.id}?guard=${g === 'philly' ? 'high' : 'philly'}` }, g === 'philly' ? 'High guard' : 'Philly shell'))));
+  }
+  const rec = botRecord(id);
+  if (rec && rec.results.length) {
+    el.append(h('h2', null, 'Your spars with him'), h('table', { class: 'rtable' },
+      h('tr', null, h('th', null, 'Date'), h('th', null, 'Level'), h('th', null, 'You landed'), h('th', null, 'He landed'), h('th', null, 'Mode')),
+      ...rec.results.slice(-8).reverse().map((r) => h('tr', null, h('td', null, r.date), h('td', null, TIERS.find((t) => t.id === r.tier)?.name || r.tier),
+        h('td', null, `${r.landed}/${r.thrown}`), h('td', null, `${r.took}/${r.faced}`), h('td', null, r.camera ? 'camera' : 'auto')))));
+  }
+  el.append(h('div', { style: { margin: '18px 0' } }, h('a', { class: 'btn play', href: sparHref(id, opt) }, `Spar ${b.name.split(' ')[0]}`)));
+  return { title: b.name, crumbs: [[L.module('bots')?.title || 'Sparring Bots', '#/m/bots'], [b.name]], el };
 }
 
 // ---------------- HOME ----------------
@@ -216,6 +306,7 @@ export function viewModule(id) {
   if (m.view === 'today') return viewToday();
   if (m.view === 'auto') return viewAuto(m);
   if (m.view === 'defence') return viewDefence(m);
+  if (m.view === 'spar') return viewSpar(m);
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
   if (m.phase) {
@@ -487,6 +578,11 @@ export function viewSettings() {
   const vSel = h('select', { 'aria-label': 'Voice' }, h('option', { value: '' }, "Each coach's own recorded voice (recommended)"), voices.map((v) => h('option', { value: v.voiceURI, selected: s.voiceURI === v.voiceURI }, `Device voice: ${v.name} (${v.lang})`)));
   vSel.onchange = () => set('voiceURI', vSel.value);
   el.append(h('div', { class: 'field' }, h('label', null, 'Voice', h('small', null, voices.length ? `${voices.length} voices on this device` : 'No voices found yet')), vSel));
+  const vsSel = h('select', { 'aria-label': 'Coach voices' },
+    h('option', { value: 'philly', selected: (s.voiceStyle || 'philly') === 'philly' }, 'Philly gym coaches (every coach)'),
+    h('option', { value: 'own', selected: s.voiceStyle === 'own' }, "Each coach's own accent"));
+  vsSel.addEventListener('change', () => { set('voiceStyle', vsSel.value); speak('Hands up. One-two!', { coach: COACHES.eli, priority: 'call' }); });
+  el.append(h('div', { class: 'field' }, h('label', null, 'Coach voices', h('small', null, 'Two Philly gym voices, or each coach with his own accent')), vsSel));
   el.append(range('voiceVolume', 'Voice volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
   el.append(range('voiceRate', 'Voice speed', 0.7, 1.4, 0.05, (v) => v.toFixed(2) + '×'));
   el.append(range('sfxVolume', 'Bell & sounds volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
@@ -527,7 +623,7 @@ export function viewSettings() {
 
 export function onSettings(k, v) {
   const s = S.settings();
-  if (['voiceOn', 'voiceURI', 'voiceVolume', 'voiceRate'].includes(k)) configureVoice(s);
+  if (['voiceOn', 'voiceURI', 'voiceVolume', 'voiceRate', 'voiceStyle'].includes(k)) configureVoice(s);
   if (k === 'sfxVolume') setVolume(v);
   if (k === 'display') applyDisplay();
 }

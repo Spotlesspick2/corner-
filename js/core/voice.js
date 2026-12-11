@@ -17,6 +17,7 @@ const state = {
   supported: typeof globalThis.speechSynthesis !== 'undefined',
   unlocked: false,
   clips: true,
+  philly: true,
 };
 
 // ---------- recorded clips ----------
@@ -29,7 +30,13 @@ export function fnv(s) {
 }
 const packs = new Map(); // coach id -> { index, ready: Promise, buf: Map(hash -> Promise<AudioBuffer>) }
 const COACH_IDS = new Set(['eli', 'askar', 'ramon', 'mack', 'ilyas']);
-const packId = (coach) => (coach && COACH_IDS.has(coach.id) ? coach.id : 'eli');
+// Philly gym voices (the default): every coach is voiced by one of the two Philly gym coaches.
+// "Each coach's own accent" in Settings gives every coach his own voice pack.
+const PHILLY = { eli: 'eli', mack: 'mack', askar: 'mack', ramon: 'eli', ilyas: 'eli' };
+const packId = (coach) => {
+  const id = coach && COACH_IDS.has(coach.id) ? coach.id : 'eli';
+  return state.philly ? PHILLY[id] : id;
+};
 function pack(id) {
   let p = packs.get(id);
   if (p) return p;
@@ -55,15 +62,18 @@ function bufferOf(p, id, h) {
 function planOf(p, text, kind) {
   if (!p.index) return null;
   const has = (t) => { const h = fnv(keyOf(t)); return p.index[h] ? h : null; };
+  // two takes of the short lines: pick one, so a call never sounds copied and pasted
+  const take = (h) => (h && p.index[h + '-2'] && Math.random() < 0.5 ? h + '-2' : h);
+  // a combination is called in one breath ("One-two!"); word by word only if there is no clip for it
+  const whole = has(text);
+  if (whole) return { hs: [take(whole)], gap: 0 };
   if (kind === 'combo') {
     const hs = String(text).split(/,\s*/).map(has);
-    return hs.every(Boolean) ? { hs, gap: 0.03 } : null;
+    return hs.every(Boolean) ? { hs: hs.map(take), gap: 0.03 } : null;
   }
-  const whole = has(text);
-  if (whole) return { hs: [whole], gap: 0 };
   const parts = String(text).split(/(?<=[.!?])\s+/).filter(Boolean);
   const hs = parts.map(has);
-  return hs.every(Boolean) ? { hs, gap: 0.12 } : null;
+  return hs.every(Boolean) ? { hs: hs.map(take), gap: 0.12 } : null;
 }
 // load a coach's clip list and his call words before a session starts
 export function preloadVoice(coach, texts = []) {
@@ -129,7 +139,7 @@ async function playClips(text, opts, coach) {
     src.connect(out);
     src.start(t);
     const dur = b.duration;
-    const x = { src, t0: t, dur, rate, env: p.index[pl.hs[i]][1] || '', coach: id };
+    const x = { src, t0: t, dur, rate, env: p.index[pl.hs[i]][1] || '', coach: coach && coach.id ? coach.id : id };
     playing.push(x);
     src.onended = () => { const k = playing.indexOf(x); if (k >= 0) playing.splice(k, 1); };
     t += dur / rate + pl.gap;
@@ -184,7 +194,7 @@ function pickVoice() {
 // the voice for a coach: the one chosen in Settings, else the best for his accent
 function voiceFor(coach) {
   if (state.voice) return state.voice;
-  const lang = (coach && coach.voice && coach.voice.lang) || 'en-GB';
+  const lang = state.philly ? 'en-US' : (coach && coach.voice && coach.voice.lang) || 'en-GB';
   state.byLang = state.byLang || {};
   if (!(lang in state.byLang)) state.byLang[lang] = bestVoice(lang);
   return state.byLang[lang];
@@ -208,6 +218,7 @@ export function configureVoice(s) {
   if (s.voiceVolume !== undefined) state.volume = s.voiceVolume;
   if (s.voiceRate !== undefined) state.rate = s.voiceRate;
   if (s.voiceURI !== undefined) { state.preferURI = s.voiceURI; pickVoice(); }
+  state.philly = (s.voiceStyle || 'philly') === 'philly';
 }
 
 // Mobile browsers only let a page talk after a tap; call this from a tap handler.

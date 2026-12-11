@@ -166,7 +166,7 @@ export class MoveAnalyser {
       // the hand has just started coming back: that was the moment of impact
       else if (!a.struck && reachScore < a.peak * 0.93) {
         a.struck = true;
-        if (this.onStrike) this.onStrike({ side: s, hand: s === this.lead ? 'lead' : 'rear', t: a.pf.f.t });
+        if (this.onStrike) this.onStrike({ side: s, hand: s === this.lead ? 'lead' : 'rear', t: a.pf.f.t, punch: this.classify(s, a).punch });
       }
       if (home || f.t - a.t0 > 0.9) {
         this.emitPunch(s, a, f.t);
@@ -175,9 +175,9 @@ export class MoveAnalyser {
     }
   }
 
-  emitPunch(s, a, tHome) {
+  // what kind of punch the arm threw, from its furthest point
+  classify(s, a) {
     const { f, r, dz, ext, elbow } = a.pf;
-    const across = s === 'l' ? -r[0] : r[0]; // towards the other side of the body (image x grows to the boxer's left)
     let kind = 'straight';
     if (r[1] < -0.32 && Math.abs(r[0]) < 0.45 && elbow < 135 && dz > -0.2) kind = 'upper';
     else if (Math.abs(r[0]) > 0.42 && elbow > 55 && elbow < 140 && ext < 0.86) kind = 'hook';
@@ -185,6 +185,13 @@ export class MoveAnalyser {
     const body = wy > f.shMid[1] + f.torso * 0.32;
     const lead = s === this.lead;
     const num = { straight: lead ? 1 : 2, hook: lead ? 3 : 4, upper: lead ? 5 : 6 }[kind];
+    return { kind, body, lead, num, punch: String(num) + (body ? 'b' : '') };
+  }
+  emitPunch(s, a, tHome) {
+    const { f, r, ext, elbow } = a.pf;
+    const across = s === 'l' ? -r[0] : r[0]; // towards the other side of the body (image x grows to the boxer's left)
+    const { kind, body, lead, num } = this.classify(s, a);
+    void f;
     this.punches.push({ t: a.pf.f.t, t0: a.t0, tHome, hand: lead ? 'lead' : 'rear', side: s, kind, body, punch: String(num) + (body ? 'b' : ''), ext, elbow, across, back: tHome - a.pf.f.t, used: false });
     if (this.punches.length > 60) this.punches.shift();
   }

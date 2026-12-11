@@ -34,7 +34,7 @@ export function mirrorPose(p) {
   m.head = fx(p.head); m.hip = fx(p.hip);
   return m;
 }
-function mirrorPartial(p) {
+export function mirrorPartial(p) {
   const out = {};
   const fx = (a) => [-a[0], a[1], a[2]];
   for (const k in p) {
@@ -64,9 +64,9 @@ export function jointsAt(track, t) {
 export function createScene(opts = {}) {
   if (opts.catchLead !== undefined) DEF_OPTS.catchLead = !!opts.catchLead;
   const myGuard = opts.guard || 'high';
-  const me = new Track(guardPose(myGuard), { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.8, phase: 0.27, bounceHz: opts.bounceHz || 1.9 });
+  const me = new Track(guardPose(myGuard), opts.myRoot || { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.8, phase: 0.27, bounceHz: opts.bounceHz || 1.9 });
   const coachBase = opts.coachBase || 'holder';
-  const coach = new Track(guardPose(coachBase), { x: 0, z: 0, rot: 0 }, { bounce: 2.4, bounceHz: opts.bounceHz || 1.9 });
+  const coach = new Track(opts.coachPose || guardPose(coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 2.4, bounceHz: opts.bounceHz || 1.9 });
   return {
     me, coach, myGuard, coachBase,
     calls: [], speech: [], sounds: [], fp: [], arrows: [], floor: [], marks: [],
@@ -129,6 +129,9 @@ function myMoveTarget(sc, move, root, t) {
       break;
     }
     case 'switch step': shift(4, 0); break;
+    // the roll carries the feet: up on his flank, turned back in to face him
+    case 'roll out left': shift(2, 34); r.rot -= 0.28; break;
+    case 'roll out right': shift(2, -34); r.rot += 0.28; break;
     default: break;
   }
   return r;
@@ -204,6 +207,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
   let tempo = null;
   let quickNext = false;
   let stepCallIdx = -1;
+  let followEnd = -1; // when the holder has finished turning to my new angle
 
   const comboOfStep = (idx) => beats.filter((x) => x.step === idx && x.type === 'hit').map((x) => x.punch);
 
@@ -216,7 +220,13 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       const firstOfCombo = newStep || !(beats[i - 1] && beats[i - 1].type === 'hit');
       let tLight, tLand;
       const tmp = b.tempo || tempo;
-      if (firstOfCombo) {
+      const prevB = beats[i - 1];
+      const checkHook = b.move && /pivot/.test(b.move) && isHook(b.punch) && prevB && prevB.type === 'incoming' && (prevB.lunge || prevB.stepIn || prevB.pressure);
+      if (checkHook) {
+        // check hook: it meets him as he comes in, while my turn takes my head off his line
+        tLand = lastImpact + 0.06;
+        tLight = tLand - 0.3;
+      } else if (firstOfCombo) {
         const lead = afterDefence || quickNext ? pc.counterLead : pc.lead;
         tLight = t + (tmp === 'slow' ? 0.5 : 0);
         tLand = tLight + lead * (tmp === 'fast' ? 0.75 : 1);
@@ -225,6 +235,9 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         tLand = lastLand + gap + (isHook(b.punch) || isUpper(b.punch) ? 0.03 : 0);
         tLight = tLand - 0.22;
       }
+      // after an angle change the next punch goes in as he finishes turning to face me
+      if (followEnd > 0 && tLand < followEnd - 0.12) { tLand = followEnd - 0.12; tLight = Math.min(tLight, tLand - 0.22); }
+      followEnd = -1;
       afterDefence = false; quickNext = false;
       const switched = !!(b.switched || sc.switched);
       const info = presentInfo(b.punch, switched);
@@ -249,8 +262,16 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       // optional movement with the punch (e.g. "pivot left + 3")
       if (b.move) {
         const dur = MOVE_DUR[b.move] || 0.4;
-        const to = myMoveTarget(sc, b.move, me.rootAt(tLand - 0.18), tLand - 0.18);
-        if (!ghost) me.moveRoot(tLand - 0.18, dur, to);
+        // a check hook lands in the middle of the pivot: the turn starts just before the hook
+        const mv0 = tLand - (/pivot/.test(b.move) && isHook(b.punch) ? 0.16 : 0.18);
+        const to = myMoveTarget(sc, b.move, me.rootAt(mv0), mv0);
+        if (!ghost) me.moveRoot(mv0, dur, to, { lift: 5 });
+        // like a real pad man he turns and squares up to my new angle a beat later, he does not wait
+        // for me to walk back in front of him
+        if (!ghost && !(next && next.type === 'move' && next.actor === 'me')) {
+          const delay = /pivot|step off|l-step|step around/.test(b.move) ? 0.2 : 0.08;
+          followEnd = coachFollow(sc, mv0 + dur + delay, 0.4);
+        }
         addCall(sc, tLand - 0.3, tLand + 0.4, moveCall(b.move), 'move');
         if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: tLand - 0.18, b: tLand - 0.18 + dur, t0: tLand - 0.3, t1: tLand + 0.9, label: 'FEET' });
       }

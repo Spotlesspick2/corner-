@@ -9,15 +9,16 @@ import { CUES, TIME_CALLS, CORNER_SHOUTS } from '../../data/cues.js';
 import { COACHES } from '../../data/coaches.js';
 import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL } from '../../js/core/notation.js';
 
-const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set();
+const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
 const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
 const both = (t, set) => { add(t, set); add(mirrorText(t), set); };
+const NUM = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
 for (const l of lessons()) {
   for (const beats of l.alts) {
     const sc = createScene({ guard: l.guard });
     scheduleRep(sc, beats, 0.5, { pace: l.pace, reaction: 0.6, arrows: true });
     for (const s of sc.speech) {
-      if (s.kind === 'combo') for (const w of s.text.split(/,\s*/)) both(w, tokens);
+      if (s.kind === 'combo') { for (const w of s.text.split(/,\s*/)) both(w, tokens); both(s.text, combos); }
       else if (s.kind === 'call') both(s.text, calls);
       else both(s.text);
     }
@@ -41,9 +42,12 @@ for (const t of ['Your turn. Hands up.', 'Get set.', 'Box!', 'Time! Good work.',
   'Slow motion. Watch the feet, the hips and the hands, and how they come back to guard.', 'Time! Workout done. Drink some water.', 'Time. Rest. Long slow breath.',
   'Hands up. Chin down. Make him miss, make him pay.', 'Last round. ' + TIME_CALLS.last]) add(t);
 for (let r = 1; r <= 12; r++) { add(`Round ${r}.`); add(`${r} rounds. Get ready.`); }
-const out = { tokens: [...tokens].sort(), calls: [...calls].sort(), lines: [...lines].sort(), long: [...long].sort() };
+// combinations from the Defence Lab, Auto Coach and sparring are called the same way
+for (const c of ['1', '1-1', '1-2', '1-1-2', '1-2-3', '1-2-3-2', '2-3', '3-2', '2-3-2', '1b-2', '1-2b', '3b-3', '2b-3', '1-2-3b', '5-2', '6-3', '1-6-3', '3-3', '1-2-1-2'])
+  both(c.split('-').map((p) => (p.endsWith('b') ? `${NUM[p[0]]} body` : NUM[p[0]])).join(', '), combos);
+const out = { tokens: [...tokens].sort(), calls: [...calls].sort(), combos: [...combos].sort(), lines: [...lines].sort(), long: [...long].sort() };
 writeFileSync(new URL('./corpus.json', import.meta.url), JSON.stringify(out, null, 1));
 const words = (a) => a.reduce((n, t) => n + t.split(/\s+/).length, 0);
-console.log('tokens', out.tokens.length, 'lines', out.lines.length, words(out.lines), 'words; long', out.long.length, words(out.long), 'words');
+console.log('combos', out.combos.length, 'tokens', out.tokens.length, 'lines', out.lines.length, words(out.lines), 'words; long', out.long.length, words(out.long), 'words');
 console.log(out.tokens.join(' | '));
 console.log(out.calls.join(' | '));
