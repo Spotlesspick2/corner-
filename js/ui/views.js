@@ -1,0 +1,466 @@
+// SCREENS. Each view returns { title, crumbs, el }. Routes live in app.js.
+import { h, icon, toast, fmtTime } from './dom.js';
+import * as L from '../content/library.js';
+import * as S from '../core/store.js';
+import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS } from '../../data/course.js';
+import { COACHES } from '../../data/coaches.js';
+import { mirrorText } from '../core/notation.js';
+import { listVoices, configureVoice, speak } from '../core/voice.js';
+import { setVolume } from '../core/audio.js';
+import { comboToNotation, looksLikeCombo } from '../content/combo.js';
+
+const TILE_COLORS = ['#ffb02e', '#d9ad52', '#ff6b75', '#4aa8ff', '#d9ad52', '#3ccf7a', '#4aa8ff', '#59c2ff', '#ffb02e', '#c792ff', '#ff6b75', '#3ccf7a', '#ff6b75'];
+const PHASE_NOTE = { 2: 'phase 2', 3: 'phase 3', 4: 'phase 4', 5: 'phase 5' };
+
+export function ctx() {
+  const p = S.progress();
+  return { needsWork: new Set(S.needsWork()), favs: new Set(p.favs), mastery: (id) => S.masteryOf(id) };
+}
+export function coachFor(l) {
+  const sw = S.settings().coachSwap || {};
+  return COACHES[sw.all] ? sw.all : l.coach;
+}
+export function seqText(s) { return S.settings().southpaw ? mirrorText(s) : s; }
+
+function dots(r) {
+  return h('span', { class: 'dots', title: r ? `Mastery ${r}/5` : 'Not rated yet' }, [1, 2, 3, 4, 5].map((i) => h('span', { class: i <= r ? '' : 'off' }, '●')));
+}
+
+export function card(l) {
+  const c = COACHES[coachFor(l)];
+  const fav = S.isFav(l.id);
+  const favBtn = h('button', { class: 'fav' + (fav ? ' on' : ''), 'aria-label': fav ? 'Remove from favourites' : 'Add to favourites', title: 'Favourite',
+    onclick: (e) => { const on = S.toggleFav(l.id); e.currentTarget.classList.toggle('on', on); e.currentTarget.textContent = on ? '★' : '☆'; } }, fav ? '★' : '☆');
+  return h('article', { class: 'card' },
+    h('div', { class: 'head' },
+      h('a', { href: '#/l/' + l.id }, l.name),
+      S.isDone(l.id) ? h('span', { class: 'tick', title: 'Done' }, '✓') : null,
+      favBtn),
+    h('div', { class: 'seq' }, seqText(l.seq)),
+    h('div', { class: 'meta' },
+      h('span', null, L.schoolName(l.school)),
+      h('span', null, c.name),
+      h('span', null, `${l.minutes} min`),
+      h('span', null, l.equipment === 'None' ? 'No kit' : l.equipment),
+      h('span', null, l.where),
+      h('span', { class: 'tag' + (l.level >= 4 ? ' red' : l.level === 3 ? ' gold' : '') }, 'L' + l.level),
+      dots(S.masteryOf(l.id))),
+    h('div', { class: 'row' },
+      h('a', { class: 'btn play', href: '#/play/' + l.id }, 'PLAY NOW'),
+      h('a', { class: 'btn learn', href: '#/learn/' + l.id }, 'LEARN FIRST'),
+      h('a', { class: 'btn form', href: '#/form/' + l.id, title: 'Perfect-form demo: slow motion, any angle' }, '▶ FORM')));
+}
+
+// "Demo any combo" box: plain words → perfect-form demo
+export function comboBox(opts = {}) {
+  const s = S.settings();
+  const input = h('input', { type: 'text', placeholder: opts.placeholder || 'Type any combo, e.g. "1-2 shoulder roll 2"', 'aria-label': 'Type any combo', enterkeyhint: 'go' });
+  const msg = h('div', { class: 'muted small' });
+  const go = (text) => {
+    const r = comboToNotation(text ?? input.value, { guard: opts.guard || 'high', southpaw: !!s.southpaw });
+    if (r.errors.length || !r.seq) { msg.textContent = r.errors[0] || 'Try something like "1-2 shoulder roll 2".'; return; }
+    location.hash = `#/form?seq=${encodeURIComponent(r.seq)}&guard=${r.guard}&name=${encodeURIComponent((text ?? input.value).trim())}`;
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  input.addEventListener('input', () => {
+    const v = input.value.trim();
+    if (!v) { msg.textContent = ''; return; }
+    const r = comboToNotation(v, { guard: opts.guard || 'high', southpaw: !!s.southpaw });
+    msg.textContent = r.errors.length ? '' : `Shows: ${seqText(r.seq)}  ·  ${GUARDS[r.guard] || ''}${r.unknown.length ? '  ·  skipped: ' + r.unknown.join(', ') : ''}`;
+  });
+  const examples = ['1-2 shoulder roll 2', 'jab cross slip left hook', '1-2-3 pivot 3-2', 'catch 1-2', 'roll 3-2', 'feint jab 2b-3'];
+  return h('div', { class: 'combo-box' },
+    h('h3', null, 'Demo any combo'),
+    h('p', { class: 'muted small' }, 'Type it how you would say it: numbers or names, defences and moves. If you name a defence, the coach throws the punch it is really used against.'),
+    h('div', { class: 'searchbar' }, input, h('button', { class: 'btn gold', onclick: () => go() }, 'Show me')),
+    msg,
+    h('div', { class: 'chips' }, examples.map((x) => h('button', { class: 'chip', onclick: () => go(x) }, x))));
+}
+
+function cardList(list, limit = 40) {
+  const wrap = h('div', { class: 'cards' });
+  let shown = 0;
+  const more = h('button', { class: 'btn', style: { marginTop: '12px', width: '100%' } }, 'Show more');
+  const add = () => {
+    list.slice(shown, shown + limit).forEach((l) => wrap.append(card(l)));
+    shown = Math.min(list.length, shown + limit);
+    more.textContent = `Show more (${list.length - shown} left)`;
+    if (shown >= list.length) more.remove();
+  };
+  more.onclick = add;
+  add();
+  return list.length > limit ? h('div', null, wrap, more) : wrap;
+}
+
+function infoPanel(key) {
+  const inf = INFO[key];
+  if (!inf) return null;
+  return h('div', { class: 'info' }, h('h3', null, inf.title), inf.text.map((t) => h('p', null, t)));
+}
+
+function coachLine(id) {
+  const c = COACHES[id] || COACHES.eli;
+  return h('div', { class: 'coachline' },
+    h('div', { class: 'avatar', style: { background: c.colors[0] } }, c.name.split(' ').pop()[0]),
+    h('div', null, h('b', null, `${c.name} “${c.nickname}”`), h('div', { class: 'muted small' }, c.role)));
+}
+
+// ---------------- HOME ----------------
+export function viewHome() {
+  const s = S.settings(), p = S.progress();
+  const el = h('div');
+  // TV suggestion
+  if (s.display === 'auto' && !s.tvSuggested && innerWidth >= 1280 && innerWidth / innerHeight > 1.5) {
+    const b = h('div', { class: 'banner' }, h('div', { class: 'txt' }, 'Big landscape screen detected. Switch to TV mode? (huge calls, remote/keyboard control, subtitles on)'),
+      h('button', { class: 'btn gold small', onclick: () => { S.setSetting('display', 'tv'); S.setSetting('tvSuggested', true); S.save(true); applyDisplay(); b.remove(); } }, 'TV mode'),
+      h('button', { class: 'btn small', onclick: () => { S.setSetting('tvSuggested', true); b.remove(); } }, 'No thanks'));
+    el.append(b);
+  }
+  const q = h('input', { type: 'search', placeholder: 'Search drills, e.g. "check hook"', 'aria-label': 'Search', enterkeyhint: 'search' });
+  const go = () => { location.hash = '#/search?q=' + encodeURIComponent(q.value.trim()); };
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  el.append(h('div', { class: 'searchbar' }, q, h('button', { class: 'btn', onclick: go, 'aria-label': 'Search' }, icon('search'))));
+
+  if (p.last && p.last.route) {
+    el.append(h('div', { class: 'continue' }, h('div', { class: 'txt' }, h('span', { class: 'muted small' }, 'Continue where you left off'), h('b', null, p.last.title || 'Last session')),
+      h('a', { class: 'btn play', href: '#/' + p.last.route, style: { flex: 'none' } }, 'Continue')));
+  }
+
+  el.append(h('h2', null, 'Quick start'));
+  const quick = h('div', { class: 'quick' });
+  for (const qs of QUICK_START) {
+    let ok = true;
+    if (qs.needs && !L.select(qs.needs).length) ok = false;
+    if (qs.needsModule && L.module(qs.needsModule)?.phase) ok = false;
+    quick.append(h('a', { class: 'qs' + (ok ? '' : ' off'), href: ok ? '#/' + qs.go : '#/m/' + (qs.needsModule || 'library'), style: { textDecoration: 'none', color: 'inherit' } },
+      h('b', null, qs.title), h('span', null, ok ? qs.sub : 'Coming soon')));
+  }
+  el.append(quick);
+
+  el.append(h('h2', null, 'Course map'));
+  const tiles = h('div', { class: 'tiles' });
+  const c = ctx();
+  MODULES.forEach((m, i) => {
+    const ls = m.units ? L.moduleLessons(m, c) : [];
+    const done = ls.filter((l) => S.isDone(l.id)).length;
+    tiles.append(h('a', { class: 'tile' + (m.phase ? ' soon' : ''), href: '#/m/' + m.id },
+      h('span', { class: 'num' }, String(i + 1)),
+      icon(m.icon, TILE_COLORS[i % TILE_COLORS.length]),
+      h('div', null, h('b', null, m.title),
+        h('div', { class: 'meta' }, m.phase ? `Arrives in ${PHASE_NOTE[m.phase]}` : ls.length ? `${ls.length} items · ${done} done` : m.blurb.split(':')[0])),
+      ls.length ? h('div', { class: 'bar' }, h('i', { style: { width: Math.round((100 * done) / ls.length) + '%' } })) : null));
+  });
+  el.append(tiles);
+
+  const favs = p.favs.map((id) => L.lesson(id)).filter(Boolean);
+  if (favs.length) { el.append(h('h2', null, 'Favourites'), cardList(favs, 6)); }
+  const nw = S.needsWork().map((id) => L.lesson(id)).filter(Boolean);
+  if (nw.length) {
+    el.append(h('h2', null, 'Needs work'), h('p', { class: 'lead' }, 'Drills you rated low or that are due for review.'), cardList(nw, 4),
+      h('a', { class: 'btn', href: '#/free?rounds=3&needsWork=1', style: { marginTop: '10px' } }, 'Free pads from my needs-work list'));
+  }
+  return { title: 'CORNER', crumbs: [], el };
+}
+
+// ---------------- MODULE ----------------
+export function viewModule(id) {
+  const m = L.module(id);
+  if (!m) return viewNotFound();
+  if (m.view === 'today') return viewToday();
+  const el = h('div');
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
+  if (m.phase) {
+    el.append(h('div', { class: 'info' }, h('h3', null, `Arrives in ${PHASE_NOTE[m.phase]}`),
+      h('p', null, 'This module is part of the build plan and is being built next. Everything already in the app is unlocked: try the Drill Library, Guard Academies or Counter-Punching while you wait.')),
+    h('a', { class: 'btn gold', href: '#/m/library' }, 'Open the Drill Library'));
+    return { title: m.title, crumbs: [[m.title]], el };
+  }
+  if (m.id === 'technique') el.append(comboBox());
+  if (m.id === 'library') {
+    const n = L.lessons().filter((l) => l.kind === 'pads').length;
+    el.append(h('div', { style: { margin: '14px 0' } },
+      h('a', { class: 'btn gold', href: '#/search' }, `Search & filter all ${n} drills`), ' ',
+      h('a', { class: 'btn', href: '#/free?rounds=3' }, 'Free pads (random mix)')));
+  }
+  const units = h('div', { class: 'units' });
+  const c = ctx();
+  for (const u of m.units) {
+    const ls = L.unitLessons(u, c);
+    const done = ls.filter((l) => S.isDone(l.id)).length;
+    units.append(h('a', { class: 'unit', href: `#/m/${m.id}/${u.id}` }, h('b', null, u.title),
+      h('span', { class: 'muted small' }, u.view ? 'Open' : ls.length ? `${ls.length} drills · ${done} done` : 'More arrives in phase 2')));
+  }
+  el.append(units);
+  return { title: m.title, crumbs: [[m.title]], el };
+}
+
+// ---------------- UNIT ----------------
+export function viewUnit(modId, unitId) {
+  const m = L.module(modId);
+  const u = L.unit(modId, unitId);
+  if (!m || !u) return viewNotFound();
+  if (u.view === 'timer') return { ...viewTimerStub(), crumbs: [[m.title, '#/m/' + m.id], [u.title]] };
+  if (u.view === 'progress') return { ...viewProgress(), crumbs: [[m.title, '#/m/' + m.id], [u.title]] };
+  S.setLast(`m/${modId}/${unitId}`, `${m.title} › ${u.title}`);
+  lastUnit = { modId, unitId };
+  const el = h('div');
+  el.append(h('h1', null, u.title));
+  if (u.coach) el.append(coachLine(u.coach));
+  if (u.info) el.append(infoPanel(u.info));
+  const c = ctx();
+  const all = L.unitLessons(u, c);
+  if (all.length > 1) {
+    el.append(h('div', { style: { margin: '10px 0' } }, h('a', { class: 'btn gold', href: `#/free?rounds=3&unit=${modId}.${unitId}` }, `Mixed pads from this unit (${all.length} drills)`)));
+  }
+  for (const s of u.sections || []) {
+    el.append(h('h2', null, s.title));
+    if (s.info && s.info !== u.info) el.append(infoPanel(s.info));
+    const ls = L.select(s.match, c);
+    if (ls.length) el.append(cardList(ls, 24));
+    else el.append(h('div', { class: 'section-empty' }, s.match && (s.match.needsWork || s.match.fav) ? 'Nothing here yet.' : 'More drills for this arrive in phase 2.'));
+  }
+  return { title: u.title, crumbs: [[m.title, '#/m/' + m.id], [u.title]], el };
+}
+let lastUnit = null;
+
+// ---------------- LESSON ----------------
+export function viewLesson(id) {
+  const l = L.lesson(id);
+  if (!l) return viewNotFound();
+  const sc = l.script;
+  const c = COACHES[coachFor(l)];
+  const el = h('div', { class: 'lesson-hero' });
+  el.append(h('div', null,
+    h('h1', null, l.name),
+    h('div', { class: 'card', style: { marginTop: '8px' } },
+      h('div', { class: 'seq', style: { fontSize: '16px' } }, seqText(l.seq)),
+      h('div', { class: 'meta' }, h('span', null, SCHOOLS[l.school]?.name), h('span', null, GUARDS[l.guard]), h('span', null, c.name), h('span', null, `${l.minutes} min`), h('span', null, 'No kit'), h('span', null, l.where), h('span', { class: 'tag gold' }, 'Level ' + l.level), dots(S.masteryOf(l.id))),
+      h('div', { class: 'row' }, h('a', { class: 'btn play', href: '#/play/' + l.id }, 'PLAY NOW'), h('a', { class: 'btn learn', href: '#/learn/' + l.id }, 'LEARN FIRST'),
+        h('a', { class: 'btn form', href: '#/form/' + l.id }, '▶ PERFECT FORM')))));
+  if (l.note) el.append(h('div', { class: 'info' }, h('h3', null, 'This variation'), h('p', null, l.note)));
+  el.append(h('div', { class: 'info' },
+    h('h3', null, 'Key points'), h('ol', { class: 'keypoints' }, (sc.key || []).map((k) => h('li', null, k))),
+    h('p', null, h('b', null, 'Common mistake: '), sc.mistake),
+    h('p', null, h('b', null, 'Cue: '), h('span', { style: { color: 'var(--gold)', fontWeight: 800 } }, sc.cue)),
+    h('p', null, h('b', null, 'Why it works: '), sc.why),
+    sc.fight ? h('p', null, h('b', null, 'In a fight: '), sc.fight) : null,
+    sc.timing ? h('p', null, h('b', null, 'Timing: '), sc.timing) : null));
+  const bd = h('div', { class: 'info bd hidden' }, h('h3', null, 'Full breakdown'), L.breakdown(l).map((s) => [h('h4', null, s.title), s.lines.map((t) => h('p', null, seqText(t)))]));
+  el.append(h('div', null, h('button', { class: 'btn', onclick: (e) => { bd.classList.toggle('hidden'); e.currentTarget.textContent = bd.classList.contains('hidden') ? 'Show full breakdown' : 'Hide full breakdown'; } }, 'Show full breakdown'),
+    ' ', h('a', { class: 'btn', href: '#/demo/' + l.id }, 'Quick demo'), ' ', h('a', { class: 'btn gold', href: '#/form/' + l.id }, 'Perfect-form demo (slow motion, any angle)')), bd);
+  // variations
+  const fam = L.lessons().filter((x) => x.baseId === l.baseId && x.id !== l.id);
+  if (fam.length) el.append(h('h2', null, l.base ? 'Variations' : 'Same drill family'), cardList(fam, 12));
+  const places = L.placesOf(l);
+  const pl = lastUnit && places.find((p) => p.module === lastUnit.modId && p.unit === lastUnit.unitId) || places[0];
+  const crumbs = pl ? [[L.module(pl.module).title, '#/m/' + pl.module], [L.unit(pl.module, pl.unit).title, `#/m/${pl.module}/${pl.unit}`], [l.name]] : [[l.name]];
+  return { title: l.name, crumbs, el };
+}
+
+// ---------------- SEARCH & FILTERS ----------------
+export function viewSearch(params) {
+  const el = h('div');
+  const f = { school: params.get('school') || '', guard: params.get('guard') || '', type: params.get('type') || '', level: params.get('level') || '',
+    minutes: params.get('minutes') || '', equipment: params.get('equipment') || '', where: params.get('where') || '', mastery: params.get('mastery') || '', fav: params.get('fav') === '1', baseOnly: params.get('base') === '1' };
+  const q = h('input', { type: 'search', value: params.get('q') || '', placeholder: 'Search, e.g. "check hook", "shoulder roll", "3b"', 'aria-label': 'Search' });
+  const results = h('div');
+  const comboHint = h('div');
+  const count = h('p', { class: 'muted' });
+  const sel = (key, label, opts) => {
+    const s = h('select', { 'aria-label': label }, h('option', { value: '' }, label), opts.map(([v, t]) => h('option', { value: v, selected: String(f[key]) === String(v) }, t)));
+    s.onchange = () => { f[key] = s.value; run(); };
+    return s;
+  };
+  const filt = h('div', { class: 'filters' },
+    sel('school', 'Any school', Object.entries(SCHOOLS).filter(([k]) => L.select({ school: k }).length).map(([k, v]) => [k, v.short])),
+    sel('guard', 'Any guard', Object.entries(GUARDS).filter(([k]) => L.select({ guard: k }).length).map(([k, v]) => [k, v])),
+    sel('type', 'Any beat type', [['hit', 'Hits'], ['incoming', 'Defence (incoming)'], ['simultaneous', 'Simultaneous'], ['movement', 'Movement'], ['feint', 'Feints'], ['rhythm', 'Rhythm']]),
+    sel('level', 'Any level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3'], [4, 'Level 4']]),
+    sel('minutes', 'Any time', [[5, '≤ 5 min'], [10, '≤ 10 min'], [20, '≤ 20 min']]),
+    sel('equipment', 'Any equipment', [['None', 'No kit'], ['Heavy bag', 'Heavy bag'], ['Reflex bag', 'Reflex bag'], ['Speed ladder', 'Speed ladder']]),
+    sel('where', 'Home or gym', [['home', 'Home'], ['gym', 'Gym']]),
+    sel('mastery', 'Any mastery', [['new', 'Not rated'], ['low', 'Rated 1–3'], ['high', 'Rated 4–5']]));
+  const favChip = h('button', { class: 'chip' + (f.fav ? ' on' : ''), onclick: () => { f.fav = !f.fav; favChip.classList.toggle('on', f.fav); run(); } }, '★ Favourites');
+  const baseChip = h('button', { class: 'chip' + (f.baseOnly ? ' on' : ''), onclick: () => { f.baseOnly = !f.baseOnly; baseChip.classList.toggle('on', f.baseOnly); run(); } }, 'Main drills only');
+  let t = null;
+  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 160); });
+  function run() {
+    const list = L.search(q.value, f, ctx());
+    comboHint.replaceChildren();
+    if (looksLikeCombo(q.value)) {
+      const r = comboToNotation(q.value, { southpaw: !!S.settings().southpaw });
+      comboHint.append(h('div', { class: 'banner' }, h('div', { class: 'txt' }, h('b', null, 'Perfect-form demo of this combo: '), seqText(r.seq)),
+        h('a', { class: 'btn gold small', href: `#/form?seq=${encodeURIComponent(r.seq)}&guard=${r.guard}&name=${encodeURIComponent(q.value.trim())}` }, '▶ Show me')));
+    }
+    count.textContent = `${list.length} drill${list.length === 1 ? '' : 's'}`;
+    results.replaceChildren(list.length ? cardList(list, 30) : h('p', { class: 'section-empty' }, 'Nothing matches. Try fewer words or clear a filter.'));
+    const sp = new URLSearchParams();
+    if (q.value) sp.set('q', q.value);
+    for (const [k, v] of Object.entries(f)) if (v && v !== '') sp.set(k === 'baseOnly' ? 'base' : k, v === true ? '1' : v);
+    history.replaceState(null, '', '#/search' + (sp.toString() ? '?' + sp : ''));
+  }
+  el.append(h('h1', null, 'Search & filter'), h('div', { class: 'searchbar' }, q), comboHint, filt, h('div', { class: 'chips' }, favChip, baseChip), count, results);
+  run();
+  setTimeout(() => q.focus(), 30);
+  return { title: 'Search', crumbs: [['Drill Library', '#/m/library'], ['Search']], el };
+}
+
+// ---------------- TODAY (phase 1 version; fight camp arrives in phase 5) ----------------
+export function viewToday() {
+  const s = S.settings();
+  const d = new Date().getDay();
+  const sch = s.schedule;
+  const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d];
+  const el = h('div');
+  el.append(h('h1', null, `Today · ${day}`), coachLine('eli'));
+  const c = ctx();
+  const nw = S.needsWork().map((id) => L.lesson(id)).filter(Boolean);
+  const focus = (g) => L.select({ guard: g, base: true, kind: 'pads' }).filter((l) => l.level >= 2 && l.level <= s.level + 1);
+  const pick = (arr, n, seed) => { const a = [...arr]; let x = seed; const out = []; while (a.length && out.length < n) { x = (x * 9301 + 49297) % 233280; out.push(a.splice(x % a.length, 1)[0]); } return out; };
+  const seed = Number(S.todayStr().replace(/-/g, ''));
+  let plan, items;
+  if (sch.club.includes(d)) {
+    plan = 'Club night: a short technical session before you go, then mobility. Keep it sharp, not tiring.';
+    items = [...nw.slice(0, 1), ...pick(focus('philly'), 1, seed), ...pick(focus('high'), 1, seed + 1)].slice(0, 2);
+  } else if (sch.gym[d]) {
+    plan = `Gym day (${sch.gym[d]}): a 15-minute pads or defence session after the gym.`;
+    items = [...nw.slice(0, 1), ...pick([...focus('philly'), ...focus('high')], 2, seed)].slice(0, 2);
+  } else {
+    plan = 'Rest day: light shadowboxing, footwork and your mobility routine. Nothing hard.';
+    items = pick(L.select({ school: 'course', level: 1 }), 2, seed);
+  }
+  el.append(h('div', { class: 'info' }, h('h3', null, 'The plan'), h('p', null, plan),
+    h('p', { class: 'muted small' }, 'Warm up first (2–3 minutes of skipping or shadowboxing plus dynamic mobility). Fight-camp periodisation, full warm-ups and cool-downs arrive in phase 5.')));
+  el.append(h('h2', null, 'Technique'), cardList(items, 4));
+  if (!sch.rest.includes(d)) el.append(h('h2', null, 'Pads'), h('a', { class: 'btn play', href: '#/free?rounds=3', style: { maxWidth: '360px' } }, 'Free pads · 3 rounds'));
+  void c;
+  return { title: 'Today', crumbs: [['Today']], el };
+}
+
+// ---------------- PROGRESS ----------------
+export function viewProgress() {
+  const p = S.progress();
+  const el = h('div');
+  const days = new Set(p.log.map((x) => x.date));
+  let streak = 0;
+  const dt = new Date();
+  if (!days.has(S.todayStr(dt))) dt.setDate(dt.getDate() - 1);
+  while (days.has(S.todayStr(dt))) { streak++; dt.setDate(dt.getDate() - 1); }
+  const mins = p.log.reduce((a, x) => a + (x.mins || 0), 0);
+  const rounds = p.log.reduce((a, x) => a + (x.rounds || 0), 0);
+  el.append(h('h1', null, 'Progress & mastery'), h('div', { class: 'stats' },
+    [[p.log.length, 'Sessions'], [rounds, 'Rounds'], [Math.round(mins), 'Minutes'], [streak, 'Day streak'], [Object.keys(p.mastery).length, 'Drills rated'], [S.needsWork().length, 'Needs work']]
+      .map(([n, t]) => h('div', { class: 'stat' }, h('b', null, String(n)), h('span', null, t)))));
+  const bar = (label, list) => {
+    const rated = list.filter((l) => S.masteryOf(l.id) >= 4).length;
+    const pct = list.length ? Math.round((100 * rated) / list.length) : 0;
+    return h('div', { class: 'mbar' }, h('span', { class: 'lbl' }, label), h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })), h('span', { class: 'small muted' }, `${rated}/${list.length}`));
+  };
+  el.append(h('h2', null, 'Mastery map (drills rated 4–5)'));
+  for (const [k, v] of Object.entries(SCHOOLS)) { const ls = L.select({ school: k, base: true }); if (ls.length) el.append(bar(v.short, ls)); }
+  for (const [k, v] of Object.entries(GUARDS)) { const ls = L.select({ guard: k, base: true }); if (ls.length) el.append(bar(v + ' (guard)', ls)); }
+  for (const m of MODULES) if (m.units && m.id !== 'timer') { const ls = L.moduleLessons(m, ctx()).filter((l) => l.base); if (ls.length) el.append(bar(m.title, ls)); }
+  const recent = [...p.log].reverse().slice(0, 12);
+  if (recent.length) el.append(h('h2', null, 'Recent'), h('div', null, recent.map((x) => h('div', { class: 'field' }, h('span', null, x.title), h('span', { class: 'muted small' }, `${x.date} · ${x.rounds || 0} rds · ${Math.round(x.mins || 0)} min`)))));
+  const favCount = {};
+  for (const x of p.log) favCount[x.id] = (favCount[x.id] || 0) + 1;
+  const top = Object.entries(favCount).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => L.lesson(id)).filter(Boolean);
+  if (top.length) el.append(h('h2', null, 'Most trained'), cardList(top, 5));
+  return { title: 'Progress', crumbs: [['Progress']], el };
+}
+
+function viewTimerStub() { location.hash = '#/timer'; return { title: 'Timer', crumbs: [], el: h('div') }; }
+
+// ---------------- SETTINGS ----------------
+export function viewSettings() {
+  const s = S.settings();
+  const el = h('div', { class: 'form' });
+  const set = (k, v) => { S.setSetting(k, v); onSettings(k, v); };
+  const toggle = (k, label, sub) => {
+    const b = h('button', { class: 'switch' + (s[k] ? ' on' : ''), role: 'switch', 'aria-checked': String(!!s[k]), 'aria-label': label,
+      onclick: () => { const v = !S.settings()[k]; set(k, v); b.classList.toggle('on', v); b.setAttribute('aria-checked', String(v)); } });
+    return h('div', { class: 'field' }, h('label', null, label, sub ? h('small', null, sub) : null), b);
+  };
+  const range = (k, label, min, max, step, fmt) => {
+    const out = h('span', { class: 'small muted', style: { width: '64px', textAlign: 'right' } }, fmt(s[k]));
+    const r = h('input', { type: 'range', min, max, step, value: s[k], 'aria-label': label });
+    r.oninput = () => { out.textContent = fmt(+r.value); set(k, +r.value); };
+    return h('div', { class: 'field' }, h('label', null, label), r, out);
+  };
+  const select = (k, label, opts, sub) => {
+    const sl = h('select', { 'aria-label': label }, opts.map(([v, t]) => h('option', { value: v, selected: String(s[k]) === String(v) }, t)));
+    sl.onchange = () => set(k, isNaN(+sl.value) || sl.value === '' ? sl.value : +sl.value);
+    return h('div', { class: 'field' }, h('label', null, label, sub ? h('small', null, sub) : null), sl);
+  };
+  el.append(h('h1', null, 'Settings'));
+  el.append(h('h2', null, 'Training'));
+  el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
+  el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));
+  el.append(range('reaction', 'Reaction time for incoming punches', 0.35, 1.2, 0.05, (v) => v.toFixed(2) + ' s'));
+  el.append(range('fireBack', 'How often the coach fires back', 0, 0.8, 0.05, (v) => Math.round(v * 100) + '%'));
+  el.append(toggle('labelsOff', 'Labels off', 'Hide calls and mitt numbers: read his body like real pads'));
+  el.append(toggle('southpaw', 'Southpaw', 'Mirror everything'));
+  el.append(select('roundLen', 'Round length (timer & free pads)', [[60, '1 min'], [90, '1.5 min'], [120, '2 min'], [180, '3 min']]));
+  el.append(select('restLen', 'Rest', [[30, '30 s'], [45, '45 s'], [60, '60 s']]));
+  const sw = S.settings().coachSwap || {};
+  const coachSel = h('select', { 'aria-label': 'Coach' }, h('option', { value: '' }, 'Automatic (right coach for each module)'), Object.values(COACHES).map((c) => h('option', { value: c.id, selected: sw.all === c.id }, `${c.name} “${c.nickname}”`)));
+  coachSel.onchange = () => set('coachSwap', { ...(S.settings().coachSwap || {}), all: coachSel.value });
+  el.append(h('div', { class: 'field' }, h('label', null, 'Coach', h('small', null, 'Swap the coach for every drill')), coachSel));
+  el.append(h('h2', null, 'Voice & sound'));
+  el.append(toggle('voiceOn', 'Coach voice', 'If off (or no voice on this device): big text and beeps'));
+  const voices = listVoices();
+  const vSel = h('select', { 'aria-label': 'Voice' }, h('option', { value: '' }, 'Best English (UK) voice'), voices.map((v) => h('option', { value: v.voiceURI, selected: s.voiceURI === v.voiceURI }, `${v.name} (${v.lang})`)));
+  vSel.onchange = () => set('voiceURI', vSel.value);
+  el.append(h('div', { class: 'field' }, h('label', null, 'Voice', h('small', null, voices.length ? `${voices.length} voices on this device` : 'No voices found yet')), vSel));
+  el.append(range('voiceVolume', 'Voice volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
+  el.append(range('voiceRate', 'Voice speed', 0.7, 1.4, 0.05, (v) => v.toFixed(2) + '×'));
+  el.append(range('sfxVolume', 'Bell & sounds volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
+  el.append(h('div', { class: 'field' }, h('label', null, 'Test the voice'), h('button', { class: 'btn small', onclick: () => speak('Hands up. Chin down. Make him miss, make him pay.', { priority: 'info' }) }, 'Speak')));
+  el.append(toggle('subtitles', 'Subtitles', 'Always on in TV mode'));
+  el.append(toggle('cuesOn', 'Constant coach cues'));
+  el.append(range('cueMin', 'Cues: shortest gap', 10, 40, 1, (v) => v + ' s'));
+  el.append(range('cueMax', 'Cues: longest gap', 15, 60, 1, (v) => v + ' s'));
+  el.append(range('bpm', 'Metronome BPM', 60, 200, 1, (v) => v + ''));
+  el.append(h('h2', null, 'Screen'));
+  el.append(select('display', 'Display mode', [['auto', 'Automatic'], ['phone', 'Phone'], ['tv', 'TV (big screen, remote/keyboard)'], ['audio', 'Audio only (screen off / pocket)']]));
+  el.append(toggle('lowPower', 'Low-power graphics', 'Flat 2D figures, fewer effects: smoother on older phones'));
+  const gc = h('input', { type: 'color', value: s.gloveColor, 'aria-label': 'Glove colour', style: { width: '64px', height: '40px', border: 0, background: 'none' } });
+  gc.oninput = () => set('gloveColor', gc.value);
+  el.append(h('div', { class: 'field' }, h('label', null, 'My glove colour'), gc));
+  el.append(h('h2', null, 'Back up progress'));
+  const code = h('textarea', { class: 'code', readonly: true, 'aria-label': 'Backup code' });
+  el.append(h('div', { class: 'info' }, h('p', null, 'Your progress lives on this device only. Copy this code somewhere safe; paste it on any device to restore.'),
+    h('div', { class: 'row', style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+      h('button', { class: 'btn', onclick: async () => { code.value = S.makeBackup(); code.select(); try { await navigator.clipboard.writeText(code.value); toast('Backup code copied.'); } catch (e) { toast('Code ready: copy it from the box.'); } } }, 'Make backup code')),
+    code));
+  const paste = h('textarea', { class: 'code', placeholder: 'Paste a CORNER1… code here', 'aria-label': 'Restore code' });
+  el.append(h('div', { class: 'info' }, h('p', null, 'Restore progress (replaces what is on this device).'), paste,
+    h('button', { class: 'btn gold', style: { marginTop: '8px' }, onclick: () => { try { S.restoreBackup(paste.value); toast('Progress restored.'); setTimeout(() => location.reload(), 600); } catch (e) { toast(e.message, 4000); } } }, 'Restore')));
+  el.append(h('h2', null, 'Safety'), h('div', { class: 'info' },
+    h('p', null, 'Warm up first. Drink water. Stop if you feel dizzy or have chest pain.'),
+    h('p', null, 'If you get headaches, dizziness or blurred vision after sparring, stop and see a doctor.'),
+    h('p', null, 'Pad drills here are shadow pads: punch the air in front of the screen, never toward a TV or a wall. Clear your space first.')));
+  el.append(h('p', { class: 'muted small' }, 'CORNER · all characters are original · 3D engine: three.js (MIT licence).'));
+  return { title: 'Settings', crumbs: [['Settings']], el };
+}
+
+export function onSettings(k, v) {
+  const s = S.settings();
+  if (['voiceOn', 'voiceURI', 'voiceVolume', 'voiceRate'].includes(k)) configureVoice(s);
+  if (k === 'sfxVolume') setVolume(v);
+  if (k === 'display') applyDisplay();
+}
+
+export function displayMode() {
+  const d = S.settings().display;
+  if (d !== 'auto') return d;
+  return 'phone';
+}
+export function applyDisplay() {
+  document.body.classList.toggle('tv', displayMode() === 'tv');
+}
+
+export function viewNotFound() {
+  return { title: 'Not found', crumbs: [['Not found']], el: h('div', null, h('h1', null, 'Not found'), h('p', null, 'That page does not exist.'), h('a', { class: 'btn', href: '#/' }, 'Home')) };
+}
+export { fmtTime };

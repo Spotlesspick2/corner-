@@ -1,0 +1,147 @@
+// Settings + progress, saved in localStorage. Backup/restore as a copyable code.
+const KEY = 'corner.v1';
+
+export const DEFAULT_SETTINGS = {
+  voiceOn: true, voiceURI: '', voiceVolume: 1, voiceRate: 1, sfxVolume: 0.85,
+  subtitles: true, display: 'auto', // auto | phone | tv | audio
+  southpaw: false, level: 3, pace: 'medium', reaction: 0.6, fireBack: 0.3, labelsOff: false,
+  cuesOn: true, cueMin: 15, cueMax: 40, lowPower: false, roundLen: 120, restLen: 60, bpm: 120,
+  gloveColor: '#c41e2a', coachSwap: {}, cornerCalls: true, sparTier: 'national',
+  sessionLength: 'compact', tvSuggested: false,
+  schedule: { club: [1, 3, 5], gym: { 2: 'lower', 4: 'upper', 6: 'speed' }, run: [3], rest: [0], spar: [5] },
+  fightCamp: { on: false, start: null },
+  jumpBudget: 250, gymJumps: 140,
+  eyesOpenLevel: 0.8,
+  profile: { name: '', heightCm: '', weightKg: '' },
+};
+
+export const DEFAULT_PROGRESS = {
+  done: {}, mastery: {}, favs: [], log: [], diary: [], journal: [], eyesOpen: [], reactionBest: null,
+  bots: {}, programme: null, last: null, custom: [], jumps: [], pulse: [], conditioning: [],
+};
+
+const mem = { settings: null, progress: null };
+let saveTimer = null;
+const listeners = new Set();
+
+function storage() {
+  try { return globalThis.localStorage || null; } catch (e) { return null; }
+}
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+export function load() {
+  let raw = null;
+  const ls = storage();
+  if (ls) { try { raw = JSON.parse(ls.getItem(KEY) || 'null'); } catch (e) { raw = null; } }
+  mem.settings = { ...clone(DEFAULT_SETTINGS), ...(raw && raw.settings) };
+  mem.settings.schedule = { ...clone(DEFAULT_SETTINGS.schedule), ...((raw && raw.settings && raw.settings.schedule) || {}) };
+  mem.progress = { ...clone(DEFAULT_PROGRESS), ...(raw && raw.progress) };
+  return mem;
+}
+
+export function settings() { if (!mem.settings) load(); return mem.settings; }
+export function progress() { if (!mem.progress) load(); return mem.progress; }
+
+export function save(immediate = false) {
+  const doSave = () => {
+    const ls = storage();
+    if (ls) { try { ls.setItem(KEY, JSON.stringify({ v: 1, settings: mem.settings, progress: mem.progress })); } catch (e) { /* full */ } }
+    listeners.forEach((fn) => fn());
+  };
+  clearTimeout(saveTimer);
+  if (immediate) doSave(); else saveTimer = setTimeout(doSave, 150);
+}
+
+export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+export function setSetting(k, val) { settings()[k] = val; save(); }
+
+// ---- progress helpers ----
+export function todayStr(d = new Date()) {
+  const z = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+
+export function markDone(id, info = {}) {
+  const p = progress();
+  const d = p.done[id] || { n: 0, last: null };
+  d.n += 1; d.last = todayStr();
+  p.done[id] = d;
+  p.log.push({ date: todayStr(), time: Date.now(), id, kind: info.kind || 'drill', mins: info.mins || 0, rounds: info.rounds || 0, title: info.title || id });
+  if (p.log.length > 3000) p.log.splice(0, p.log.length - 3000);
+  save();
+}
+
+export function isDone(id) { return !!progress().done[id]; }
+export function isFav(id) { return progress().favs.includes(id); }
+export function toggleFav(id) {
+  const p = progress();
+  const i = p.favs.indexOf(id);
+  if (i >= 0) p.favs.splice(i, 1); else p.favs.push(id);
+  save();
+  return i < 0;
+}
+
+// Spaced repetition: rating 1..5. Low ratings come back soon.
+const INTERVALS = { 1: 1, 2: 2, 3: 5, 4: 12, 5: 30 };
+export function rateMastery(id, r, today = new Date()) {
+  const p = progress();
+  const m = p.mastery[id] || { r: 0, history: [] };
+  m.r = r;
+  m.last = todayStr(today);
+  const due = new Date(today.getTime());
+  due.setDate(due.getDate() + INTERVALS[r]);
+  m.due = todayStr(due);
+  m.history = [...(m.history || []), { d: m.last, r }].slice(-20);
+  p.mastery[id] = m;
+  save();
+  return m;
+}
+export function masteryOf(id) { const m = progress().mastery[id]; return m ? m.r : 0; }
+export function needsWork(today = todayStr()) {
+  const p = progress();
+  return Object.entries(p.mastery)
+    .filter(([, m]) => m.r <= 2 || (m.due && m.due <= today && m.r < 5))
+    .sort((a, b) => a[1].r - b[1].r || String(a[1].due).localeCompare(String(b[1].due)))
+    .map(([id]) => id);
+}
+
+export function setLast(route, title) { progress().last = { route, title, at: Date.now() }; save(); }
+
+// ---- backup / restore ----
+function checksum(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+function b64encode(str) {
+  if (typeof btoa === 'function') return btoa(unescape(encodeURIComponent(str)));
+  return Buffer.from(str, 'utf8').toString('base64');
+}
+function b64decode(b) {
+  if (typeof atob === 'function') return decodeURIComponent(escape(atob(b)));
+  return Buffer.from(b, 'base64').toString('utf8');
+}
+
+export function makeBackup() {
+  const json = JSON.stringify({ v: 1, settings: mem.settings || settings(), progress: mem.progress || progress() });
+  const body = b64encode(json);
+  return `CORNER1.${body}.${checksum(body)}`;
+}
+
+export function restoreBackup(code) {
+  const clean = String(code || '').trim().replace(/\s+/g, '');
+  const m = clean.match(/^CORNER1\.([A-Za-z0-9+/=]+)\.([a-z0-9]+)$/);
+  if (!m) throw new Error('That does not look like a CORNER backup code.');
+  if (checksum(m[1]) !== m[2]) throw new Error('The code is incomplete or was changed. Copy it again.');
+  const data = JSON.parse(b64decode(m[1]));
+  if (!data || !data.progress) throw new Error('Backup has no progress in it.');
+  mem.settings = { ...clone(DEFAULT_SETTINGS), ...data.settings };
+  mem.progress = { ...clone(DEFAULT_PROGRESS), ...data.progress };
+  save(true);
+  return true;
+}
+
+// For tests
+export function _reset() { mem.settings = clone(DEFAULT_SETTINGS); mem.progress = clone(DEFAULT_PROGRESS); }
