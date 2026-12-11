@@ -1220,7 +1220,7 @@ export function physMat(kind, opts = {}) {
       lp = lp.replace('reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
         `float wNL = dot( geometryNormal, directLight.direction );
         float wrapNL = saturate( ( wNL + ${wrap.toFixed(3)} ) / ( 1.0 + ${wrap.toFixed(3)} ) );
-        vec3 sss = directLight.color * max( wrapNL - saturate( wNL ), 0.0 ) * vec3( 1.0, 0.42, 0.3 );
+        vec3 sss = directLight.color * max( wrapNL - saturate( wNL ), 0.0 ) * vec3( 1.0, 0.42, 0.3 ) * ( 1.0 - vHair );
         reflectedLight.directDiffuse += ( irradiance + sss ) * diffuseBRDF * ( 1.0 - F );`);
     }
     sh.fragmentShader = sh.fragmentShader

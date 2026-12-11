@@ -663,14 +663,14 @@ export function buildMH(style, ctx) {
       // the moustache fills the lip up to the nose, the chin and jaw below
       const tSide = clamp01((ax - LM.mouthW) / (6.2 - LM.mouthW));
       const yCheek = LM.lipTop - 0.2 + tSide * (eyeC[1] - HO[1] - 1.6 - LM.lipTop + 0.2);
-      const side = sstep(0.55, -0.55, q[1] - yCheek);
+      const side = sstep(0.3, -0.3, q[1] - yCheek);
       const stache = sstep(LM.mouthW + 0.4, LM.mouthW - 0.2, ax) * sstep(LM.lipTop - 0.1, LM.lipTop + 0.25, q[1]) * sstep(LM.noseBot - 0.05, LM.noseBot - 0.45, q[1]);
       const jawZone = Math.max(side, stache) * sstep(-0.8, 1.2, q[2]) * (1 - lm) * (1 - sstep(0.3, 0.6, Mk[v * 5 + 2]) * sstep(LM.noseBot - 0.4, LM.noseBot, q[1]));
-      const beardA = jawZone * (beard ? 0.85 : 0.2 * (1 - darkSkin * 0.6));
+      const beardA = jawZone * (beard ? 0.94 : 0.2 * (1 - darkSkin * 0.6));
       if (beardA > 0.01) {
         // fairly even cover with some patchiness; fine grain is the hair relief in the shader
-        const dots = 0.78 + 0.14 * noise3(q[0] * 1.3, q[1] * 1.3, q[2] * 1.3) + 0.12 * noise3(q[0] * 3.1 + 7, q[1] * 3.1, q[2] * 3.1);
-        c = mix3(c, scl3(mix3(skinC, hairC, 0.85), 0.8), beardA * dots);
+        const dots = 0.86 + 0.08 * noise3(q[0] * 1.3, q[1] * 1.3, q[2] * 1.3) + 0.08 * noise3(q[0] * 3.1 + 7, q[1] * 3.1, q[2] * 3.1);
+        c = mix3(c, scl3(mix3(skinC, hairC, 0.88), 0.62), beardA * dots);
         if (beard) hairMask[v] = Math.max(hairMask[v], beardA * 0.9);
       }
       // eyelids slightly darker, inner corners pinker
