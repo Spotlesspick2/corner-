@@ -432,12 +432,14 @@ export class Player {
   onStrike(e) {
     if (!this.sc || this.paused) return;
     const wall = performance.now() / 1000;
-    // the mitt being held for that hand right now
-    const want = e.hand === 'lead' ? 'rh' : 'lh';
+    // the mitt being held for a punch with that hand right now
     let best = null;
     for (const m of this.sc.marks) {
       if ((m.kind !== 'hit' && m.kind !== 'sim') || m.popped) continue;
-      if (m.coachHand !== want) continue;
+      const p = String(m.kind === 'sim' ? m.mine : m.punch);
+      // odd numbers are the lead hand; after a switch step the tracker's "lead" is the old lead
+      const expectLead = ['1', '3', '5'].includes(p[0]) !== !!m.switched;
+      if (expectLead !== (e.hand === 'lead')) continue;
       const dt = Math.abs(this.wallOf(m.t) - e.t);
       if (dt < 0.5 && (!best || dt < best.dt)) best = { m, dt };
     }

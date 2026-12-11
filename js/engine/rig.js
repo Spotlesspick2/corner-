@@ -66,19 +66,18 @@ export const PAD_GIVE = 1.5;     // how far a glove sinks into the pad on impact
 
 // Which way a focus mitt's pad faces. orient 0: at the boxer; 1: turned for hooks (facing the side the
 // hook comes from); 2: facing down for uppercuts. J: the holder's world joints; side: 'l' | 'r'.
+// orient: 0 a straight (the face turned a little across his body, toward the hand that throws it),
+// 1 a head hook (turned across his face to meet a hook from the other side: his left mitt takes the
+// boxer's lead hook), 2 an uppercut (face down), 3 a body hook (turned out at his own ribs),
+// 4 a body straight (turned a little outward).
 export function mittNormal(orient, side, J, rootRot) {
   const fwd = [Math.sin(rootRot), 0, Math.cos(rootRot)];
-  if (orient === 1) {
-    const left = v.norm([J.lSh[0] - J.rSh[0], 0, J.lSh[2] - J.rSh[2]]);
-    const out = side === 'r' ? v.mul(left, -1) : left;
-    return v.norm(v.add(out, v.mul(fwd, 0.55)));
-  }
   if (orient === 2) return v.norm([fwd[0] * 0.45, -1, fwd[2] * 0.45]);
-  // straights: the face turns a little toward the side the punch comes from (the right mitt toward
-  // the boxer's lead hand, the left toward his rear hand), so the knuckles land flush on the angle
   const left = v.norm([J.lSh[0] - J.rSh[0], 0, J.lSh[2] - J.rSh[2]]);
-  const out = side === 'r' ? v.mul(left, -1) : left;
-  return v.norm(v.add(fwd, v.mul(out, 0.2)));
+  const inward = side === 'l' ? v.mul(left, -1) : left; // across his own body
+  if (orient === 1) return v.norm(v.add(inward, v.mul(fwd, 0.55)));
+  if (orient === 3) return v.norm(v.add(v.mul(inward, -1), v.mul(fwd, 0.55)));
+  return v.norm(v.add(fwd, v.mul(inward, orient === 4 ? -0.2 : 0.2)));
 }
 
 export function localJoints(p, scale = 1) {

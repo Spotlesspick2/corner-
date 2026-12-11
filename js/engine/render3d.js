@@ -2,7 +2,7 @@
 // 2D renderer, but with real lighting, shadows, human proportions, faces, clothes and a proper
 // boxing ring. Everything is built in code: no models, no photos, no external textures.
 import * as THREE from '../../vendor/three.min.js';
-import { localJoints, toWorld, clamp, lerp, BONES } from './rig.js';
+import { localJoints, toWorld, clamp, lerp, BONES, mittNormal } from './rig.js';
 import { fwdOf } from './choreo.js';
 import { Human } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
@@ -437,11 +437,7 @@ export class Person3D {
       h.group.position.set(hand[0], hand[1], hand[2]);
       if (this.style.mitts) {
         const orient = fx[s + 'Mitt'] || 0;
-        let n;
-        if (orient === 1) n = mul3(sideSh, s === 'r' ? 1 : -1);
-        else if (orient === 2) n = norm3(add3(mul3(rf, 0.45), [0, -1, 0]));
-        else n = rf;
-        if (orient === 1) n = norm3(add3(n, mul3(rf, 0.35)));
+        const n = mittNormal(orient, s, J, root.rot);
         const upv = orient === 2 ? rf : [0, 1, 0];
         setBasis(h.group, n, upv);
         const red = fx[s + 'Red'], glow = fx[s + 'Glow'], pop = fx[s + 'Pop'];

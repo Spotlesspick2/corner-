@@ -24,18 +24,24 @@ export const GUARD_POSES = {
 export function guardPose(name) { return GUARD_POSES[name] || GUARD_POSES.high; }
 
 // --- coach mitt presentation (coach local) ---
-// Lead-hand punches (1,3,5) land on the coach's RIGHT mitt (rh); rear-hand (2,4,6) on his LEFT (lh).
-// Positions are where the holder's HAND goes. orient: 0 facing the boxer, 1 turned for hooks (pad facing
-// the side the hook comes from), 2 facing down for uppercuts. Hooks and uppercuts are shorter punches,
-// so the holder brings those mitts in closer.
+// How a real pad man holds for an orthodox boxer (coach facing him):
+//  - every punch to the HEAD crosses over: the left hand's punches (1 jab, 3 lead hook, 5 lead uppercut)
+//    land on the coach's LEFT mitt, on the boxer's right; the right hand's (2 cross, 4 rear hook,
+//    6 rear uppercut) on his RIGHT mitt, on the boxer's left. For the hooks he turns that mitt in across
+//    his face to meet the punch coming from the other side.
+//  - BODY shots stay on their own side: the left hand's body shots on his right mitt (boxer's left), held
+//    at his ribs, the right hand's on his left mitt.
+// Positions are where the holder's HAND goes. orient: 0 straight, 1 head hook (turned in), 2 uppercut
+// (face down), 3 body hook (turned out at his ribs), 4 body straight. Hooks and uppercuts are shorter
+// punches, so the holder brings those mitts in closer.
 const PRESENT = {
-  // straights land on the centre line (his nose), so the boxer's jab travels in from the left and the
-  // cross comes across from the right, as they do on a real opponent
-  '1': ['rh', [0, 151, 38], 0], '2': ['lh', [0.5, 150, 42], 0],
-  '3': ['rh', [-13, 151, 50], 1], '4': ['lh', [13, 151, 45], 1],
-  '5': ['rh', [-6, 130, 50], 2], '6': ['lh', [6, 130, 54], 2],
-  '1b': ['rh', [-3, 113, 37], 0], '2b': ['lh', [2, 113, 41], 0],
-  '3b': ['rh', [-15, 111, 47], 1], '4b': ['lh', [15, 111, 42], 1],
+  // straights land on the centre line (his nose): the jab on his left mitt just left of it, the cross on
+  // his right mitt just right of it, so both punches come across the line as they do on a real opponent
+  '1': ['lh', [3, 151, 38], 0], '2': ['rh', [-3, 150, 42], 0],
+  '3': ['lh', [5, 151, 46], 1], '4': ['rh', [-5, 151, 44], 1],
+  '5': ['lh', [5, 131, 50], 2], '6': ['rh', [-5, 131, 53], 2],
+  '1b': ['rh', [-3, 113, 37], 4], '2b': ['lh', [3, 113, 41], 4],
+  '3b': ['rh', [-15, 111, 47], 3], '4b': ['lh', [15, 111, 42], 3],
   '5b': ['rh', [-6, 114, 48], 2], '6b': ['lh', [6, 114, 52], 2],
 };
 export function presentInfo(punch, switched = false) {
@@ -47,11 +53,11 @@ export function presentInfo(punch, switched = false) {
 }
 export function presentPose(punch, switched) {
   const { hand, pos, orient } = presentInfo(punch, switched);
-  const o = { [hand]: pos, [hand === 'rh' ? 'rElb' : 'lElb']: orient === 1 ? 0.55 : 0.25 };
+  const o = { [hand]: pos, [hand === 'rh' ? 'rElb' : 'lElb']: orient === 1 ? 0.45 : orient === 3 ? 0.55 : 0.25 };
   const turn = hand === 'rh' ? -0.08 : 0.08;
   o.yaw = GUARD_POSES.holder.yaw + turn;
   // he leans in a touch to bring hook and uppercut mitts to the boxer
-  if (orient === 1) { o.lean = GUARD_POSES.holder.lean + 0.06; o.hip = add3(GUARD_POSES.holder.hip, [0, -1, 4]); }
+  if (orient === 1 || orient === 3) { o.lean = GUARD_POSES.holder.lean + 0.06; o.hip = add3(GUARD_POSES.holder.hip, [0, -1, 4]); }
   if (orient === 2) { o.lean = GUARD_POSES.holder.lean + 0.12; o.hip = add3(GUARD_POSES.holder.hip, [0, -3, 8]); }
   return o;
 }
