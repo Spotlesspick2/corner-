@@ -5,7 +5,7 @@ import { viewTimer } from './ui/timer.js';
 import * as L from './content/library.js';
 import * as S from './core/store.js';
 import { unlockAudio, setVolume } from './core/audio.js';
-import { initVoice, unlockVoice } from './core/voice.js';
+import { initVoice, unlockVoice, stopSpeech } from './core/voice.js';
 import { Player } from './player/player.js';
 import { FormStudio } from './player/studio.js';
 import { GUARDS, SCHOOLS, STYLES } from '../data/course.js';
@@ -115,10 +115,14 @@ function openPlayer(opts, fallbackHref, Kind = Player) {
 // ?debug: lets the test scripts look at the running player
 if (/[?&]debug\b/.test(location.search)) window.__corner = { get player() { return player; } };
 
+let prevPage = '';
 function route() {
   navCount++;
   const { parts, params } = parseHash();
   const [a, b, c] = parts;
+  // leaving Settings silences a voice test that is still talking
+  if (prevPage === 'settings' && a !== 'settings') stopSpeech();
+  prevPage = a || '';
   // player routes sit on top of the current view
   if (a === 'play' || a === 'learn' || a === 'demo') {
     const l = L.lesson(b);

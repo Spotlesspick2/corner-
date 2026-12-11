@@ -10,7 +10,7 @@ import { COACHES } from '../../data/coaches.js';
 const coachForTest = () => COACHES[(S.settings().coachSwap || {}).all] || COACHES.eli;
 import { mirrorText } from '../core/notation.js';
 import { GLOVE_MODELS } from '../../data/gloves.js';
-import { listVoices, configureVoice, speak } from '../core/voice.js';
+import { listVoices, configureVoice, speak, stopSpeech, isSpeaking } from '../core/voice.js';
 import { setVolume } from '../core/audio.js';
 import { comboToNotation, looksLikeCombo } from '../content/combo.js';
 import { VERSION } from '../core/version.js';
@@ -623,12 +623,23 @@ export function viewSettings() {
   const vsSel = h('select', { 'aria-label': 'Coach voices' },
     h('option', { value: 'philly', selected: (s.voiceStyle || 'philly') === 'philly' }, 'Philly gym coaches (every coach)'),
     h('option', { value: 'own', selected: s.voiceStyle === 'own' }, "Each coach's own accent"));
-  vsSel.addEventListener('change', () => { set('voiceStyle', vsSel.value); speak('Hands up. One-two!', { coach: COACHES.eli, priority: 'call' }); });
+  vsSel.addEventListener('change', () => { set('voiceStyle', vsSel.value); stopSpeech(); speak('Hands up. One-two!', { coach: COACHES.eli, priority: 'call' }); });
   el.append(h('div', { class: 'field' }, h('label', null, 'Coach voices', h('small', null, 'Two Philly gym voices, or each coach with his own accent')), vsSel));
   el.append(range('voiceVolume', 'Voice volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
   el.append(range('voiceRate', 'Voice speed', 0.7, 1.4, 0.05, (v) => v.toFixed(2) + '×'));
   el.append(range('sfxVolume', 'Bell & sounds volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
-  el.append(h('div', { class: 'field' }, h('label', null, 'Test the voice'), h('button', { class: 'btn small', onclick: () => speak('Hands up. Chin down. Make him miss, make him pay.', { priority: 'info', coach: coachForTest() }) }, 'Speak')));
+  // one tap speaks the line, the next tap stops it: never queues the line up again and again
+  const testBtn = h('button', { class: 'btn small' }, 'Speak');
+  let testTimer = 0;
+  const testDone = () => { clearTimeout(testTimer); testBtn.textContent = 'Speak'; };
+  testBtn.onclick = () => {
+    if (testBtn.textContent === 'Stop' || isSpeaking()) { stopSpeech(); testDone(); return; }
+    stopSpeech();
+    speak('Hands up. Chin down. Make him miss, make him pay.', { priority: 'call', coach: coachForTest(), onend: testDone });
+    testBtn.textContent = 'Stop';
+    testTimer = setTimeout(testDone, 6000);
+  };
+  el.append(h('div', { class: 'field' }, h('label', null, 'Test the voice'), testBtn));
   el.append(toggle('subtitles', 'Subtitles', 'Always on in TV mode'));
   el.append(toggle('cuesOn', 'Constant coach cues'));
   el.append(range('cueMin', 'Cues: shortest gap', 10, 40, 1, (v) => v + ' s'));

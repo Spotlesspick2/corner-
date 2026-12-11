@@ -9,6 +9,7 @@ import { ik2, BONES, mittNormal } from './rig.js';
 import { buildMH } from './mhchar.js';
 import { baseReady } from './mhbase.js';
 import { GLOVE_MODELS } from '../../data/gloves.js';
+import { emblemD, wordD } from './emblem.js';
 import {
   V, cone, ell, sphere, rbox, mirrorPrim, field, mesh, sampler, primDist, fbm3, noise3, rotX, rotY, rotZ, rmul, smin, smax, refine, bump,
 } from './sdf.js';
@@ -300,7 +301,8 @@ function paint(pos, nrm, fn) {
 
 // subdivide only where the paint changes sharply (seams, piping, panel edges), so the edges stay crisp
 // without a dense mesh everywhere; returns the refined mesh with its colours painted
-function paintCrisp(m, f, fn, passes = 1, thr = 0.1) {
+// focus(x, y, z): after the first pass, only refine there (small lettering needs it, panel edges don't)
+function paintCrisp(m, f, fn, passes = 1, thr = 0.1, focus = null) {
   for (let pass = 0; pass < passes; pass++) {
     const col = paint(m.pos, m.nrm, fn);
     const want = new Uint8Array(m.pos.length / 3);
@@ -310,6 +312,7 @@ function paintCrisp(m, f, fn, passes = 1, thr = 0.1) {
       const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
       let d = 0;
       for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(col[a + k] - col[b + k]), Math.abs(col[b + k] - col[c + k]), Math.abs(col[a + k] - col[c + k]));
+      if (d > thr && pass > 0 && focus && !focus(m.pos[a], m.pos[a + 1], m.pos[a + 2])) continue;
       if (d > thr) { want[I[t]] = want[I[t + 1]] = want[I[t + 2]] = 1; any = 1; }
     }
     if (!any) break;
@@ -998,99 +1001,200 @@ export function gloveData(color, side, model = 'comp') {
   const key = 'g' + color + side + model;
   if (KIT.has(key)) return KIT.get(key);
   const G = GLOVE_MODELS[model];
-  const [fx, fy, fz] = G.fist;
-  const top = 4.4 + fy;                       // end of the knuckles
-  const P = [];
-  // glove-local: y toward the knuckles, z = back of the hand, x = thumb side (left glove)
-  // fist: one smooth egg, a domed back, a rounded knuckle front and the curled fingers under it
-  P.push({ ...ell([0, 4.6, 0.5], [fx, fy - 0.2, fz]) });
-  P.push({ ...ell([0, 3.8, 2.0], [fx - 0.3, fy - 0.6, G.back]), k: 2.6 });                    // padded back of the hand
-  P.push({ ...ell([0, top - 3.9, -0.4], [fx + 0.4, 3.9, fz - 0.2]), k: 2.6 });              // knuckle roll: a broad, flat-ish striking surface
-  P.push({ ...ell([0, top - 5.8, -3.5 - (fz - 5.3) * 0.6], [fx - 0.8, 3.5, 2.8]), k: 2.0 }); // curled fingers on the palm side
-  P.push({ ...ell([0, 1.9, -2.3 - fz], [fx - 1.5, 4.4, 2.6]), op: 'sub', k: 1.6 });          // palm hollow
-  // thumb: a padded tube lying flush along the palm-side edge, joined to the fist along its length
-  const tx = fx - 1.25, tr = G.thumb;
-  P.push({ ...cone([tx, -1.4, -2.1], [tx + 0.1, top - 6.4, -2.9], tr, tr - 0.15), k: 1.15 });
-  P.push({ ...ell([tx - 0.05, top - 5.6, -2.75], [tr - 0.2, tr - 0.3, tr - 0.2]), k: 1.1 });
-  // cuff (a pre-curved one on sparring gloves), wrist strap, opening
-  const cz = G.curve, cE = G.cuffEnd;
-  P.push({ ...cone([0, -1.0, 0.3], [0, cE - 1.2, 0.3 + cz], G.cuffR, G.cuffR - 0.15), k: 2.6 });
-  if (G.strap) P.push({ ...cone([0, G.strap[0], 0.3 + cz * 0.2], [0, G.strap[1], 0.3 + cz * 0.75], G.cuffR + 0.3, G.cuffR + 0.25), k: 0.25 });
-  P.push({ ...cone([0, cE + 1.4, cz], [0, cE - 2.2, cz], 3.5, 3.75), op: 'sub', k: 0.5 });
-  const fp = field(P);
+  // glove-local, cm: y toward the knuckles, z = back of the hand, x = thumb side (left glove)
+  const [hw, hl, hd] = G.fist;              // half width, half length, half depth of the padded fist
+  const fy = G.fy, fz = -0.5;               // centre of the fist
+  const top = fy + hl;                      // knuckle end (the striking face)
+  const pz = fz - hd;                       // palm face
+  const NB = G.boxy;                        // how square the pillow is (2 = egg, 3 = box)
+  // The fist is a pillowy box (a superellipsoid): broad, rounded knuckle end, near-flat sides that taper
+  // a little toward the wrist, where it overhangs the cuff. The top curls over toward the palm, the
+  // way a closed fist does. Distance is a first-order estimate, good enough to blend and mesh.
+  const fist = (x, y, z) => {
+    const v = y - fy;
+    const b = v > 0 ? hl : hl * 0.93;
+    const u = v / b;
+    const a = hw * (1 - 0.09 * (u < 0 ? u * u : 0));
+    const zc = z - fz + 0.09 * Math.max(0, v) + 0.04 * Math.min(0, v);
+    const c = zc > 0 ? hd * 0.94 : hd;
+    const ax = Math.abs(x) / a, ay = Math.abs(v) / b, az = Math.abs(zc) / c;
+    const px = ax ** NB, py = ay ** NB, pq = az ** NB;
+    const q = (px + py + pq) ** (1 / NB);
+    if (q < 1e-4) return -Math.min(a, b, c);
+    const k = q ** (1 - NB);
+    const gx = k * ax ** (NB - 1) / a, gy = k * ay ** (NB - 1) / b, gz = k * az ** (NB - 1) / c;
+    return (q - 1) / Math.max(Math.hypot(gx, gy, gz), 0.03);
+  };
+  // the fingers curl over the top and finish on the palm side: a soft roll across the upper palm
+  const roll = ell([-0.2, fy + hl * 0.4, pz + 1.7], [hw - 0.6, 3.5, 2.5]);
+  // the crease under the fingertips, where the thumb tucks in
+  const crease = cone([-hw + 1.0, fy - 0.2, pz - 0.95], [hw - 2.4, fy - 0.2, pz - 1.1], 0.75, 0.75);
+  // thumb: a short, stuffed stub on the side of the fist, low down just above the strap, joined to the
+  // fist all the way along (as on a real glove: it sits on the side, not out in front of the palm).
+  const T = G.thumb;
+  const thumb = cone([hw - 0.95, fy - 4.4, pz + 3.0], [hw - 1.3, fy - 1.3, pz + 2.1], T + 0.1, T - 0.1);
+  const tip = ell([hw - 1.45, fy - 0.75, pz + 1.95], [T - 0.35, T - 0.5, T - 0.4]);
+  // cuff: an oval tube (pre-curved toward the palm on some sparring gloves), strap or lacing on it
+  const [cx, czr] = G.cuffR, cE = G.cuffEnd, cyTop = fy - hl * 0.55;
+  const cz0 = 0.25;
+  const czAt = (y) => cz0 - G.curve * clamp01((cyTop - y) / (cyTop - cE));
+  const ovalD = (x, y, z, rx, rz) => { const dz = z - czAt(y); const k0 = Math.hypot(x / rx, dz / rz); return (k0 - 1) * Math.min(rx, rz); };
+  const capD = (dr, lo, hi, y) => { const qy = Math.max(lo - y, y - hi); return Math.hypot(Math.max(dr, 0), Math.max(qy, 0)) + Math.min(Math.max(dr, qy), 0); };
+  const cuff = (x, y, z) => capD(ovalD(x, y, z, cx, czr), cE, cyTop, y) - 0.5;
+  const strap = G.strap ? (x, y, z) => {
+    const back = sstep(1.0, 2.6, z - czAt(y)) * sstep(3.8, 3.0, Math.abs(x));   // the overlapping tab sits proud on the back
+    return capD(ovalD(x, y, z, cx + 0.32 + 0.16 * back, czr + 0.32 + 0.16 * back), G.strap[1] + 0.35, G.strap[0] - 0.35, y) - 0.33;
+  } : null;
+  const fT = (x, y, z) => Math.min(primDist(thumb, x, y, z), primDist(tip, x, y, z));
+  const solid = (x, y, z) => {
+    let d = smin(fist(x, y, z), primDist(roll, x, y, z), 1.2);
+    d = smax(d, -primDist(crease, x, y, z), 0.7);
+    d = smin(d, primDist(thumb, x, y, z), 0.9);
+    d = smin(d, primDist(tip, x, y, z), 0.6);
+    d = smin(d, cuff(x, y, z), 2.2);
+    if (strap) d = smin(d, strap(x, y, z), 0.25);
+    // hand opening
+    const inner = capD(ovalD(x, y, z, cx - 1.05, czr - 1.05), cE - 3, cE + 3.2, y);
+    return smax(d, -inner, 0.5);
+  };
   // the cuff ends on a plane (tilted on some sparring gloves: longer on the palm side)
-  const f = (x, y, z) => smax(fp(x, y, z), (cE + G.tilt * z) - y, 0.5);
-  const m0 = mesh(f, [-9.5, cE - 0.6, -9.5], [9.5, top + 1.0, 9.5], 0.4);
+  const f = (x, y, z) => smax(solid(x, y, z), (cE + G.tilt * (z - cz0)) - y, 0.5);
+  const m0 = mesh(f, [-hw - 3, cE - 0.8, pz - 4], [hw + 3, top + 1.0, fz + hd + 2], 0.4);
+
+  // ---------- paint ----------
   const base = lin(color);
-  const white = lin('#f2f0ea');
+  const white = lin('#f3f1ec'), black = lin('#17181b');
   const lum = 0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2];
-  const accent = lum > 0.5 ? lin('#2a2c33') : lin('#e9e7e2');
-  const piping = G.trim === 'accent' ? accent : lum < 0.05 ? lin('#3a3a3c') : scl3(base, lum > 0.5 ? 0.86 : 0.78);
-  const stitch = lum > 0.5 ? 0.88 : 0.84;
-  const tY = top - 5.2;                      // scoring area starts here
+  const light = lum > 0.5;
+  const accent = light ? lin('#2a2c33') : lin('#e9e7e2');
+  const palmC = G.palm ? lin(G.palm) : scl3(base, light ? 0.93 : 0.86);
+  const cuffC = G.cuffColor ? lin(G.cuffColor) : base;
+  const markC = light ? lin('#23252b') : white;
+  const binding = G.binding ? lin(G.binding) : black;
+  const stitch = light ? 0.88 : 0.84;
+  const tY = top - 5.0;                     // scoring area starts here (competition gloves)
   // every panel edge is a signed distance (positive inside) blended over ~one triangle, so edges
   // come out clean instead of zig-zagging along the mesh
-  const W = 0.16;
+  const W = 0.15;
   const ins = (d, w = W) => sstep(-w, w, d);
   const line = (d, half, w = W * 0.7) => ins(half - Math.abs(d), w);
-  const lace = lin('#f4f1ea'), eyelet = lin('#7d7d7a');
+  const lace = lin('#f4f1ea'), eyelet = lin('#8a8b8f');
+  const mx = side === 'r' ? -1 : 1;         // lettering must read the right way round on both gloves
+  const eY = fy + (G.mark ? G.mark[0] : 2.2), eS = G.mark ? G.mark[1] : 0.82;            // emblem centre and scale on the back of the hand
+  const wY = eY - 4.0 * eS - 0.95, wS = 1.2; // wordmark under it
+  const yNeck = fy - 0.93 * hl + 0.7;        // where the fist panel meets the cuff
   const gm = paintCrisp(m0, f, (p) => {
     const [x, y, z] = p;
     const n1 = noise3(x * 0.9, y * 0.9, z * 0.9), n2 = noise3(x * 3.1 + 7, y * 3.1, z * 3.1);
-    let c = scl3(base, 1 + (n1 - 0.5) * 0.06 + (n2 - 0.5) * 0.03);
-    // palm panel a touch darker
-    c = scl3(c, 1 - (lum > 0.5 ? 0.07 : 0.14) * sstep(-1.7, -2.7, z) * sstep(-1.6, -0.6, y));
-    // side seam piping between the back panel and the palm panel, lock stitching either side
-    const sideOK = ins(Math.abs(x) - 2.2, 0.4) * ins(y + 1.5, 0.4);
-    const seamZ = -1.4 + 0.12 * y;
-    const pw = G.trim === 'accent' ? 0.21 : 0.13;
-    c = mix3(c, piping, line(z - seamZ, pw) * sideOK * (G.trim === 'accent' ? 0.92 : 0.6));
-    const dash = ins(0.2 - Math.abs((((y * 2.6) % 1) + 1) % 1 - 0.3), 0.08);
-    c = scl3(c, 1 - (1 - stitch) * line(Math.abs(z - seamZ) - pw - 0.17, 0.06, 0.05) * dash * sideOK);
-    // knuckle wear: slightly lighter, scuffed leather on the striking surface
-    c = mix3(c, scl3(c, lum > 0.5 ? 0.94 : 1.12), sstep(0.45, 0.8, noise3(x * 1.7, y * 1.7, z * 1.7)) * 0.6 * ins(y - tY, 0.5) * ins(z + 1.5, 0.5));
-    // white scoring area over the knuckles (competition gloves), with a stitched edge
-    if (G.target) {
-      const slim = model === 'slim';
-      const dT = Math.min(y - (slim ? tY - 1.2 + 0.25 * Math.abs(x) : tY), z - (slim ? -2.0 : -1.2));
-      c = scl3(c, 1 - 0.3 * line(dT + 0.3, 0.12));
-      c = mix3(c, scl3(white, 0.97 + (n2 - 0.5) * 0.04), 0.94 * ins(dT));
+    const grain = 1 + (n1 - 0.5) * 0.06 + (n2 - 0.5) * 0.03;
+    // which panel: back (wraps over the knuckles and the finger roll) or palm (palm face and thumb)
+    const zs = fz - 1.0 + 0.05 * (y - fy);
+    const thumbIn = 0.35 - fT(x, y, z);
+    const seamD = smax(z - zs, y - (fy - 0.45), 2.6);         // the stitched seam between the panels, rounding up the side
+    const backD = Math.min(seamD, -thumbIn);
+    const onCuff = y < yNeck;
+    let c;
+    if (onCuff) c = scl3(cuffC, grain);
+    else c = scl3(mix3(palmC, base, ins(backD, G.palm ? 0.12 : 0.35)), grain);
+    if (!onCuff) {
+      // piping where the panels meet, lock stitching beside it
+      const pw = G.trim === 'accent' ? 0.2 : 0.13;
+      const pipe = G.trim === 'accent' ? accent : G.palm ? scl3(lin(G.palm), 1.08) : scl3(base, light ? 0.8 : 0.7);
+      const away = ins(y - yNeck - 0.3, 0.3) * ins(-thumbIn - 0.25, 0.25);   // not round the thumb
+      c = mix3(c, pipe, line(seamD, pw) * away * (G.trim === 'accent' ? 0.92 : 0.75));
+      const dash = ins(0.2 - Math.abs((((((y + z) * 2.6) % 1) + 1) % 1) - 0.3), 0.08);
+      c = scl3(c, 1 - (1 - stitch) * line(Math.abs(seamD) - pw - 0.17, 0.06, 0.05) * dash * away);
+      // knuckle wear: slightly lighter, scuffed leather on the striking surface
+      c = mix3(c, scl3(c, light ? 0.94 : 1.12), sstep(0.45, 0.8, noise3(x * 1.7, y * 1.7, z * 1.7)) * 0.55 * ins(y - (top - 3.5), 0.6));
+      // white scoring area over the knuckles (competition gloves), with a stitched edge
+      if (G.target) {
+        const dT = Math.min(y - tY + 0.3 * Math.max(0, z - 1.0) + 0.12 * Math.abs(x), backD + 0.6);
+        c = scl3(c, 1 - 0.3 * line(dT + 0.3, 0.12));
+        c = mix3(c, scl3(white, 0.97 + (n2 - 0.5) * 0.04), 0.94 * ins(dT));
+      }
+      // the mark on the back of the hand, and the name under it
+      if (z > fz + 1.2 && G.mark !== false) {
+        const facing = sstep(fz + 1.2, fz + 3.0, z);
+        const dE = emblemD(x / eS, (y - eY) / eS) * eS;
+        c = mix3(c, markC, ins(-dE, 0.1) * facing);
+        if (G.word !== false) {
+          const dW = wordD((mx * x) / wS, (y - wY) / wS) * wS;
+          c = mix3(c, markC, ins(-dW, 0.07) * facing);
+        }
+      }
+    } else {
+      // the neck: a shadowed seam where the fist overhangs the cuff
+      c = scl3(c, 1 - 0.25 * line(y - yNeck, 0.25));
     }
     // closure
+    const zl = z - czAt(y);
     if (G.strap) {
       const [s0, s1] = G.strap;
-      const inS = ins(Math.min(s0 - y, y - s1));
-      c = scl3(c, 1 - 0.07 * inS);
-      const edges = Math.max(line(y - s0 + 0.2, 0.17), line(y - s1 - 0.2, 0.17));
-      c = mix3(c, G.trim === 'accent' ? accent : scl3(c, 0.62), edges);
-      // hook-and-loop: a faintly textured panel stitched round its edge on the back of the wrist
-      const hx = 2.3, hy = (s0 - s1) / 2 - 1.1, cy = (s0 + s1) / 2;
-      const dR = Math.min(hx - Math.abs(x), hy - Math.abs(y - cy)) ;
-      const back = ins(z - 2.4, 0.4);
-      c = scl3(c, 1 - back * (0.3 * line(dR - 0.15, 0.12) + ins(dR - 0.3) * (0.1 + (noise3(x * 6, y * 6, z * 6) - 0.5) * 0.08)));
-    }
-    if (G.trim === 'band') c = mix3(c, white, 0.95 * ins(Math.min(-5.6 - y, y + 7.0)));   // one plain contrast band
-    if (G.trim === 'lace') {
-      // lace-up front on the palm side of the cuff: an open slit, eyelets and crossed laces
-      const zone = ins(-1.0 - z, 0.4) * ins(Math.min(-1.6 - y, y - cE - 1.2), 0.2);
-      if (zone > 0) {
-        const sp = 2.5, u = (y + 1.6) / sp, fr = u - Math.floor(u);
-        const x1 = -1.8 + 3.6 * fr, x2 = 1.8 - 3.6 * fr;
-        let q = mix3(c, scl3(c, 0.5), ins(1.15 - Math.abs(x), 0.12));
-        const eDist = Math.hypot(Math.abs(x) - 2.05, (fr - (fr > 0.5 ? 1 : 0)) * sp);
-        q = mix3(q, eyelet, ins(0.4 - eDist, 0.1));
-        const dl = Math.min(Math.abs(x - x1), Math.abs(x - x2));
-        const lm = line(dl, 0.36, 0.1) * ins(1.85 - Math.abs(x), 0.1);
-        q = mix3(q, scl3(lace, 0.9 + 0.1 * Math.cos(dl * 4.3)), lm);
-        c = mix3(c, q, zone);
+      const inS = Math.min(s0 - y, y - s1);
+      // edge binding top and bottom, like a real hook-and-loop strap
+      c = mix3(c, binding, ins(0.55 - Math.abs(inS - 0.2), 0.07) * ins(inS + 0.4, 0.07));
+      // the overlapping tab on the back of the wrist: bound edge, and the mark pressed into it
+      const tabD = Math.min(3.1 - Math.abs(x), inS - 0.75);
+      const backT = ins(zl - 1.2, 0.3);
+      c = mix3(c, binding, backT * line(tabD, 0.22, 0.07) * ins(inS + 0.4));
+      if (tabD > 0.2 && backT > 0 && G.mark !== false) {
+        const cyT = (s0 + s1) / 2;
+        const u = mx * x;
+        // name runs along the tab, reading up the wrist, in white
+        const dN = wordD(((y - cyT) / 0.9), ((-u + 0.9) / 0.9)) * 0.9;
+        c = mix3(c, markC, backT * ins(-dN, 0.04));
+        // the mark, pressed in (darker, no colour)
+        const dM = emblemD((u + 1.4) / 0.32, (y - cyT) / 0.32) * 0.32;
+        c = scl3(c, 1 - 0.22 * backT * ins(-dM, 0.05));
       }
     }
-    // cuff edge trim
-    const dE = y - (cE + G.tilt * z);
-    const trimC = G.trim === 'accent' ? accent : G.trim === 'lace' ? scl3(c, 0.85) : white;
-    c = mix3(c, trimC, ins(1.6 - dE));
-    c = scl3(c, 1 - 0.3 * line(dE - 1.8, 0.15));
+    if (G.closure === 'lace') {
+      // lace-up front on the palm side of the cuff: an open slit, eyelets and crossed laces
+      const zone = ins(-1.6 - zl, 0.4) * ins(Math.min(cyTop - 0.4 - y, y - cE - 1.4), 0.2);
+      if (zone > 0) {
+        const sp = 2.3, u = (y - cE) / sp, fr = u - Math.floor(u);
+        const x1 = -1.7 + 3.4 * fr, x2 = 1.7 - 3.4 * fr;
+        let q = mix3(c, scl3(c, 0.45), ins(1.05 - Math.abs(x), 0.12));
+        const eDist = Math.hypot(Math.abs(x) - 1.95, (fr - (fr > 0.5 ? 1 : 0)) * sp);
+        q = mix3(q, eyelet, ins(0.38 - eDist, 0.08));
+        const dl = Math.min(Math.abs(x - x1), Math.abs(x - x2));
+        const lm = line(dl, 0.34, 0.1) * ins(1.8 - Math.abs(x), 0.1);
+        q = mix3(q, scl3(lace, 0.88 + 0.12 * Math.cos(dl * 4.3)), lm);
+        c = mix3(c, q, zone);
+      }
+      if (G.laceWrap) {
+        // the spare lace wound round the wrist and tied, crossing on the back
+        const th = Math.atan2(x, zl), cy = G.laceWrap;
+        const d1 = y - (cy + 1.1 * Math.sin(th)), d2 = y - (cy - 1.1 * Math.sin(th));
+        const lw = Math.max(line(d1, 0.2, 0.06), line(d2, 0.2, 0.06));
+        c = mix3(c, scl3(lace, 0.9 + 0.1 * Math.cos(Math.min(Math.abs(d1), Math.abs(d2)) * 7)), lw);
+      }
+      if (G.badge && G.mark !== false) {
+        // a dark woven badge on the back of the cuff with the mark on it
+        const by = G.badge, bD = Math.min(2.7 - Math.abs(x), 1.75 - Math.abs(y - by));
+        const backB = ins(zl - 1.6, 0.3);
+        if (backB > 0 && bD > -0.3) {
+          let q = mix3(c, lin('#1d1f25'), ins(bD, 0.06));
+          q = mix3(q, scl3(white, 0.92), line(bD - 0.22, 0.06, 0.05));
+          const dM = emblemD(x / 0.33, (y - by - 0.15) / 0.33) * 0.33;
+          q = mix3(q, white, ins(-dM, 0.04) * ins(bD - 0.35, 0.05));
+          c = mix3(c, q, backB);
+        }
+      }
+    }
+    if (G.trim === 'band') c = mix3(c, white, 0.95 * ins(Math.min(cyTop - 1.2 - y, y - (cyTop - 2.6))));   // one plain contrast band
+    // cuff edge binding
+    const dE = y - (cE + G.tilt * (z - cz0));
+    const trimC = G.closure === 'lace' ? scl3(cuffC, 0.9) : binding;
+    c = mix3(c, trimC, ins(1.0 - dE, 0.1));
+    c = scl3(c, 1 - 0.25 * line(dE - 1.15, 0.12));
     return c;
+  }, 3, 0.1, (x, y, z) => {
+    // the lettering and marks: on the back of the hand, and the strap tab or cuff badge
+    const zl = z - czAt(y);
+    if (z > fz + 1.0 && Math.abs(x) < 5.2 && y > wY - 1.4 && y < eY + 4.2 * eS) return true;
+    if (G.strap && zl > 1.0 && Math.abs(x) < 3.4 && y < G.strap[0] && y > G.strap[1]) return true;
+    return !!(G.badge && zl > 1.4 && Math.abs(x) < 3 && Math.abs(y - G.badge) < 2.1);
   });
   const m = { pos: gm.pos, nrm: gm.nrm, idx: gm.idx, col: gm.col };
   applyAO(m.col, bakeAO(m.pos, m.nrm, () => f, [0.25, 0.6, 1.1, 1.8], 0.9, 0.4), false);
