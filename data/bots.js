@@ -9,7 +9,7 @@ export const BOTS = {
   ferrer: {
     id: 'ferrer', name: 'Leandro Ferrer', nickname: 'El Metrónomo', from: 'Cuban-school amateur programme',
     height: 180, reach: 186, stance: 'orthodox', guard: 'cuban',
-    style: 'Counter-puncher: rhythm, hands low, lots of feints, pot-shots, pull counters, lateral exits.',
+    style: 'Counter-puncher: rhythm, hands low, lots of feints, pot-shots, pull counters, lateral exits; can switch stance.',
     backstory: 'Learned to box to a drum in an open-air gym. Never stands still, never stays in front of you, and makes you pay for every lead with a pull counter.',
     look: { skin: '#9a6440', hair: '#1a120c', hairStyle: 'short', headgear: '#c8102e', top: '#c8102e', trim: '#0d2d6c', shorts: '#0d2d6c', shoes: '#f4f4f4', gloves: '#c8102e', build: 0.95 },
   },
@@ -51,7 +51,7 @@ export const BOTS = {
   brereton: {
     id: 'brereton', name: 'Callum Brereton', nickname: 'Two-Way', from: 'English national-squad programme',
     height: 181, reach: 185, stance: 'orthodox', guard: 'high',
-    style: 'Boxer-puncher: stiff jab, heavy right hand, body-head combinations; boxes on the outside or stands and trades.',
+    style: 'Boxer-puncher: stiff jab, heavy right hand, body-head combinations; boxes on the outside or stands and trades. At the top levels he switches stance mid-round.',
     backstory: 'A strong, patient boxer from a big city club. Touches you with the jab, picks his moment, then lands the right hand with full weight and follows it to the body.',
     look: { skin: '#c99a76', hair: '#3a2a1c', hairStyle: 'short', headgear: '#5b2a86', top: '#5b2a86', trim: '#f2c14e', shorts: '#1d1d22', shoes: '#1d1d22', gloves: '#5b2a86', build: 1.05 },
   },
@@ -114,7 +114,7 @@ export const ROUND_TALK = {
 // pull (when he pulls from your jab), circle, entry (walking in), clinch, feint (his), myFeint (yours), stepIn (when you step in), ropes.
 export const BRAINS = {
   ferrer: {
-    tags: ['counter', 'outboxer'], range: 172, rhythm: 'cuban', rate: 20, lead: 0.35, tempo: 0.9, feintMul: 1.8,
+    tags: ['counter', 'outboxer'], range: 172, rhythm: 'cuban', rate: 20, lead: 0.35, tempo: 0.9, feintMul: 1.8, switchy: 0.6,
     attacks: { outside: ['1', '1', '1b', '1-1', '1-2'], mid: ['1-2', '2', '3', '1b-2', '3-2', '1-2-3'], inside: ['3-2', '5-2', '2-3'] },
     favourites: ['2 (the pull counter)', '1-2', 'the lead hook off a feint'],
     counters: { straight: ['2', '3-2'], hook: ['2'], body: ['3', '2-3'] },
@@ -270,7 +270,7 @@ export const BRAINS = {
     ],
   },
   brereton: {
-    tags: ['boxer-puncher'], range: 148, rhythm: 'standard', rate: 25, lead: 0.55, tempo: 1, feintMul: 1,
+    tags: ['boxer-puncher'], range: 148, rhythm: 'standard', rate: 25, lead: 0.55, tempo: 1, feintMul: 1.3, switchy: 1,
     attacks: { outside: ['1', '1-1', '1-2', '1b'], mid: ['1-2', '1-2-3', '1-1-2', '2-3-2', '1b-2', '1-2-3b', '1-6-3'], inside: ['3b-3', '6-3', '3-2', '2b-3-2'] },
     favourites: ['1-2', '1-2-3b', 'the right hand to the body, hook to the head'],
     counters: { straight: ['2-3'], hook: ['3-2'], body: ['3-2'] },
@@ -302,6 +302,7 @@ export const SPAR_SHOUTS = {
   breathe: 'Breathe! Eyes open!', cutOff: "Cut him off, don't follow!", turn: 'Turn with him!', feints: "Don't bite on the feints!",
   answer: 'Answer him! Punch back!', stillAfter: "Don't stand in front of him after you punch!", good: 'Good! Again!', relax: 'Relax your shoulders.',
   clinch: 'Clinch! Hands free, step out and turn!', makeLead: 'Make him lead. Counter.', stayLong: 'Stay long, use the jab.', inside: 'Get inside and work.',
+  dontBite: "He's drawing you. Don't bite!", switchSouth: "He's gone southpaw! Outside foot!", switchOrth: 'Back to orthodox!',
   doubleJab: 'Double jab, then go!', exhale: 'Exhale on your punches.', chin: 'Chin down!', feintGo: 'Feint, then go.', breakOut: 'Break! Step out and reset.',
 };
 

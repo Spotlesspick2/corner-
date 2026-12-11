@@ -81,3 +81,44 @@ done in spells rather than constantly, and fades with fatigue (~35% smaller, han
 Measured vertical movements/min at a 0.9 cm threshold: standard 41, holder 40, Cuban holder 76, Cuban 71,
 Soviet 36, outboxer 71, pressure 53 (plus a 4 cm side-to-side weave), volume 42, counter 34 (in-out rock),
 shoulder-roll 14 (a slow rock behind the lead shoulder instead of a bounce).
+
+## Whole-body head movement (rig.js bodyShift, g20)
+Slips, weaves and dips come from the legs and hips, not the neck: knees bend, hips shift, the torso tilts and the
+guard rides with the face (evolve-mma.com/blog/how-to-bob-and-weave-in-boxing-step-by-step-guide/,
+en.wikipedia.org/wiki/Bob_and_weave, titleboxing.com/news/boxing-terms-bob-weave, expertboxing.com/how-to-slip-punches,
+evolve-mma.com/blog/mastering-upper-body-movement-in-boxing-for-better-defense-and-rhythm/,
+evolve-mma.com/blog/beginners-guide-to-the-peekaboo-style/). bodyShift(dx, dy, dz) splits a head move into
+hip ~40%, spine tilt, shoulder dip and guard ~90%. The weave follows a U under the punch.
+You always watch him: during rolls and slips the gloves keep beside the face (guardRides) and in first person a
+glove that drifts onto the line from the eyes to his head is eased just off it (render3d clearSight).
+
+## What winners do (spar.js defence and movement weights)
+- Women's world finals 2023 (Martusciello 2025, doi:10.3390/jfmk10030350): winners defend more with the feet
+  (shift back 23% vs 17%, pivot 5.6% vs 0.9%), losers parry more (9.7% vs 3.6%); counters follow shifting back
+  ~40% and trunk slips ~60% of the time; winners land more rear hooks and uppercuts.
+- Chen 2026 (doi:10.1371/journal.pone.0359509): winners have better accuracy (~30%), defensive success, ring-centre
+  control and output. Slimani 2017 review (doi:10.1519/JSC.0000000000001643): triple combinations and block-and-counter
+  sequences favour winning.
+- So better bots step and pivot more, parry less, counter off their defence, and take an angle after combinations
+  (evolve-mma.com/blog/how-to-create-and-use-angles-in-boxing/, evolve-mma.com/blog/mastering-the-l-step-in-boxing-how-to-move-like-a-pro/,
+  expertboxing.com/basic-boxing-footwork-strategy). His defence chance by level: 0.28/0.46/0.58/0.68/0.76.
+
+## Champion craft: feints, draws, stance switches (g21)
+- Feints should look like the start of the real punch (same shoulder, hip and knee), draw a reaction, and the real
+  shot goes where the reaction opened: jab feint -> cross or under to the body; body feint (a level change) -> head;
+  rear-shoulder twitch -> lead hook or jab; foot stamp -> jab; head feint -> counter. Top boxers feint a lot, double up,
+  and use feints to cover a step to an angle; a counter-puncher drops his lead hand to draw a jab and counters it
+  (evolve-mma.com/blog/10-essential-boxing-feints-and-how-to-use-them/, evolve-mma.com/blog/5-feints-to-add-to-your-boxing-arsenal/,
+  expertboxing.com/5-feints-for-boxing-tricks). These are coaching sources, not measured studies.
+- Switch-hitting: a stance change forces the opponent to recalculate range, angles and counters; it is done at
+  distance (never in the pocket) because a fighter caught mid-switch is exposed (evolve-mma.com/blog/can-you-switch-stances-in-boxing/,
+  boxrope.com/blogs/boxing/switch-hitter-study-guide).
+- As built (champion): bots feint ~4-10 times a minute, my Automatic-mode boxer ~3-7 (a feint then the shot it set
+  up, feints on the move, and the occasional draw); a feint that gets a reaction makes the next shot ~45% likelier to
+  land. Two characters switch stance at the higher levels, about once a minute, from range, with a short shuffle step.
+
+## First person (render3d renderFP)
+The camera sits at the eyes (5 cm back from the face; the old 12 cm put my own shoulder in a corner
+of the picture), my own body fades within 16 cm of the camera, and only a fifth of the head's roll reaches the
+horizon (the eyes counter-roll). Peek-a-boo gloves sit on the cheekbones so his eyes stay visible; fighters' eyes
+turn up through the brows (up to ~20 degrees) to stay on you with the chin down.

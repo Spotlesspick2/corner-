@@ -27,6 +27,17 @@ export function reachOf(p) { return isHook(p) ? REACH.hook : isUpper(p) ? REACH.
 // the same punch seen from the other stance (a southpaw's lead hook arrives where an orthodox rear hook would)
 export function flipSide(p) { return ({ 1: '2', 2: '1', 3: '4', 4: '3', 5: '6', 6: '5' })[p[0]] + (isBody(p) ? 'b' : ''); }
 // where a punch lands on the receiver, from the receiver's own point of view (l = their left)
+// What each feint sets up: feint, read the reaction, hit where it opened (coaching and fight breakdowns, see
+// docs/animation-research.md). A jab feint brings his guard up and forward (the cross behind it, or under to the
+// body); a body feint brings the hands down (upstairs); a rear-shoulder twitch has him bracing for the right (the
+// lead hook or the jab); a stamp of the lead foot freezes him (the jab); a head feint in draws his jab (the counter).
+export const FEINT_SETS = {
+  hand: ['2', '1b-2', '1-2', '2-3', '1-1'],
+  level: ['3', '1-2', '2-3', '3-2'],
+  shoulder: ['3', '1', '3-2', '1-2'],
+  foot: ['1', '1-1', '1-2'],
+  head: ['1-2', '2-3', '3-2'],
+};
 export function zoneOf(punch, southpawThrower = false) {
   const k = punch[0];
   let side = 'c';
@@ -206,7 +217,9 @@ export class Fight {
         mine: (1 - B.lead) * (s.hisRopes ? 1.7 : 1) * (this.ghost ? 0.25 : 1.3 * myK),
         myMove: this.ghost ? (t > this.userUntil && t > this.autoUntil + 1.5 ? 0.35 : 0) : s.dist < this.myRange() - 28 ? 0.9 + 0.9 * iq : s.behind < 95 ? 0.8 : 0.2 + 0.3 * iq,
         move: 0.5 + Math.min(1.2, Math.abs(s.dist - B.range) / 45) * (press && s.dist > B.range ? 1.6 : 1),
-        feint: T.feint * (B.feintMul || 1),
+        feint: T.feint * (B.feintMul || 1) * (0.7 + 0.8 * iq),
+        // the switch-hitter changes stance to change every angle on you (at distance, never in the pocket)
+        switch: B.switchy && iq >= 0.5 && s.dist > 135 && !s.hisRopes && t - (this.lastSwitch ?? -99) > 12 ? 0.22 * B.switchy * iq : 0,
         clinch: B.clinch && s.dist < 118 ? 1.4 : 0,
         ropes: s.hisRopes && this.mistake('ropes') ? 1.2 : 0,
       };
@@ -215,6 +228,7 @@ export class Fight {
       else if (kind === 'mine') end = this.myAttackChoice(t, s);
       else if (kind === 'myMove') end = this.myFootwork(t, s);
       else if (kind === 'feint') end = this.hisFeint(t, s);
+      else if (kind === 'switch') end = this.hisSwitch(t, s);
       else if (kind === 'clinch') end = this.clinch(t, s);
       else if (kind === 'ropes') end = this.punishRopes(t, s);
       else end = this.hisMove(t, s);
@@ -505,8 +519,21 @@ export class Fight {
       clinch: s.dist < 105 ? 0.35 * (1 - 0.5 * iq) : 0,
       fight: close ? (0.5 + 0.7 * iq) * Math.min(1.3, this.myKv ?? 1) : 0,
       inn: s.dist > this.myRange() + 25 ? 1.6 * Math.min(1.2, this.myKv ?? 1) : 0,
+      // a feint on the move (a stamp, a shoulder, a dip) to freeze him or read him, then reset: top boxers do it constantly
+      feint: this.tier.feint * (1 + 3 * iq),
     });
     this.roundLog.push('my:' + k);
+    if (k === 'feint') {
+      const f = this.pickW({ foot: 1.5, hand: 2, shoulder: 1, level: 1 });
+      this.roundLog.push('myF:' + f);
+      const e = this.feintOn(this.sc.me, guardPose(this.myGuard), f, t, false);
+      if (this.rng.chance(0.5 - 0.3 * iq)) {
+        const bg = this.botG, up = f === 'level' ? [0, -7, 3] : [0, 4, -3];
+        this.sc.coach.add({ t0: t + 0.1, rise: 0.1, hold: 0.06, fall: 0.2, pose: this.frame({ lh: add3(bg.lh, up), rh: add3(bg.rh, up), head: add3(bg.head, [0, -2, -2]) }), ease: 'smooth', tag: 'defence' });
+      }
+      // and a step with it now and then: feint and move, so he's reacting to where I was
+      return this.rng.chance(0.5) ? this.place(e - 0.16, null, A(s.me, s.bot, -2, 26 * open), 0.3 * foot, 0) : e;
+    }
     if (k === 'pivot') return this.myPivot(t, s, this.rng.chance(0.75) ? open : -open);
     if (k === 'lstep') {
       const e = this.place(t, null, A(s.me, s.bot, -Math.min(24, Math.max(0, s.behind - 80)), 0), 0.26 * foot, 0);
@@ -640,10 +667,26 @@ export class Fight {
     return c;
   }
   hisAttackChoice(t, s, force = false) {
-    const combo = this.comboFor(s);
-    // set-up: feint first (higher tiers)
-    if (this.rng.chance(this.tier.feint * 0.5)) t = this.hisFeint(t, s, true) + 0.05;
+    let combo = this.comboFor(s);
+    // set-up: a feint first (the better he is, the more often), and then the shot that feint opens
+    const iq = this.tier.ringIQ ?? 0.5;
+    if (this.rng.chance(this.tier.feint * (0.5 + 0.7 * iq) * (this.brain.feintMul || 1))) {
+      t = this.hisFeint(t, s, true) - 0.1;
+      const c = this.feintFollow(this.lastFeint.f);
+      if (this.allowCombo(c)) combo = c;
+    }
     return this.hisAttack(t, combo, { force });
+  }
+  // the shot a feint sets up; at the top level it often keeps going (hands alternate: lead, rear, lead...)
+  feintFollow(f) {
+    const T = this.tier;
+    const pool = (FEINT_SETS[f] || ['1-2']).filter((c) => c.split('-').length <= T.maxCombo);
+    let c = this.rng.pick(pool.length ? pool : ['1']);
+    if (c.split('-').length < T.maxCombo && this.rng.chance(0.3 * (T.ringIQ ?? 0.5))) {
+      const last = c.split('-').pop();
+      c += '-' + (['1', '3', '5'].includes(last[0]) ? '2' : '3');
+    }
+    return c;
   }
   // his combination at me. o: { counter, mistake }
   hisAttack(t, combo, o = {}) {
@@ -738,7 +781,7 @@ export class Fight {
       sc.sounds.push({ t: tImpact - 0.11, name: 'whoosh' });
       // my side: the punch as it arrives, in orthodox-vs-orthodox terms
       const myP = this.southpaw ? flipSide(p) : p;
-      const def = forced ? m.def[this.myGuard] : this.myDefence(myP);
+      const def = forced ? m.def[this.myGuard] : o.myDef && i === 0 ? o.myDef : this.myDefence(myP);
       if (!this.ghost) {
         if (landed) this.myHit(tImpact, myP);
         else this.myDefend(tImpact, def, myP);
@@ -873,25 +916,73 @@ export class Fight {
   }
 
   // ---------- his feints ----------
+  // A feint looks like the start of the real thing (the same shoulder, hip and knee), held for a beat. Better
+  // fighters feint more, mix the kinds, double up (jab feint then body feint) and follow with the shot that
+  // feint opened, or use it to cover a step out to an angle. A counter-puncher also "draws": drops his lead hand
+  // to invite your jab and counters it.
+  feintOn(track, g, f, t, his) {
+    const fp = feintPose(g, f);
+    let pose = fp.pose;
+    // a body feint is a level change: the hands come down with the shoulders (they don't stay in the air)
+    if (f === 'level') pose = { ...pose, lh: add3(g.lh, [0, -7, 3]), rh: add3(g.rh, [0, -7, 2]) };
+    track.add({ t0: t, rise: 0.11, hold: 0.1, fall: 0.17, pose: his ? this.frame(pose) : pose, ease: 'smooth', tag: 'feint' });
+    return t + 0.38;
+  }
   hisFeint(t, s, setup = false) {
-    const B = this.brain;
-    const f = this.rng.pick(['hand', 'shoulder', 'foot', 'level', 'hand']);
-    const fp = feintPose(this.botG, f);
-    this.sc.coach.add({ t0: t, rise: 0.12, hold: 0.12, fall: 0.18, pose: this.frame(fp.pose), ease: 'smooth', tag: 'feint' });
+    const iq = this.tier.ringIQ ?? 0.5;
+    const kinds = { hand: 3, level: 1.2 + iq, shoulder: 0.8 + iq, foot: 1, head: 0.4 + iq };
+    if (!setup && s.range !== 'inside') kinds.draw = (this.styleIs('counter') ? 1.2 : 0.3) * iq;
+    let f = this.pickW(kinds);
+    if (f === 'draw') return this.hisDraw(t, s);
+    let end = this.feintOn(this.sc.coach, this.botG, f, t, true);
+    // a double feint at the top level: a second kind straight after the first
+    if (iq > 0.6 && this.rng.chance(0.3 * iq)) {
+      f = this.rng.pick(['hand', 'level', 'shoulder'].filter((x) => x !== f));
+      end = this.feintOn(this.sc.coach, this.botG, f, end - 0.14, true);
+    }
     this.roundLog.push('F:' + f);
-    let end = t + 0.42;
-    // a flinch from me now and then: a feint works because you react to it
-    if (!this.ghost && this.rng.chance(0.3)) {
+    this.lastFeint = { f, t: end };
+    // a flinch from me now and then: a feint works because you react to it (less often the better I am)
+    if (!this.ghost && this.rng.chance(0.45 - 0.3 * iq)) {
       const g = guardPose(this.myGuard);
-      this.sc.me.add({ t0: t + 0.1, rise: 0.1, hold: 0.06, fall: 0.18, pose: { lh: add3(g.lh, [0, 4, -4]), rh: add3(g.rh, [0, 4, -4]), head: add3(g.head, [0, -2, -2]) }, ease: 'smooth', tag: 'defence' });
+      const up = f === 'level' ? [0, -6, 2] : [0, 4, -4];
+      this.sc.me.add({ t0: t + 0.1, rise: 0.1, hold: 0.06, fall: 0.18, pose: { lh: add3(g.lh, up), rh: add3(g.rh, up), head: add3(g.head, [0, -2, -2]) }, ease: 'smooth', tag: 'defence' });
       if (this.rng.chance(0.4)) this.shout(t + 0.3, SPAR_SHOUTS.feints, 1);
     }
     if (setup) return end;
     const m = this.mistake('feint');
     if (m) { this.noteMistake(m, t, !this.ghost); if (!this.ghost) end = this.punishWith(t + 0.12, m, { already: true }); return end; }
-    if (this.rng.chance(Math.min(0.85, 0.55 * this.rk()))) end = this.hisAttack(t + 0.32, this.comboFor(s), {});
-    void B;
+    if (this.rng.chance(Math.min(0.85, 0.55 * this.rk()))) {
+      const c = this.feintFollow(f);
+      end = this.hisAttack(end - 0.1, this.allowCombo(c) ? c : this.comboFor(this.state()), {});
+    } else if (this.rng.chance(0.25 + 0.45 * iq)) end = this.hisAngle(end - 0.05, this.state());
     return end;
+  }
+  // a stance switch: a short step that swaps his feet (the stance changes halfway through it), from range
+  hisSwitch(t, s) {
+    this.southpaw = !this.southpaw;
+    this.lastSwitch = t;
+    const base = this.southpaw ? mirrorPose(this.botG) : this.botG;
+    const dur = 0.36;
+    this.sc.coach.setBase(t + dur * 0.5, base);
+    const to = Fight.along(s.bot, s.me, this.rng.chance(0.5) ? 8 : -10, this.rng.range(-8, 8));
+    this.place(t, to, null, dur, 0, true);
+    this.roundLog.push('S:' + (this.southpaw ? 'southpaw' : 'orthodox'));
+    this.shout(t + 0.25, this.southpaw ? SPAR_SHOUTS.switchSouth : SPAR_SHOUTS.switchOrth, 2);
+    return t + dur + 0.08;
+  }
+  // the draw: his lead hand drops and he leans back a touch, inviting your jab, then he makes you pay for it
+  hisDraw(t, s) {
+    const g = this.botG;
+    this.sc.coach.add({ t0: t, rise: 0.16, hold: 0.5, fall: 0.2, pose: this.frame({ ...feintPose(g, 'draw').pose, lean: g.lean - 0.04 }), ease: 'smooth', tag: 'feint' });
+    this.roundLog.push('F:draw');
+    this.drawUntil = t + 0.75;
+    this.lastFeint = { f: 'draw', t: t + 0.7 };
+    if (this.ghost) { if (this.rng.chance(0.3)) this.shout(t + 0.1, SPAR_SHOUTS.dontBite, 2); return t + 0.85; }
+    // Automatic mode: I bite now and then (less the better I am) and he counters the jab
+    const iq = this.tier.ringIQ ?? 0.5;
+    if (s.range !== 'outside' && this.rng.chance(0.55 - 0.3 * iq)) return this.myAttack(t + 0.3, '1', { drawn: true });
+    return t + 0.85;
   }
 
   // ---------- clinch (the tall out-boxer ties you up when you get inside) ----------
@@ -925,6 +1016,22 @@ export class Fight {
     const r = s.dist < 118 ? 'inside' : s.dist < 165 ? 'mid' : 'outside';
     let combo = this.rng.pick(pool[r]);
     if (s.hisRopes) combo = this.rng.pick(['1-2-3', '1b-2-3', '2-3-2', '1-2-3b-3']);
+    // At the higher levels I feint too, the same way he does: a feint, then the shot it opened (or I hold, draw his
+    // lead and counter it). Champions feint a lot; club boxers hardly at all.
+    const iq = this.tier.ringIQ ?? 0.5;
+    if (r !== 'inside' && this.rng.chance(Math.min(0.7, this.tier.feint * (0.8 + 1.2 * iq)))) {
+      if (this.rng.chance(0.2 * iq)) return this.myDraw(t, s);
+      const f = this.pickW({ hand: 3, level: 1 + iq, shoulder: 0.8 + iq, foot: 1, head: 0.4 * iq });
+      let tt = this.feintOn(this.sc.me, guardPose(g), f, t, false);
+      if (iq > 0.7 && this.rng.chance(0.25)) tt = this.feintOn(this.sc.me, guardPose(g), this.rng.pick(['hand', 'level'].filter((x) => x !== f)), tt - 0.14, false);
+      this.roundLog.push('myF:' + f);
+      // he reacts to it sometimes (less the better he is): you see it work
+      if (this.rng.chance(0.6 - 0.35 * iq)) {
+        const bg = this.botG, up = f === 'level' ? [0, -7, 3] : [0, 4, -3];
+        this.sc.coach.add({ t0: t + 0.1, rise: 0.1, hold: 0.06, fall: 0.2, pose: this.frame({ lh: add3(bg.lh, up), rh: add3(bg.rh, up), head: add3(bg.head, [0, -2, -2]) }), ease: 'smooth', tag: 'defence' });
+      }
+      return this.myAttack(tt - 0.12, this.feintFollow(f), { feinted: true });
+    }
     // the counter-puncher bites on feints: feint first and counter his counter
     const mf = this.mistake('myFeint');
     if (mf) return this.punishWith(t, mf);
@@ -932,7 +1039,18 @@ export class Fight {
     if (r !== 'inside' && this.mistake('stepIn')) return this.punishWith(t, this.brain.mistakes.find((x) => x.trigger === 'stepIn'));
     return this.myAttack(t, combo, {});
   }
-  // o: { open (his mistake: lands), mistake, stepIn, quick, exit }
+  // my draw: lead hand down, weight back, inviting his jab; he bites sometimes, I pull and counter it
+  myDraw(t, s) {
+    const g = guardPose(this.myGuard);
+    this.sc.me.add({ t0: t, rise: 0.16, hold: 0.45, fall: 0.2, pose: { ...feintPose(g, 'draw').pose, lean: g.lean - 0.04 }, ease: 'smooth', tag: 'feint' });
+    this.roundLog.push('myF:draw');
+    const iq = this.tier.ringIQ ?? 0.5;
+    if (s.range === 'outside' || !this.rng.chance(0.6 - 0.25 * iq)) return t + 0.8;
+    // he jabs into it, I pull (or slip) it and come straight back with the right hand
+    const e = this.hisAttack(t + 0.28, '1', { noLand: true, quiet: true, force: true, myDef: this.rng.chance(0.6) ? 'pull' : 'slip right' });
+    return this.myAttack(Math.max(e - 0.32, t + 0.55), this.rng.pick(['2', '2-3', '1-2']), { quick: true, drawnHim: true });
+  }
+  // o: { open (his mistake: lands), mistake, stepIn, quick, exit, feinted, drawn (I bit on his draw), drawnHim }
   myAttack(t, combo, o = {}) {
     const sc = this.sc, me = sc.me, bot = sc.coach, T = this.tier, B = this.brain;
     const ps = combo.split('-');
@@ -981,6 +1099,7 @@ export class Fight {
       last = tLand; lastP = p; end = tLand + 0.25;
     });
     // he answers if he made me miss
+    if (o.drawn && anyDef) return this.hisAttack(last + 0.12, this.rng.pick(['2', '1-2', '2-3']), { counter: true });
     if (anyDef && !o.open && this.rng.chance(Math.min(0.92, T.counter * (B.tags.includes('counter') ? 1.25 : 1) * clamp(this.rk(), 0.6, 1.5) * (this.lastFeetDef ? 1.25 : 1)))) {
       const k = isBody(lastP) ? 'body' : isHook(lastP) || isUpper(lastP) ? 'hook' : 'straight';
       const c = this.rng.pick(B.counters[k] || ['2']);
@@ -994,7 +1113,11 @@ export class Fight {
   hisDefence(p, o = {}, i = 0) {
     const T = this.tier, B = this.brain;
     if (o.open) return { land: this.rng.chance(0.9), def: 'block', hand: true };
-    const pDef = Math.min(0.92, T.defence * (i === 0 ? 1.1 : Math.pow(0.86, i)) * (o.vsLive ? 1 : 1));
+    // you bit on his draw: he was waiting for exactly that jab
+    if (o.drawn) return this.rng.chance(0.85) ? { land: false, def: this.rng.pick(['pull', 'slip', 'pull', 'parry']), hand: false } : { land: true };
+    // my feint got a reaction out of him: the real shot finds him a beat late
+    const bit = (o.feinted && this.rng.chance(0.75 - 0.45 * (T.ringIQ ?? 0.5))) || (o.drawnHim && i === 0 && this.rng.chance(0.7));
+    const pDef = Math.min(0.92, T.defence * (i === 0 ? 1.1 : Math.pow(0.86, i)) * (bit ? 0.55 : 1));
     if (!this.rng.chance(pDef)) return { land: true };
     const w = { ...B.defence };
     const iq = T.ringIQ ?? 0.5;
@@ -1108,7 +1231,8 @@ export class Fight {
     const open = t < this.openUntil;
     // he is mid-punch: counters land far more often
     const busy = this.sc.marks.some((m) => m.kind === 'def' && t > m.t0 - 0.05 && t < m.t + 0.1);
-    const out = open ? { land: this.rng.chance(0.85), def: 'block', hand: true } : busy && this.rng.chance(0.6) ? { land: true } : this.hisDefence(p, {}, 0);
+    const drawn = t < (this.drawUntil ?? -1) && !open;
+    const out = open ? { land: this.rng.chance(0.85), def: 'block', hand: true } : busy && this.rng.chance(0.6) ? { land: true } : this.hisDefence(p, { drawn }, 0);
     this.liveNow = t;
     this.hisReaction(t + 0.04, p, out);
     this.liveNow = null;
@@ -1118,7 +1242,7 @@ export class Fight {
     });
     if (open && out.land && this.openMistake) { const id = this.openMistake.id; this.count((x) => { x.punished[id] = (x.punished[id] || 0) + 1; }); this.openUntil = -1; }
     // he answers when he made you miss, if nothing of his is already on the way
-    if (!out.land && t + 0.2 > this.busyUntil && this.rng.chance(this.tier.counter)) {
+    if (!out.land && t + 0.2 > this.busyUntil && this.rng.chance(drawn ? 0.9 : this.tier.counter)) {
       const k = isBody(p) ? 'body' : isHook(p) || isUpper(p) ? 'hook' : 'straight';
       this.busyUntil = this.hisAttack(t + 0.22, this.rng.pick(this.brain.counters[k] || ['2']), { counter: true });
     }
