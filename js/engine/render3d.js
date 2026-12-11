@@ -1005,7 +1005,7 @@ export class Stage3D {
       this.camera.lookAt(tgt[0], tgt[1], tgt[2]);
       this.camera.updateMatrixWorld();
       this._placeLight((eye[0] + cJ.hip[0]) / 2, (eye[2] + cJ.hip[2]) / 2, eye);
-      NEAR_FADE.value = o.nearFade ?? 16;
+      NEAR_FADE.value = o.nearFade ?? 13;
       this._render();
       NEAR_FADE.value = 0;
       this.camera.up.set(0, 1, 0);

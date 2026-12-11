@@ -11,7 +11,7 @@
 //    planted foot.
 //  - Idle life: rhythm through the knees, a little weight shift and head movement, the lead hand pawing,
 //    breathing in the shoulders.
-import { lerp, ease, easeOut, bodyShift } from './rig.js';
+import { lerp, ease, easeOut, bodyShift, localJoints } from './rig.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth01 = (x) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
@@ -224,13 +224,14 @@ export class Track {
         pose.rh = [pose.rh[0], pose.rh[1] - 3 * this.fatigue, pose.rh[2]];
       }
     }
-    let biasOf = null;
+    let biasOf = null, guardPoseNow = null;
     if (this.handBias) {
       const leadK = pose.lh[2] >= pose.rh[2] ? 'lh' : 'rh';
       const sx = leadK === 'lh' ? 1 : -1;
       const B = this.handBias;
       biasOf = (k, p) => { const b = k === leadK ? B.lead : B.rear; return [p[0] + b[0] * sx, p[1] + b[1], p[2] + b[2]]; };
       pose.lh = biasOf('lh', pose.lh); pose.rh = biasOf('rh', pose.rh);
+      guardPoseNow = { ...pose };
     }
     const active = [];
     for (const a of this.actions) {
@@ -271,6 +272,19 @@ export class Track {
         const u = r < a.rise ? r / a.rise : 1;
         const s = Math.sin(Math.PI * u) * (r < a.rise ? 1 : 0);
         addInto(pose, a.arc, s);
+      }
+    }
+    // First person: the hand that is not punching stays on the chin, and the chin goes forward with the punch
+    // (a cross moves the head ~20 cm). Left where the guard was, that glove would end up a hand's width from your
+    // eyes, filling the picture; riding with the face it stays where you see it in your guard.
+    if (guardPoseNow) {
+      const strike = active.filter((a) => a.strike && t < a.t0 + a.rise + a.hold + a.fall).pop();
+      if (strike) {
+        const other = strike.strike === 'lh' ? 'rh' : 'lh';
+        const h1 = localJoints(pose).head, h0 = localJoints(guardPoseNow).head;
+        const d = [h1[0] - h0[0], h1[1] - h0[1], h1[2] - h0[2]];
+        const o = pose[other];
+        if (o) pose[other] = [o[0] + d[0] * 0.9, o[1] + d[1] * 0.7, o[2] + d[2] * 0.9];
       }
     }
     const root = this.rootAt(t);

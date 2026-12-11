@@ -1442,9 +1442,12 @@ function withNearFade(base) {
       .replace('#include <common>', '#include <common>\nuniform float uNearFade;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       if (uNearFade > 0.0) {
-        float nd = (length(vViewPosition) - uNearFade * 0.55) / (uNearFade * 0.45);
-        float nz = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
-        if (nd < nz) discard;
+        // a hard cut close in, then a narrow ordered (4x4 Bayer) fade: reads as soft at phone pixel density,
+        // without the sparkle of random dither
+        float nd = (length(vViewPosition) - uNearFade * 0.78) / (uNearFade * 0.22);
+        vec2 bp = mod(floor(gl_FragCoord.xy), 4.0);
+        float bayer = mod(bp.x * 8.0 + bp.y * 4.0 + mod(bp.x + bp.y, 2.0) * 2.0 + mod(bp.y, 2.0) * 1.0, 16.0) / 16.0 + 1.0 / 32.0;
+        if (nd < bayer) discard;
       }`);
   };
   m.customProgramCacheKey = () => preKey + '|nearfade';

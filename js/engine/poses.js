@@ -6,18 +6,21 @@ const P = (o) => ({ ...DEFAULT_POSE, ...o });
 const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 export const GUARD_POSES = {
+  // Knees: ~20-25 degrees of bend, weight toward the balls of the feet (professionals load the forefoot more than
+  // amateurs, and forefoot pressure goes with punch speed: Sha 2026, doi:10.3390/s26092707). Hands keep their height
+  // relative to the face, so they drop with the hips.
   // Gloves at the cheekbones, a few cm in front of the face with a gap between them to see through (eyes
   // over the top), elbows down in front of the short ribs, chin down. The lead glove sits a touch further out.
-  high: P({ yaw: 0.55, hipYaw: 0.7, lean: 0.1, head: [0, -3, 3], lh: [8, 144, 31], rh: [-15, 143, 22], lElb: 0.04, rElb: 0.04, lRoll: 0.3, rRoll: 0.4 }),
+  high: P({ yaw: 0.55, hipYaw: 0.7, lean: 0.1, hip: [-4, 90.5, 0], head: [0, -3, 3], lh: [8, 142.5, 31], rh: [-15, 141.5, 22], lElb: 0.04, rElb: 0.04, lRoll: 0.3, rRoll: 0.4 }),
   // Lead shoulder high, lead arm across the stomach, rear glove on the cheek, chin behind the shoulder.
   philly: P({ yaw: 0.88, hipYaw: 0.85, lean: 0.05, tilt: -0.03, hip: [-6, 91, -3], head: [2, -4, 0], lh: [2, 114, 26], rh: [-13, 141, 14], lSh: 7, lElb: 0, rElb: 0, lRoll: 1.2, rRoll: 0.4 }),
   // Peek-a-boo: gloves on the cheekbones (tops at the eyebrows), a hand's width apart, so the eyes look between
   // and over them; chin down but eyes up through the brows; elbows tight to the ribs, knees well bent.
   peekaboo: P({ yaw: 0.35, hipYaw: 0.45, lean: 0.24, hip: [-3, 86, 0], head: [0, -7, 4], lh: [9, 134, 34], rh: [-15, 134, 32], lElb: 0, rElb: 0, lRoll: 0.2, rRoll: 0.2 }),
-  long: P({ yaw: 0.72, lean: 0.07, head: [0, -3, 2], lh: [6, 143, 62], rh: [-14, 142, 19], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
-  crossarm: P({ yaw: 0.78, lean: 0.12, head: [0, -5, 2], lh: [0, 125, 34], rh: [-4, 148, 27], lElb: 0.35, rElb: 0.1, lRoll: 1.3, rRoll: 0.5 }),
+  long: P({ yaw: 0.72, lean: 0.07, hip: [-4, 90.5, 0], head: [0, -3, 2], lh: [6, 141.5, 62], rh: [-14, 140.5, 19], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
+  crossarm: P({ yaw: 0.78, lean: 0.12, hip: [-4, 90.5, 0], head: [0, -5, 2], lh: [0, 123.5, 34], rh: [-4, 146.5, 27], lElb: 0.35, rElb: 0.1, lRoll: 1.3, rRoll: 0.5 }),
   // Cuban: relaxed, hands a little lower, more upright, ready to move.
-  cuban: P({ yaw: 0.62, lean: 0.03, head: [0, -2, 2], lh: [12, 132, 38], rh: [-14, 141, 20], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
+  cuban: P({ yaw: 0.62, lean: 0.03, hip: [-4, 91, 0], head: [0, -2, 2], lh: [12, 131, 38], rh: [-14, 140, 20], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
   // Mitt holder's ready position: mitts up in front of his shoulders at chin height, chest width apart
   // (centres ~36 cm), facing the boxer, elbows tucked to the ribs, so the boxer sees his face over them
   // (coaching guides: "shoulder height, 10-15 cm in front of the shoulders", "not wide", elbows in)
