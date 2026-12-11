@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // Bump VERSION when content changes; tools/precache.mjs refreshes FILES.
-const VERSION = 'corner-g9';
+const VERSION = 'corner-g10';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -62,6 +62,9 @@ const FILES = [
   './js/player/player.js',
   './js/player/studio.js',
   './js/player/view.js',
+  './js/track/moves.js',
+  './js/track/pose.js',
+  './js/track/puppet.js',
   './js/ui/dom.js',
   './js/ui/timer.js',
   './js/ui/views.js',
@@ -74,13 +77,21 @@ self.addEventListener('install', (e) => {
   // one missing file must not stop the update: each file is cached on its own
   e.waitUntil(caches.open(VERSION).then((c) => Promise.all(FILES.map((f) => c.add(f).catch(() => null)))).then(() => self.skipWaiting()));
 });
+// Big files that never change at the same URL (voice clips are named by a hash of their text, the
+// pose tracker by its version) live in their own cache, so an app update does not download them again.
+const STATIC = 'corner-static-1';
+const isStatic = (url) => /\/assets\/voice\/[^/]+\/[0-9a-f]+\.mp3$|\/vendor\/mediapipe\//.test(url);
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== STATIC).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Cache first (fast and offline), refresh the cache in the background.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (isStatic(req.url)) {
+    e.respondWith(caches.open(STATIC).then(async (cache) => (await cache.match(req)) || fetch(req).then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; })));
+    return;
+  }
   e.respondWith(caches.open(VERSION).then(async (cache) => {
     const hit = await cache.match(req, { ignoreSearch: true });
     const net = fetch(req).then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);

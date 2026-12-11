@@ -26,6 +26,7 @@ import { Post } from './post.js';
   ch.shadowmap_pars_fragment = src.slice(0, a) + body + src.slice(b + ') * 0.2;'.length);
 })();
 import { buildHall, buildPadRoom, RING } from './envs.js';
+import { offsetRoot } from '../track/puppet.js';
 export { RING };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -862,8 +863,13 @@ export class Stage3D {
     const real = !(this.low || this.classic);
     // in first person the guard sits a little lower and wider than in the demos, so you can see past your gloves
     if (real) sc.me.handBias = o.handBias || FP_HAND_BIAS;
-    const ms = sc.me.poseAt(t);
+    let ms = sc.me.poseAt(t);
     sc.me.handBias = null;
+    // camera tracking: my real body drives the boxer I see through
+    if (o.live) {
+      const lp = o.live(ms.pose);
+      if (lp) ms = { ...ms, pose: lp.pose, root: offsetRoot(ms.root, lp.root) };
+    }
     const mJ = toWorld(localJoints(ms.pose), ms.root);
     const rawC = cJ;
     const aspect = this.w / this.h;

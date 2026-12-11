@@ -79,7 +79,7 @@ export class View {
     this.clear2();
     const c = this.ctx2;
     if (this.use3d) {
-      const r = this.stage.renderFP(sc, t, { coachStyle: o.coachStyle, gloveColor: o.gloveColor, gloveModel: o.gloveModel, mirror: o.mirror, mouth: o.mouth });
+      const r = this.stage.renderFP(sc, t, { coachStyle: o.coachStyle, gloveColor: o.gloveColor, gloveModel: o.gloveModel, mirror: o.mirror, mouth: o.mouth, live: o.live });
       drawFloorArrows(c, this.stage.projector(o.mirror), sc, t);
       if (!o.labelsOff) this.mittLabels(sc, t, r.coachJ, r.projector);
     } else {

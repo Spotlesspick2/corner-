@@ -8,7 +8,9 @@ import { COACHES, ME_STYLE } from '../../data/coaches.js';
 import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
 import { TIME_CALLS } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
-import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard } from '../engine/choreo.js';
+import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit } from '../engine/choreo.js';
+import { SessionScore } from '../track/moves.js';
+import { puppetPose } from '../track/puppet.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
@@ -112,6 +114,7 @@ export class Player {
       if (mins >= 1) S.markDone(this.o.doneId || 'free-pads', { kind: 'free', mins, rounds: Math.max(1, this.segIdx >> 1), title: this.o.title });
     }
     this.closed = true;
+    this.stopTracking();
     cancelAnimationFrame(this.raf);
     clearInterval(this.interval);
     clearTimeout(this.autoTimer);
@@ -179,7 +182,8 @@ export class Player {
     const ms = performance.now();
     const dt = Math.min(document.hidden ? 1.5 : 0.1, (ms - this.lastMs) / 1000);
     this.lastMs = ms;
-    if (!this.paused && dt > 0) this.st += dt * this.speed;
+    this.dt = !this.paused && dt > 0 ? dt * this.speed : 0;
+    this.st += this.dt;
     if (this.sc) {
       if (this.phase === 'demo') this.updateDemo();
       else if (this.phase === 'session') this.updateSession();
@@ -194,7 +198,7 @@ export class Player {
     const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
     const mouth = this.o.figure ? 0 : mouthLevel(this.coach && this.coach.id);
     if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
-    else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth });
+    else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null });
   }
   dispatch() {
     const sc = this.sc;
@@ -385,6 +389,8 @@ export class Player {
     this.segIdx = -1;
     this.phaseEl.textContent = '';
     this.sessionBar('Skip ▸');
+    this.score = null;
+    if (this.s.trackMode === 'camera' && !this.audioMode) this.startTracking();
     if (this.lesson) this.title(this.lesson.name, 'My turn · first person');
     else if (this.o.defence) this.title(this.o.title || 'Defence Lab', 'Defend however you like');
     else this.title(this.o.title || 'Free pads', `${this.o.pool.length} drills in the mix`);
@@ -393,7 +399,107 @@ export class Player {
     S.setLast(location.hash.slice(2), (this.lesson ? this.lesson.name : this.o.title || 'Free pads'));
   }
   sessTime() { return this.st - this.sessT0; }
+
+  // ---------- CAMERA TRACKING ----------
+  // My real movement drives the boxer I see through; punches that reach the held mitt pop it,
+  // punches I do not defend land on me. Everything is scored out of 100 at the end.
+  async startTracking() {
+    if (this.tracker) return;
+    const { PoseTracker } = await import('../track/pose.js');
+    this.tracker = new PoseTracker({ southpaw: this.mirror, onStatus: (m) => { this.trackMsg = m; this.subtitle(m); } });
+    this.ghost = true;
+    this.hits = 0;
+    this.score = new SessionScore();
+    this.livePose = (pose) => {
+      const an = this.tracker && this.tracker.analyser;
+      return an && an.ready ? puppetPose(pose, an.liveBody(), { southpaw: this.mirror }) : null;
+    };
+    try {
+      await this.tracker.start(this.root);
+      if (this.closed) { this.stopTracking(); return; }
+      this.tracker.analyser.onStrike = (e) => this.onStrike(e);
+    } catch (err) {
+      this.stopTracking();
+      this.ghost = false;
+      this.score = null;
+      this.subtitle(`${err.message} Carrying on in automatic mode.`);
+      this.say('Camera tracking is off. Carrying on in automatic mode.', 'info');
+    }
+  }
+  stopTracking() { if (this.tracker) { try { this.tracker.stop(); } catch (e) { /* */ } } this.tracker = null; }
+  // tracker clock (seconds) of a scene time, assuming the scene runs in real time (session speed 1)
+  wallOf(tScene) { return performance.now() / 1000 - (this.st - tScene); }
+  onStrike(e) {
+    if (!this.sc || this.paused) return;
+    const wall = performance.now() / 1000;
+    // the mitt being held for that hand right now
+    const want = e.hand === 'lead' ? 'rh' : 'lh';
+    let best = null;
+    for (const m of this.sc.marks) {
+      if ((m.kind !== 'hit' && m.kind !== 'sim') || m.popped) continue;
+      if (m.coachHand !== want) continue;
+      const dt = Math.abs(this.wallOf(m.t) - e.t);
+      if (dt < 0.5 && (!best || dt < best.dt)) best = { m, dt };
+    }
+    if (best) {
+      best.m.popped = true;
+      const punch = best.m.kind === 'sim' ? best.m.mine : best.m.punch;
+      liveMittHit(this.sc, best.m.coachHand, best.m.orient || 0, this.st, punch);
+      play('pad', { punch }, audioNow());
+      play('exhale', {}, audioNow());
+    } else play('whoosh', {}, audioNow());
+    void wall;
+  }
+  trackTick() {
+    const an = this.tracker && this.tracker.analyser;
+    if (!an || !this.score) return;
+    const nowW = performance.now() / 1000;
+    if (!an.ready) {
+      if (an.visible(nowW)) this.phaseEl.textContent = 'Camera: hold your guard still for a second';
+      else this.phaseEl.textContent = 'Camera: step back until it sees you from head to hips';
+      return;
+    }
+    if (this.phaseEl.textContent.startsWith('Camera')) this.phaseEl.textContent = 'Camera tracking ✓';
+    for (const m of this.sc.marks) {
+      if (m.scored) continue;
+      if (m.kind === 'hit' && this.st > m.t + 0.55) {
+        m.scored = true;
+        this.score.punch(m.punch, an.takePunch(m.punch, this.wallOf(m.t)));
+      } else if (m.kind === 'sim' && this.st > m.t + 0.55) {
+        m.scored = true;
+        this.score.punch(m.mine, an.takePunch(m.mine, this.wallOf(m.t)));
+        this.judgeDefence(m, an);
+      } else if (m.kind === 'def' && !m.short && this.st > m.t + 0.08) {
+        m.scored = true;
+        this.judgeDefence(m, an);
+      }
+    }
+  }
+  judgeDefence(m, an) {
+    const r = an.defended(this.wallOf(m.t), m.punch);
+    const c = this.score.defence(m.defence, r);
+    if (c === 0) this.gotHit(m.punch);
+    else if (r.ok && r.how === 'cover') play('hitMe', { power: 0.45 }, audioNow());
+  }
+  // a subtle "you got hit": a red edge, a jolt of the view, a dull thud
+  gotHit(punch) {
+    this.hits = (this.hits || 0) + 1;
+    play('hitMe', { power: 1 }, audioNow());
+    const body = String(punch).endsWith('b');
+    this.flashEl.className = 'flash hitfx' + (body ? ' body' : '');
+    void this.flashEl.offsetWidth;
+    this.flashEl.classList.add('go');
+    this.stageEl.classList.remove('jolt'); void this.stageEl.offsetWidth; this.stageEl.classList.add('jolt');
+    this.title(this.lesson ? this.lesson.name : this.o.title || 'Free pads', `Hit ${this.hits} · read his shoulders`);
+  }
+
   updateSession() {
+    if (this.ghost) {
+      this.trackTick();
+      // hold the round until the camera can see you in your guard (at most 25 s, then go anyway)
+      const an = this.tracker && this.tracker.analyser;
+      if (!(an && an.ready) && (this.camWait = (this.camWait || 0) + this.dt) < 25) { this.sessT0 += this.dt; return; }
+    }
     const T = this.sessTime();
     const stt = stateAt(this.tl, T);
     // timeline sounds & calls
@@ -502,7 +608,7 @@ export class Player {
     if (this.o.auto && segEndSt - this.nextRepT < 30) pace = 'fast'; // last thirty seconds: pick it up
     const spd = this.s.padSpeed || 1;
     const reaction = Math.max(0.3, (this.s.reaction * (pace === 'fast' ? 0.85 : 1)) / spd);
-    const opts = { pace, speed: spd, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode };
+    const opts = { pace, speed: spd, ghost: !!this.ghost, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode };
     if (seg.mix && l.id !== this.lastPickId && (this.labelsOff || this.audioMode)) { /* name not shown */ }
     if (seg.mix && this.lesson && l.id !== this.lesson.id) this.title(this.lesson.name, `Mixed: ${l.name}`);
     else if (seg.free) this.title(this.o.title || 'Free pads', this.labelsOff ? '' : l.name);
@@ -559,7 +665,7 @@ export class Player {
     if (this.nextRepT + est > segEndSt - 0.4) { this.nextRepT = segEndSt + 99; return false; }
     const late = segEndSt - this.nextRepT < 30;
     const reaction = Math.max(0.35, pc.reaction * (late ? 0.9 : 1));
-    const end = scheduleRep(this.sc, beats, this.nextRepT, { pace: late ? 'fast' : 'medium', reaction, labelsOff: true, speakCombos: false });
+    const end = scheduleRep(this.sc, beats, this.nextRepT, { pace: late ? 'fast' : 'medium', reaction, labelsOff: true, speakCombos: false, ghost: !!this.ghost });
     // labels on: show what he threw, just after it lands (you read it, you are not told it)
     if (!this.labelsOff) this.sc.calls.push({ t0: end - 0.05, t1: end + 0.9, text: combo.split('-').map((x) => (x.endsWith('b') ? x[0] + ' BODY' : x)).join(' · '), kind: 'def' });
     this.stats.reps += 1;
@@ -605,14 +711,28 @@ export class Player {
     this.showRate();
   }
 
+  scoreCard() {
+    const an = this.tracker && this.tracker.analyser;
+    if (!this.score || !an || !an.ready) return null;
+    const r = this.score.result(an.guardReport());
+    if (!r.punches.of && !r.defence.of) return null;
+    const col = r.score >= 85 ? '#3ccf7a' : r.score >= 65 ? '#ffb02e' : '#ff6b75';
+    this.say(`You scored ${r.score} out of a hundred. ${r.tips[0]}`, 'info');
+    return h('div', { class: 'scorecard' },
+      h('div', { class: 'big', style: { color: col } }, String(r.score), h('small', null, '/100')),
+      h('p', { class: 'muted' }, `Punches ${r.punches.thrown}/${r.punches.of} · defended ${r.defence.made}/${r.defence.of}${r.defence.hit ? ` · hit ${r.defence.hit}` : ''}`),
+      h('ul', { class: 'tips' }, ...r.tips.map((t) => h('li', null, t))));
+  }
+
   // ---------- RATE ----------
   showRate() {
     const l = this.lesson;
     this.setBar([['✕', () => this.close('done')]]);
     const st = h('p', { class: 'muted' }, `${this.stats.reps} reps · ${this.stats.punches} punches · ${this.stats.defences} defences`);
+    const sc = this.scoreCard();
     if (!l) {
       const top = [...this.used.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => L.lesson(id)).filter(Boolean);
-      this.panel(h('h2', null, 'Session done'), st,
+      this.panel(h('h2', null, 'Session done'), sc, st,
         top.length ? h('p', null, 'Most used: ', top.map((x) => x.name).join(', ')) : null,
         h('p', { class: 'muted small' }, 'Drink water. Cool down with a slow walk and your mobility routine.'),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => { this.startSession(this.freeTimeline()); } }, 'Again'), h('button', { class: 'btn', onclick: () => this.close('done') }, 'Done')));
@@ -631,7 +751,7 @@ export class Player {
       } }, String(r)));
     }
     const next = this.o.next ? this.o.next(l.id) : null;
-    this.panel(h('h2', null, 'How automatic is it?'), h('p', null, l.name), st, rate, lab,
+    this.panel(sc, h('h2', null, 'How automatic is it?'), h('p', null, l.name), st, rate, lab,
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: () => { this.hidePanel(); this.startSession(this.lessonTimeline()); } }, 'Again'),
         next ? h('button', { class: 'btn gold', onclick: () => this.close('next:' + next.id) }, 'Next: ' + next.name) : null,

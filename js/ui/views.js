@@ -453,6 +453,21 @@ export function viewSettings() {
   };
   el.append(h('div', { class: 'field' }, h('label', null, 'My stance', h('small', null, 'Southpaw mirrors every drill, call and demo')),
     h('div', { style: { display: 'flex', gap: '8px' } }, stBtn(false, 'Orthodox'), stBtn(true, 'Southpaw'))));
+  // how you train: the app moves your boxer for you, or the phone camera watches you and you move him
+  const tmBtns = [];
+  const tmNote = h('small', null, '');
+  const tmText = (m) => (m === 'camera'
+    ? 'The front camera watches you (nothing is recorded or sent anywhere). Your punches, slips and steps move your boxer; miss a defence and you get hit; you get a score out of 100. Prop the phone about 2 m away at chest height.'
+    : 'Your boxer on screen does every move for you: you shadow it.');
+  const tmBtn = (m, label) => {
+    const b = h('button', { class: 'btn small' + ((s.trackMode || 'auto') === m ? ' gold' : ''), 'aria-pressed': String((s.trackMode || 'auto') === m),
+      onclick: () => { set('trackMode', m); tmNote.textContent = tmText(m); tmBtns.forEach(([x, v]) => { x.classList.toggle('gold', v === m); x.setAttribute('aria-pressed', String(v === m)); }); } }, label);
+    tmBtns.push([b, m]);
+    return b;
+  };
+  tmNote.textContent = tmText(s.trackMode || 'auto');
+  el.append(h('div', { class: 'field' }, h('label', null, 'How you train', tmNote),
+    h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, tmBtn('auto', 'Automatic'), tmBtn('camera', 'Camera tracking'))));
   el.append(h('h2', null, 'Training'));
   el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
   el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));

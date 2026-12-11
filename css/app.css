@@ -306,3 +306,20 @@ body.tv .studio .st-cap { font-size: 44px; }
 .combo-box h3 { margin: 0 0 4px; }
 .combo-box .chips { margin: 8px 0 0; }
 .card .row .btn { white-space: nowrap; padding: 0 12px; font-size: 14px; }
+
+/* camera tracking: preview, got-hit effect, score */
+.cam-box { position: absolute; left: 10px; bottom: calc(128px + env(safe-area-inset-bottom, 0px)); width: 84px; height: 112px; z-index: 6; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.25); background: #000; pointer-events: none; }
+.cam-video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: .55; }
+.cam-skel { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cam-dot { position: absolute; right: 6px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: #ffb02e; }
+.flash.hitfx { background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(170,10,10,.55) 100%); opacity: 0; }
+.flash.hitfx.body { background: radial-gradient(ellipse at 50% 30%, rgba(120,0,0,0) 50%, rgba(150,10,10,.45) 100%); }
+.flash.hitfx.go { animation: hitfx .45s ease-out; }
+@keyframes hitfx { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+.jolt { animation: jolt .22s ease-out; }
+@keyframes jolt { 0% { transform: translate(0,0); } 25% { transform: translate(-7px, 4px) rotate(-.6deg); } 55% { transform: translate(4px,-2px) rotate(.3deg); } 100% { transform: none; } }
+.scorecard { text-align: center; margin-bottom: 8px; }
+.scorecard .big { font-size: 64px; font-weight: 800; line-height: 1; }
+.scorecard .big small { font-size: 20px; opacity: .7; margin-left: 4px; }
+.scorecard .tips { text-align: left; margin: 10px 0 4px; padding-left: 18px; }
+.scorecard .tips li { margin: 6px 0; }

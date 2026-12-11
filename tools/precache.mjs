@@ -6,6 +6,7 @@ const root = new URL('..', import.meta.url).pathname;
 const include = ['index.html', 'manifest.webmanifest', 'css', 'js', 'data', 'vendor', 'icons', 'assets'];
 const files = [];
 const walk = (p) => {
+  if (/vendor[\\/]mediapipe/.test(p)) return; // the pose tracker (20 MB) loads only when camera tracking is switched on
   if (statSync(p).isDirectory()) { for (const f of readdirSync(p)) walk(join(p, f)); return; }
   if (/\.(html|css|js|json|webmanifest|png|svg|txt|md)$/.test(p)) files.push(relative(root, p).split('\\').join('/'));
 };
