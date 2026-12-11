@@ -1,5 +1,6 @@
 // Converts the MakeHuman (CC0) base mesh, skeleton weights and a chosen set of shape targets into
-// assets/mh/human.bin, the compact file the app sculpts every character from.
+// assets/mh/human.b64.txt (the binary pack, base64 so every static host serves it as text), the file
+// the app sculpts every character from.
 // usage: node tools/mh/convert.mjs <makehuman checkout root>  (needs makehuman/data/3dobjs, rigs, targets)
 // Units are converted to cm; x = the character's own left, y up, z forward (MakeHuman uses the same axes).
 import fs from 'fs';
@@ -8,7 +9,7 @@ import path from 'path';
 const ROOT = process.argv[2];
 if (!ROOT) { console.error('usage: node tools/mh/convert.mjs <makehuman root>'); process.exit(1); }
 const D = (p) => path.join(ROOT, 'makehuman/data', p);
-const OUT = path.join(path.dirname(new URL(import.meta.url).pathname), '../../assets/mh/human.bin');
+const OUT = path.join(path.dirname(new URL(import.meta.url).pathname), '../../assets/mh/human.b64.txt');
 
 // ---------- base mesh ----------
 const V = [], VT = [], F = [], FT = [];
@@ -164,5 +165,5 @@ const hlen = (hj.length + 3) & ~3;
 const buf = Buffer.alloc(8 + hlen + off);
 buf.write('MHB1', 0, 'ascii'); buf.writeUInt32LE(hlen, 4); hj.copy(buf, 8);
 for (const [name, arr] of blocks) Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength).copy(buf, 8 + hlen + header.blocks[name].offset);
-fs.writeFileSync(OUT, buf);
+fs.writeFileSync(OUT, buf.toString('base64'));
 console.log(`wrote ${OUT}: ${(buf.length / 1e6).toFixed(2)} MB, ${NK} verts, ${body.length} quads, ${T.length} targets`);

@@ -1,14 +1,14 @@
-// The human base mesh (MakeHuman, CC0) and its shape targets, loaded from assets/mh/human.bin.
+// The human base mesh (MakeHuman, CC0) and its shape targets, loaded from assets/mh/human.b64.txt.
 // Every character is this one average body, morphed by targets into an original person.
-// bump when assets/mh/human.bin is regenerated (tools/mh/convert.mjs): it is part of the model cache key
-export const MH_ASSET = 2;
+// bump when assets/mh/human.b64.txt is regenerated (tools/mh/convert.mjs): it is part of the model cache key
+export const MH_ASSET = 3;
 let BASE = null;
 let baseP = null;
 
 export function parseBase(buf) {
   const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const magic = String.fromCharCode(...new Uint8Array(ab, 0, 4));
-  if (magic !== 'MHB1') throw new Error('bad human.bin');
+  if (magic !== 'MHB1') throw new Error('bad human base mesh file');
   const hlen = new DataView(ab).getUint32(4, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 8, hlen)).replace(/\0+$/, '').trim());
   const T = { Float32Array, Uint16Array, Int16Array, Uint8Array, Uint32Array };
@@ -23,6 +23,14 @@ export function parseBase(buf) {
   return BASE;
 }
 
+function fromBase64(txt) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(txt.trim());
+  const bin = atob(txt.trim());
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+
 export function baseReady() { return !!BASE; }
 export function getBase() {
   if (!BASE) throw new Error('human base mesh not loaded');
@@ -33,15 +41,16 @@ export function getBase() {
 export function loadBase() {
   if (BASE) return Promise.resolve(BASE);
   if (!baseP) {
-    const url = new URL('../../assets/mh/human.bin', import.meta.url);
+    // base64 text, so any static host (and the artifact viewer) serves it; decoded once per thread
+    const url = new URL('../../assets/mh/human.b64.txt', import.meta.url);
     baseP = (async () => {
       if (url.protocol === 'file:') {
         const fs = await import('fs');
-        return parseBase(fs.readFileSync(url));
+        return parseBase(new Uint8Array(Buffer.from(fs.readFileSync(url, 'utf8'), 'base64')));
       }
       const r = await fetch(url);
       if (!r.ok) throw new Error('could not load the human base mesh');
-      return parseBase(await r.arrayBuffer());
+      return parseBase(fromBase64(await r.text()));
     })();
     baseP.catch(() => { baseP = null; });
   }

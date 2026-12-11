@@ -5,7 +5,7 @@ import { isBuilt, seedBuilt, runBuild, buildKey, jobsFor } from './human.js';
 import { getModel, sweep } from './modelStore.js';
 import { loadBase } from './mhbase.js';
 
-// mhbase.js carries the version of assets/mh/human.bin, so a new base mesh also rebuilds everything
+// mhbase.js carries the version of assets/mh/human.b64.txt, so a new base mesh also rebuilds everything
 const SOURCES = ['./human.js', './sdf.js', './rig.js', './mhchar.js', './mhbase.js'];
 let versionP = null;
 function fnv(str) {

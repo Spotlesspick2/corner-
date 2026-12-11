@@ -7,7 +7,7 @@ const include = ['index.html', 'manifest.webmanifest', 'css', 'js', 'data', 'ven
 const files = [];
 const walk = (p) => {
   if (statSync(p).isDirectory()) { for (const f of readdirSync(p)) walk(join(p, f)); return; }
-  if (/\.(html|css|js|json|webmanifest|png|svg|txt|bin|md)$/.test(p)) files.push(relative(root, p).split('\\').join('/'));
+  if (/\.(html|css|js|json|webmanifest|png|svg|txt|md)$/.test(p)) files.push(relative(root, p).split('\\').join('/'));
 };
 for (const i of include) walk(join(root, i));
 files.sort();
