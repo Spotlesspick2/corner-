@@ -163,8 +163,8 @@ textarea.code { width: 100%; min-height: 90px; border-radius: 10px; border: 1px 
 .player.demo .p-call.k-info { font-size: clamp(22px, 6vh, 70px); }
 .p-call.pop { animation: pop .18s ease-out; }
 @keyframes pop { from { transform: scale(1.18); } to { transform: scale(1); } }
-.p-sub { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 6; max-width: min(92vw, 1100px); text-align: center; pointer-events: none;
-  font-size: clamp(16px, 3.2vh, 38px); font-weight: 600; background: rgba(0,0,0,.62); padding: 6px 14px; border-radius: 10px; }
+.p-sub { position: absolute; left: 4vw; right: 4vw; margin: 0 auto; width: fit-content; bottom: 96px; z-index: 6; max-width: min(92vw, 1100px); text-align: center; pointer-events: none;
+  font-size: clamp(15px, 2.5vh, 36px); font-weight: 600; background: rgba(0,0,0,.62); padding: 6px 14px; border-radius: 10px; }
 .p-sub:empty { display: none; }
 .p-phase { position: absolute; left: 12px; top: 58px; z-index: 6; font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); text-shadow: 0 1px 2px #000; }
 .p-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; display: flex; gap: 8px; justify-content: center; align-items: center; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); flex-wrap: wrap;
@@ -173,6 +173,8 @@ textarea.code { width: 100%; min-height: 90px; border-radius: 10px; border: 1px 
 .p-bar .btn.skip { background: var(--gold); color: #1a1408; border-color: var(--gold); }
 .p-bar .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
 .p-center { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; padding: 16px; background: rgba(6, 7, 10, .82); overflow-y: auto; }
+.p-center.soft { background: rgba(6, 7, 10, .7); padding-bottom: 150px; } /* a rest screen: the bar (pause, close) stays usable on top of it */
+.player:has(.p-center.soft:not(.hidden)) .p-bar { z-index: 9; }
 .p-panel { width: min(760px, 100%); max-height: 100%; overflow-y: auto; background: var(--bg2); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
 .p-panel h2 { margin-top: 0; }
 .p-panel .cue { font-size: 28px; font-weight: 900; color: var(--gold); margin: 10px 0; }

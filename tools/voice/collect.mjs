@@ -7,7 +7,9 @@ import { formSteps, stepSpeech } from '../../js/content/form.js';
 import * as L from '../../js/content/library.js';
 import { CUES, TIME_CALLS, CORNER_SHOUTS } from '../../data/cues.js';
 import { COACHES } from '../../data/coaches.js';
-import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL } from '../../js/core/notation.js';
+import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL, speakCombo } from '../../js/core/notation.js';
+import { BOTS, BRAINS, TIERS, SPAR_SHOUTS, ROUND_TALK } from '../../data/bots.js';
+import { adviceLines } from '../../js/engine/spar.js';
 
 const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
 const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
@@ -45,6 +47,16 @@ for (let r = 1; r <= 12; r++) { add(`Round ${r}.`); add(`${r} rounds. Get ready.
 // combinations from the Defence Lab, Auto Coach and sparring are called the same way
 for (const c of ['1', '1-1', '1-2', '1-1-2', '1-2-3', '1-2-3-2', '2-3', '3-2', '2-3-2', '1b-2', '1-2b', '3b-3', '2b-3', '1-2-3b', '5-2', '6-3', '1-6-3', '3-3', '1-2-1-2'])
   both(c.split('-').map((p) => (p.endsWith('b') ? `${NUM[p[0]]} body` : NUM[p[0]])).join(', '), combos);
+// sparring: the corner's shouts, round talk, rest advice, the intro and every combination the bots throw
+for (const t of Object.values(SPAR_SHOUTS)) add(t);
+for (const pool of Object.values(ROUND_TALK)) for (const t of pool) add(t);
+for (const t of adviceLines()) add(t);
+for (const b of Object.values(BOTS)) for (const tr of TIERS) add(`${b.name}. ${tr.name} level. Touch gloves. Hands up, eyes open.`);
+for (const t of ['Sit down. One long slow breath. Drop the shoulders.', 'Time! Touch gloves. Good work.', 'Time! Touch gloves.']) add(t);
+for (const B of Object.values(BRAINS)) {
+  const cs = [...Object.values(B.attacks).flat(), ...Object.values(B.counters).flat()];
+  for (const c of cs) add(speakCombo(c.split('-')), combos);
+}
 const out = { tokens: [...tokens].sort(), calls: [...calls].sort(), combos: [...combos].sort(), lines: [...lines].sort(), long: [...long].sort() };
 writeFileSync(new URL('./corpus.json', import.meta.url), JSON.stringify(out, null, 1));
 const words = (a) => a.reduce((n, t) => n + t.split(/\s+/).length, 0);

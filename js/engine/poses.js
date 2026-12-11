@@ -86,13 +86,14 @@ export function punchPose(g, punch, target) {
   let o, arc = null;
   if (k === '1') {
     // jab: lead shoulder turns in and rises to cover the chin, a small push off the rear foot
-    o = { yaw: g.yaw + 0.3, hipYaw: g.hipYaw + 0.08, lean: g.lean + 0.05, lh: tgt, lElb: 0, rh: rearGuard, lRoll: 1.5, rRoll: g.rRoll + 0.1,
+    o = { yaw: g.yaw + 0.38, hipYaw: g.hipYaw + 0.1, lean: g.lean + 0.05, lh: tgt, lElb: 0, rh: rearGuard, lRoll: 1.5, rRoll: g.rRoll + 0.1,
       head: [g.head[0] - 2, g.head[1] - 1.5, g.head[2] + 3], hip: [g.hip[0] + 1, g.hip[1] - 1, g.hip[2] + 5], lSh: 3, rf: [g.rf[0], 1.5, g.rf[2]] };
   } else if (k === '2') {
     // cross: rear heel up and turned out, hips then shoulders square past the front, weight onto the lead leg,
     // head moves over the lead knee and off the line, rear shoulder up to the chin
-    o = { yaw: -0.3, hipYaw: -0.02, lean: g.lean + 0.1, rh: tgt, rElb: 0, lh: leadGuard, rRoll: 1.5, lRoll: 0.4,
-      head: [g.head[0] + 6, g.head[1] - 3, g.head[2] + 7], hip: [g.hip[0] + 3, g.hip[1] - 1.5, g.hip[2] + 8],
+    // (measured: trunk turns ~70 degrees through a cross, the centre of mass moves ~12 cm forward, 61/39 on the lead leg)
+    o = { yaw: -0.45, hipYaw: -0.08, lean: g.lean + 0.1, rh: tgt, rElb: 0, lh: leadGuard, rRoll: 1.5, lRoll: 0.4,
+      head: [g.head[0] + 6, g.head[1] - 3, g.head[2] + 8], hip: [g.hip[0] + 3, g.hip[1] - 1.5, g.hip[2] + 10],
       rf: [g.rf[0] + 1, 4.5, g.rf[2] + 1], rfa: 0.3, lSh: 0, rSh: 3 };
   } else if (k === '3') {
     // lead hook: lead heel turns out and the hips then shoulders whip round to the right (the lead shoulder

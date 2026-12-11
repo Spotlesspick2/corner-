@@ -4,13 +4,13 @@
 // Body punches are written 1b..4b.
 
 export const GUARD_DEFENCES = {
-  high: ['block', 'catch', 'parry', 'elbow', 'forearm', 'slip left', 'slip right', 'roll', 'roll left', 'roll right', 'pull', 'dip', 'shell', 'step back', 'pivot left', 'pivot right', 'l-step', 'side-step left', 'side-step right'],
-  philly: ['shoulder roll', 'catch', 'pull', 'elbow', 'forearm', 'block', 'parry', 'roll', 'roll left', 'roll right', 'slip left', 'slip right', 'dip', 'lean right', 'shell', 'step back', 'pivot left', 'pivot right', 'l-step'],
-  peekaboo: ['slip left', 'slip right', 'roll', 'roll left', 'roll right', 'block', 'catch', 'parry', 'elbow', 'forearm', 'dip', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right'],
+  high: ['block', 'catch', 'parry', 'elbow', 'forearm', 'slip left', 'slip right', 'roll', 'roll left', 'roll right', 'pull', 'dip', 'shell', 'step back', 'pivot left', 'pivot right', 'l-step', 'side-step left', 'side-step right', 'roll out left', 'roll out right'],
+  philly: ['shoulder roll', 'catch', 'pull', 'elbow', 'forearm', 'block', 'parry', 'roll', 'roll left', 'roll right', 'slip left', 'slip right', 'dip', 'lean right', 'shell', 'step back', 'pivot left', 'pivot right', 'l-step', 'roll out left', 'roll out right'],
+  peekaboo: ['slip left', 'slip right', 'roll', 'roll left', 'roll right', 'block', 'catch', 'parry', 'elbow', 'forearm', 'dip', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'roll out left', 'roll out right'],
   long: ['parry', 'catch', 'pull', 'step back', 'slip left', 'slip right', 'block', 'elbow', 'forearm', 'pivot left', 'pivot right', 'side-step left', 'side-step right', 'l-step', 'step off left', 'step off right', 'shell'],
-  crossarm: ['block', 'shoulder roll', 'elbow', 'forearm', 'roll', 'roll left', 'roll right', 'pull', 'shell', 'catch', 'parry', 'step back', 'pivot left'],
-  cuban: ['slip left', 'slip right', 'pull', 'step back', 'catch', 'parry', 'block', 'elbow', 'forearm', 'roll', 'roll left', 'roll right', 'pivot left', 'pivot right', 'l-step', 'l-step right', 'side-step left', 'side-step right', 'step off left', 'step off right', 'dip'],
-  soviet: ['step back', 'catch', 'parry', 'block', 'elbow', 'forearm', 'pull', 'slip left', 'slip right', 'roll', 'shell', 'pivot left', 'pivot right', 'side-step left', 'side-step right', 'l-step'],
+  crossarm: ['block', 'shoulder roll', 'elbow', 'forearm', 'roll', 'roll left', 'roll right', 'pull', 'shell', 'catch', 'parry', 'step back', 'pivot left', 'roll out left', 'roll out right'],
+  cuban: ['slip left', 'slip right', 'pull', 'step back', 'catch', 'parry', 'block', 'elbow', 'forearm', 'roll', 'roll left', 'roll right', 'pivot left', 'pivot right', 'l-step', 'l-step right', 'side-step left', 'side-step right', 'step off left', 'step off right', 'dip', 'roll out left', 'roll out right'],
+  soviet: ['step back', 'catch', 'parry', 'block', 'elbow', 'forearm', 'pull', 'slip left', 'slip right', 'roll', 'shell', 'pivot left', 'pivot right', 'side-step left', 'side-step right', 'l-step', 'roll out left', 'roll out right'],
 };
 
 export const COUNTERS = {

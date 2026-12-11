@@ -8,7 +8,7 @@ import { COACHES, ME_STYLE } from '../../data/coaches.js';
 import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
 import { TIME_CALLS } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
-import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit } from '../engine/choreo.js';
+import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit, coachCircle } from '../engine/choreo.js';
 import { SessionScore } from '../track/moves.js';
 import { puppetPose, offsetRoot } from '../track/puppet.js';
 import { Follower, angDiff } from '../track/follow.js';
@@ -147,7 +147,7 @@ export class Player {
     const b = this.centerEl.querySelector('.btn.primary, .btn.gold');
     if (b) setTimeout(() => b.focus(), 30);
   }
-  hidePanel() { this.centerEl.classList.add('hidden'); this.centerEl.replaceChildren(); }
+  hidePanel() { this.centerEl.classList.add('hidden'); this.centerEl.classList.remove('soft'); this.centerEl.replaceChildren(); }
   subtitle(text) {
     const show = this.tv || this.s.subtitles || this.audioMode || !this.s.voiceOn;
     if (!show) return;
@@ -437,7 +437,7 @@ export class Player {
     const an = this.tracker && this.tracker.analyser;
     const L = an && an.ready ? an.live : null;
     if (!L || !this.sc || this.phase !== 'session') return null;
-    if (!this.follower) this.follower = new Follower({ delay: 0.26, rng: () => this.rng.next() });
+    if (!this.follower) this.follower = new Follower({ delay: this.followDelay || 0.26, rng: () => this.rng.next() });
     const sx = this.mirror ? -1 : 1;
     const me = this.sc.me.rootAt(this.st), co = this.sc.coach.rootAt(this.st);
     const myW = offsetRoot(me, [L.root[0] * sx, L.root[1]]);
@@ -677,6 +677,9 @@ export class Player {
       this.sc.coach.moveRoot(end + 0.1, 0.9, { x: co.x + dx, z: co.z + dz, rot: co.rot }, { lift: 5 });
       end += 1.0;
     }
+    // and now and then he takes a step round you after the combination, like a real pad man, so you have
+    // to find the new angle before the next one (pad rounds and Auto Coach; never in a single-drill lesson)
+    else if (this.o.mode !== 'learn' && !l.continuous && this.rng.chance(0.22)) end = coachCircle(this.sc, end + 0.1, this.rng.chance(0.5) ? 1 : -1);
     // the coach talks between reps like a pad-man: a word of praise or a reminder, not every time
     const patter = this.coach && this.coach.patter;
     if (patter && patter.length && !l.continuous && this.rng.chance(this.coach.voice?.punchy ? 0.4 : 0.25)) {

@@ -25,6 +25,9 @@ export class SparPlayer extends Player {
     this.bot = BOTS[this.sp.botId] || BOTS.hlynenko;
     this.brain = BRAINS[this.bot.id];
     this.tier = tierOf(this.sp.tier);
+    // camera tracking: he sees your step and answers it like a person, slower at the lower levels (choice
+    // reaction ~0.3-0.4 s), and he never lets you walk through him
+    this.followDelay = 0.45 - 0.22 * (this.tier.ringIQ ?? 0.5);
     this.session = SPAR_SESSIONS[this.sp.session] || SPAR_SESSIONS.competition;
     this.figStyle = { ...this.bot.look, gloveModel: 'pillow' };
     // the corner does the talking: no pad-drill cue lines on top
@@ -230,6 +233,7 @@ export class SparPlayer extends Player {
         row('Time on the ropes', rs.ropes ? `${rs.ropes} times` : 'never')),
       h('ul', { class: 'tips' }, ...lines.map((t) => h('li', null, this.mirror ? mirrorText(t) : t))),
       h('div', { class: 'row' }, h('button', { class: 'btn gold', onclick: () => { this.hidePanel(); this.skipSeg(); } }, 'Skip rest ▸')));
+    this.centerEl.classList.add('soft');
   }
 
   // ---------- the report ----------

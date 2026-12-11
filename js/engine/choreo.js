@@ -64,9 +64,9 @@ export function jointsAt(track, t) {
 export function createScene(opts = {}) {
   if (opts.catchLead !== undefined) DEF_OPTS.catchLead = !!opts.catchLead;
   const myGuard = opts.guard || 'high';
-  const me = new Track(guardPose(myGuard), opts.myRoot || { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.8, phase: 0.27, bounceHz: opts.bounceHz || 1.9 });
+  const me = new Track(guardPose(myGuard), opts.myRoot || { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.6, phase: 0.27, bounceHz: opts.bounceHz || 1.25 });
   const coachBase = opts.coachBase || 'holder';
-  const coach = new Track(opts.coachPose || guardPose(coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 2.4, bounceHz: opts.bounceHz || 1.9 });
+  const coach = new Track(opts.coachPose || guardPose(coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 1.9, bounceHz: opts.bounceHz || 1.1 });
   return {
     me, coach, myGuard, coachBase,
     calls: [], speech: [], sounds: [], fp: [], arrows: [], floor: [], marks: [],
@@ -142,6 +142,20 @@ const MOVE_DUR = {
   'side-step left': 0.4, 'side-step right': 0.4, 'step off left': 0.42, 'step off right': 0.42, 'switch step': 0.32,
   'bounce in': 0.34, 'bounce out': 0.34, 'step across left': 0.55, 'step across right': 0.55, 'step left': 0.32, 'step right': 0.32, 'step around': 0.48,
 };
+
+// The pad man changes the angle like a real holder: he circles round me a step (still facing me, same
+// range), and I turn to find him again a beat later. dir: +1 / -1. Returns when both have settled.
+export function coachCircle(sc, t, dir = 1, ang = 0.36) {
+  const m = sc.me.rootAt(t), c = sc.coach.rootAt(t);
+  const dx = c.x - m.x, dz = c.z - m.z, a = dir * ang, cs = Math.cos(a), sn = Math.sin(a);
+  const nx = m.x + dx * cs + dz * sn, nz = m.z - dx * sn + dz * cs;
+  const wrapTo = (from, to) => { let d = to - from; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return from + d; };
+  sc.coach.moveRoot(t, 0.55, { x: nx, z: nz, rot: wrapTo(c.rot, Math.atan2(m.x - nx, m.z - nz)) }, { lift: 7 });
+  // I see him go and turn after him: a small pivot on the spot, about a third of a second later
+  sc.me.moveRoot(t + 0.3, 0.42, { x: m.x, z: m.z, rot: wrapTo(m.rot, Math.atan2(nx - m.x, nz - m.z)) }, { lift: 4 });
+  sc.coachIn = false;
+  return t + 0.75;
+}
 
 function coachFollow(sc, t, dur = 0.45, range = RANGE.pad) {
   const myR = sc.me.lastRoot();
@@ -450,12 +464,10 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         t += 0.3;
         quickNext = true;
       } else if (b.move.startsWith('lateral')) {
-        const cr = coach.rootAt(t);
-        const l = leftOf(cr.rot);
+        // he circles off my line (still facing me): I have to turn and find him before I can punch
         const dir = b.move === 'lateral left' ? 1 : -1;
-        coach.moveRoot(t, 0.75, { x: cr.x + l[0] * 62 * dir, z: cr.z + l[1] * 62 * dir, rot: cr.rot }, { lift: 8 });
         if (!labelsOff) addCall(sc, t, t + 0.8, 'HE MOVES', 'info');
-        t += 0.8;
+        t = coachCircle(sc, t, dir, 0.42) + 0.05;
       } else if (b.move === 'to ropes' || b.move === 'retreat') {
         const cr = coach.rootAt(t);
         const cf = fwdOf(cr.rot);
