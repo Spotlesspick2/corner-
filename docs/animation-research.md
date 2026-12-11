@@ -41,3 +41,11 @@ Sources: biomechanics papers (DOIs given) and coaching guides. Coaching figures 
 - Head: 19.7 cm long, 15.2 cm wide, ~22 cm chin-to-crown. Shoulders: 41.6 cm (bones), 51 cm (deltoids). Reach ~1.04 x height.
 
 Key papers: doi 10.3390/s21237882 (phase durations), 10.3389/fspor.2020.598861 (elite vs junior kinematics), 10.3389/fspor.2024.1441470 (CoM, chain), 10.1186/s13102-026-01738-1 (jab/cross trunk), 10.1186/s13102-026-01693-x (defence), 10.3390/sports6020045 (reaction).
+
+## Checked in the engine (Dec 2026)
+
+Measured with the real (MakeHuman) body, head offset from the guard at impact, high guard:
+slip 15-20 cm across and 10 cm down; roll 21 cm down and 14-20 cm across on a U path; pull 24-27 cm back;
+shoulder roll 17 cm back behind the lead shoulder. Each reaches 30%->peak in 0.10-0.16 s (whole move
+~0.2 s). Footwork: steps 32 cm (side-steps 38) in 0.32-0.40 s, pivots 57-90 deg, lead foot first going
+forward and rear first going back (step-and-drag). tests/defence.test.js keeps the defence ranges.

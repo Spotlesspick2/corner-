@@ -136,24 +136,24 @@ export function defencePose(g, d, punch) {
   const p = String(punch || '1');
   switch (d) {
     case 'slip right':
-      return { pose: { head: [g.head[0] - 14, g.head[1] - 6, g.head[2] + 4], tilt: -0.21, yaw: g.yaw + 0.16, hip: add3(g.hip, [-4, -6, 0]), ...shiftHands(-9, -5) } };
+      return { pose: { head: [g.head[0] - 5, g.head[1] - 4, g.head[2] + 3], tilt: -0.13, yaw: g.yaw + 0.14, hip: add3(g.hip, [-3, -6, 0]), ...shiftHands(-6, -5) } };
     case 'lean right':
       return { pose: { head: [g.head[0] - 8, g.head[1] - 3, g.head[2] + 2], tilt: -0.12, yaw: g.yaw + 0.1, ...shiftHands(-5, -3) } };
     case 'slip left':
     case 'lean left':
-      return { pose: { head: [g.head[0] + 13, g.head[1] - 6, g.head[2] + 7], tilt: 0.2, yaw: g.yaw - 0.28, hip: add3(g.hip, [4, -6, 3]), ...shiftHands(9, -5, 2) } };
+      return { pose: { head: [g.head[0] + 5, g.head[1] - 4, g.head[2] + 4], tilt: 0.13, yaw: g.yaw - 0.22, hip: add3(g.hip, [3, -6, 2]), ...shiftHands(6, -5, 1) } };
     case 'roll out left': return defencePose(g, 'roll left', '3');
     case 'roll out right': return defencePose(g, 'roll right', '4');
     case 'roll':
     case 'roll left':
       if (p[0] === '4') return defencePose(g, 'roll right', punch);
-      return { pose: { head: [g.head[0] + 12, g.head[1] - 9, g.head[2] + 6], hip: add3(g.hip, [3, -9, 0]), tilt: 0.12, lean: g.lean + 0.12, ...shiftHands(6, -8) },
-        arc: { head: [0, -20, 0], hip: [0, -12, 0] } };
+      return { pose: { head: [g.head[0] + 9, g.head[1] - 5, g.head[2] + 5], hip: add3(g.hip, [3, -6, 0]), tilt: 0.1, lean: g.lean + 0.1, ...shiftHands(6, -7) },
+        arc: { head: [0, -8, 0], hip: [0, -8, 0] } };
     case 'roll right':
-      return { pose: { head: [g.head[0] - 12, g.head[1] - 9, g.head[2] + 6], hip: add3(g.hip, [-3, -9, 0]), tilt: -0.12, lean: g.lean + 0.12, ...shiftHands(-6, -8) },
-        arc: { head: [0, -20, 0], hip: [0, -12, 0] } };
+      return { pose: { head: [g.head[0] - 9, g.head[1] - 5, g.head[2] + 5], hip: add3(g.hip, [-3, -6, 0]), tilt: -0.1, lean: g.lean + 0.1, ...shiftHands(-6, -7) },
+        arc: { head: [0, -8, 0], hip: [0, -8, 0] } };
     case 'pull':
-      return { pose: { hip: add3(g.hip, [-2, 1, -10]), lean: -0.16, head: [g.head[0] - 1, g.head[1], g.head[2] - 9], rh: add3(g.rh, [0, 0, -4]) } };
+      return { pose: { hip: add3(g.hip, [-2, 1, -7]), lean: -0.12, head: [g.head[0] - 1, g.head[1], g.head[2] - 6], rh: add3(g.rh, [0, 0, -4]) } };
     case 'shoulder roll':
       return { pose: { yaw: g.yaw + 0.5, lSh: 10, head: [g.head[0] - 4, g.head[1] - 5, g.head[2] - 6], lean: -0.04, tilt: -0.09, hip: add3(g.hip, [-3, -2, -6]),
         lh: [1, 116, 27], rh: [-9, 146, 22], lElb: 0, rElb: 0, lRoll: 1.2 } };
