@@ -404,3 +404,31 @@ table.mini th { color: var(--dim); font-weight: 600; }
 .rr-call.pop { animation: pop .25s ease-out; }
 .rr-drill { min-height: 1.2em; font-size: 14px; }
 .rr-bar { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+
+/* ---------- Footwork ---------- */
+.feet-run { position: fixed; inset: 0; z-index: 60; background: #0b0d11; color: var(--text); display: flex; flex-direction: column; padding: max(10px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom)); gap: 8px; }
+.feet-run.rest .fr-canvas { opacity: .55; }
+.feet-run.warn .fr-clock { color: var(--amber); }
+.fr-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 2px 6px; }
+.fr-title { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-clock { font-size: 34px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.fr-stage { position: relative; flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.fr-canvas { width: 100%; height: 100%; display: block; }
+.fr-call { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: clamp(26px, 5.2vh, 76px); font-weight: 900; line-height: 1.05; text-shadow: 0 2px 10px #000, 0 0 2px #000; pointer-events: none; padding: 0 10px; }
+.fr-call.k-punch { color: var(--blue); }
+.fr-call.k-he { color: #ff7a80; }
+.fr-call.k-reset, .fr-call.k-title { color: var(--gold); font-size: clamp(22px, 4.4vh, 52px); }
+.fr-call.pop { animation: pop .22s ease-out; }
+.feet-run.paused .fr-call { opacity: .35; }
+.fr-key { display: flex; gap: 6px; align-items: center; justify-content: center; font-size: 13px; flex-wrap: wrap; }
+.fr-key .sw { width: 14px; height: 9px; border-radius: 5px; display: inline-block; margin-left: 8px; }
+.fr-key .sw.lead { background: var(--gold); } .fr-key .sw.rear { background: #ebe7df; } .fr-key .sw.ghost { border: 1.5px dashed var(--gold); }
+.fr-bar { display: flex; gap: 10px; justify-content: center; }
+.fw-sheet { position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
+.fw-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 18px 18px 0 0; width: min(640px, 100%); max-height: 92vh; overflow: auto; padding: 16px 16px max(18px, env(safe-area-inset-bottom)); }
+.fw-prev { position: relative; height: min(42vh, 330px); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.fw-preview { width: 100%; height: 100%; display: block; }
+.fw-prev-call { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-weight: 900; font-size: 24px; text-shadow: 0 2px 8px #000; }
+.fw-seq { font-weight: 800; color: var(--gold); letter-spacing: .02em; }
+.fw-keys { padding-left: 20px; } .fw-keys li { margin: 4px 0; }
+@media (orientation: landscape) and (max-height: 500px) { .fr-clock { font-size: 26px; } .fr-key { display: none; } }

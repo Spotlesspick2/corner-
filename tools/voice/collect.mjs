@@ -11,6 +11,8 @@ import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL, speakCombo } from '../../j
 import { BOTS, BRAINS, TIERS, SPAR_SHOUTS, ROUND_TALK } from '../../data/bots.js';
 import { adviceLines } from '../../js/engine/spar.js';
 import { THEMES as RTHEMES, REFLEX as RREFLEX, SURGE_CALLS } from '../../data/rounds.js';
+import { FOOTWORK } from '../../data/footwork.js';
+import { parseSeq, flipTok, sayTok, tokKind } from '../../js/core/feet.js';
 import { PRE_SPAR, BOX_CALLS, CUE_WORDS, wordLine, RESET, RESET_TIPS } from '../../data/mind.js';
 
 const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
@@ -50,6 +52,16 @@ for (const t of RESET_TIPS) add(t);
 // Shadow & Bag Rounds: each theme's own calls and the surge
 for (const th of [...RTHEMES, ...RREFLEX]) for (const t of th.lines) both(t);
 for (const t of SURGE_CALLS) add(t);
+// Footwork: every move and punch call, both ways round, and the drill names for mixed rounds
+for (const d of FOOTWORK) {
+  add(d.title);
+  for (const tok of parseSeq(d.seq)) for (const k of [tok, flipTok(tok)]) {
+    const t = sayTok(k);
+    if (tokKind(k) === 'punch') { for (const w of t.split(/,\s*/)) add(w, tokens); add(t, combos); } else add(t, calls);
+  }
+}
+for (const k of ['step in', 'step back', 'side-step left', 'side-step right', 'pivot left', 'pivot right']) add(k, calls);
+for (const t of ['Back to the middle.', 'Time! Good feet. Drink some water.', 'Time. Walk back to the middle.']) add(t);
 for (const c of Object.values(COACHES)) for (const p of c.patter || []) add(p);
 for (const t of ['Your turn. Hands up.', 'Get set.', 'Box!', 'Time! Good work.', 'Fast now. Fight speed.', 'Mixed. Anything can come. Stay calm, eyes open.',
   'How automatic was it? Rate it from one to five.', 'Key points.', 'Rest.', 'One long slow breath. Drop the shoulders.', 'Ten seconds. Get ready.',

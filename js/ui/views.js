@@ -2,6 +2,7 @@
 import { h, icon, toast, fmtTime } from './dom.js';
 import { viewMind, calmCharts } from './mind.js';
 import { viewRounds } from './rounds.js';
+import { viewFootwork } from './footwork.js';
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
@@ -338,6 +339,7 @@ export function viewModule(id) {
   if (m.view === 'spar') return viewSpar(m);
   if (m.view === 'mind') return viewMind(m);
   if (m.view === 'rounds') return viewRounds(m);
+  if (m.view === 'footwork') return viewFootwork(m);
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
   if (m.phase) {
