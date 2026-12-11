@@ -1584,7 +1584,7 @@ function mats(low) {
     boot: physMat('boot', { rough: 0.45, coat: 0.3, bump: 0.02, freq: 3 }),
     hair: physMat('hair', { rough: 0.78, sheen: 0.3, sheenRough: 0.45, sheenColor: '#999999', bump: 0.2, freq: 4.0, stretch: [1, 0.25, 1], fine: 0.03, fineFreq: 16, specAA: 0.2, polygonOffset: true }),
     hairCurly: physMat('hairc', { rough: 0.85, sheen: 0.25, sheenRough: 0.5, sheenColor: '#999999', bump: 0.3, freq: 5.5, fine: 0.05, fineFreq: 14, specAA: 0.25, polygonOffset: true }),
-    leather: physMat('leather', { rough: 0.5, coat: 0.16, coatRough: 0.42, bump: 0.008, freq: 2.2, fine: 0.007, fineFreq: 8, rvar: 0.3, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
+    leather: physMat('leather', { rough: 0.5, coat: 0.16, coatRough: 0.42, bump: 0.008, freq: 2.2, fine: 0.018, fineFreq: 7, rvar: 0.38, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
     hg: physMat('hg', { rough: 0.4, coat: 0.45, coatRough: 0.25, bump: 0.015, freq: 3 }),
   };
   return MATS[k];
