@@ -1,5 +1,7 @@
 // SCREENS. Each view returns { title, crumbs, el }. Routes live in app.js.
 import { h, icon, toast, fmtTime } from './dom.js';
+import { viewMind, calmCharts } from './mind.js';
+import { viewRounds } from './rounds.js';
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
@@ -334,6 +336,8 @@ export function viewModule(id) {
   if (m.view === 'auto') return viewAuto(m);
   if (m.view === 'defence') return viewDefence(m);
   if (m.view === 'spar') return viewSpar(m);
+  if (m.view === 'mind') return viewMind(m);
+  if (m.view === 'rounds') return viewRounds(m);
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
   if (m.phase) {
@@ -534,6 +538,7 @@ export function viewProgress() {
   for (const x of p.log) favCount[x.id] = (favCount[x.id] || 0) + 1;
   const top = Object.entries(favCount).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => L.lesson(id)).filter(Boolean);
   if (top.length) el.append(h('h2', null, 'Most trained'), cardList(top, 5));
+  el.append(calmCharts());
   return { title: 'Progress', crumbs: [['Progress']], el };
 }
 

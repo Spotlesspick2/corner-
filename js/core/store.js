@@ -76,6 +76,21 @@ export function markDone(id, info = {}) {
 }
 
 export function isDone(id) { return !!progress().done[id]; }
+// Mind & Calm: the after-sparring journal, and the Defence Lab's camera-scored sessions (the eyes-open chart)
+export function addJournal(e) {
+  const p = progress();
+  if (!Array.isArray(p.journal)) p.journal = [];
+  p.journal.push({ date: todayStr(), time: Date.now(), calm: Math.max(1, Math.min(10, Math.round(Number.isFinite(+e.calm) ? +e.calm : 5))), eyes: ['never', 'sometimes', 'often'].includes(e.eyes) ? e.eyes : 'sometimes', worked: String(e.worked || ''), fix: String(e.fix || '') });
+  if (p.journal.length > 500) p.journal.splice(0, p.journal.length - 500);
+  save(true);
+}
+export function addEyesOpen(e) {
+  const p = progress();
+  if (!Array.isArray(p.eyesOpen)) p.eyesOpen = [];
+  p.eyesOpen.push({ date: todayStr(), time: Date.now(), made: e.made, of: e.of, pct: Math.round((100 * e.made) / Math.max(1, e.of)), pace: e.pace || 'medium', level: e.level || 'mixed' });
+  if (p.eyesOpen.length > 500) p.eyesOpen.splice(0, p.eyesOpen.length - 500);
+  save(true);
+}
 // sparring history per bot: sessions, the highest tier beaten, and the last few results
 export function recordSpar(botId, rec) {
   const p = progress();

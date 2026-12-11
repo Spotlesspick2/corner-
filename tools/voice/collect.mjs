@@ -10,6 +10,8 @@ import { COACHES } from '../../data/coaches.js';
 import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL, speakCombo } from '../../js/core/notation.js';
 import { BOTS, BRAINS, TIERS, SPAR_SHOUTS, ROUND_TALK } from '../../data/bots.js';
 import { adviceLines } from '../../js/engine/spar.js';
+import { THEMES as RTHEMES, REFLEX as RREFLEX, SURGE_CALLS } from '../../data/rounds.js';
+import { PRE_SPAR, BOX_CALLS, CUE_WORDS, wordLine, RESET, RESET_TIPS } from '../../data/mind.js';
 
 const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
 const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
@@ -39,6 +41,15 @@ for (const pool of Object.values(CUES)) for (const c of pool) both(c);
 for (const t of Object.values(TIME_CALLS)) add(t);
 for (const t of Object.values(CORNER_SHOUTS)) add(t);
 for (const t of Object.values(CAM_TALK)) add(t);
+// Mind & Calm: the guided routines
+for (const st of PRE_SPAR.steps) { if (st.text) add(st.text); for (const x of st.lines || []) add(x); }
+for (const t of Object.values(BOX_CALLS)) add(t);
+for (const w of CUE_WORDS) add(wordLine(w));
+for (const [k, t] of Object.entries(RESET)) if (!['id', 'title', 'secs', 'blurb'].includes(k)) add(t);
+for (const t of RESET_TIPS) add(t);
+// Shadow & Bag Rounds: each theme's own calls and the surge
+for (const th of [...RTHEMES, ...RREFLEX]) for (const t of th.lines) both(t);
+for (const t of SURGE_CALLS) add(t);
 for (const c of Object.values(COACHES)) for (const p of c.patter || []) add(p);
 for (const t of ['Your turn. Hands up.', 'Get set.', 'Box!', 'Time! Good work.', 'Fast now. Fight speed.', 'Mixed. Anything can come. Stay calm, eyes open.',
   'How automatic was it? Rate it from one to five.', 'Key points.', 'Rest.', 'One long slow breath. Drop the shoulders.', 'Ten seconds. Get ready.',

@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g25';
+const VERSION = 'corner-g26';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -25,7 +25,10 @@ const FILES = [
   './data/drills/philly.js',
   './data/drills/soviet.js',
   './data/drills/technique.js',
+  './data/footwork.js',
   './data/gloves.js',
+  './data/mind.js',
+  './data/rounds.js',
   './data/technique.js',
   './icons/corner-glove-180.png',
   './icons/corner-glove-192.png',
@@ -38,6 +41,7 @@ const FILES = [
   './js/content/library.js',
   './js/core/audio.js',
   './js/core/cues.js',
+  './js/core/feet.js',
   './js/core/notation.js',
   './js/core/rng.js',
   './js/core/store.js',
@@ -71,6 +75,8 @@ const FILES = [
   './js/track/pose.js',
   './js/track/puppet.js',
   './js/ui/dom.js',
+  './js/ui/mind.js',
+  './js/ui/rounds.js',
   './js/ui/timer.js',
   './js/ui/views.js',
   './manifest.webmanifest',

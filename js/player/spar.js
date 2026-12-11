@@ -406,6 +406,7 @@ export class SparPlayer extends Player {
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: () => { this.hidePanel(); this.startSession(this.freeTimeline()); } }, 'Again'),
         h('a', { class: 'btn', href: '#/scout/' + this.bot.id, onclick: () => this.close('replace') }, 'Scouting report'),
+        h('a', { class: 'btn', href: '#/m/mind', onclick: () => this.close('replace') }, 'Journal: how calm?'),
         h('button', { class: 'btn', onclick: () => this.close('done') }, 'Done')));
     this.panel(...kids.filter(Boolean));
     this.centerEl.querySelector('.p-panel')?.classList.add('wide');

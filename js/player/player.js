@@ -803,6 +803,7 @@ export class Player {
     if (!this.score || !an || !an.ready) return null;
     const r = this.score.result(an.guardReport());
     if (!r.punches.of && !r.defence.of) return null;
+    if (this.o.defence && r.defence.of >= 3 && !this.eyesSaved) { this.eyesSaved = true; S.addEyesOpen({ made: r.defence.made, of: r.defence.of, pace: this.o.defence.pace, level: this.o.defence.level }); }
     const col = r.score >= 85 ? '#3ccf7a' : r.score >= 65 ? '#ffb02e' : '#ff6b75';
     this.say(`You scored ${r.score} out of a hundred. ${r.tips[0]}`, 'info');
     return h('div', { class: 'scorecard' },
