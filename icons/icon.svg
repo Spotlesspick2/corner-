@@ -1,25 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#23252c"/><stop offset="1" stop-color="#0b0c0f"/></radialGradient>
-    <linearGradient id="red" x1="0.15" y1="0.05" x2="0.85" y2="0.95"><stop offset="0" stop-color="#ef4650"/><stop offset="0.55" stop-color="#c41e2a"/><stop offset="1" stop-color="#7c1018"/></linearGradient>
-    <linearGradient id="cuff" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8c131c"/><stop offset="0.45" stop-color="#c41e2a"/><stop offset="1" stop-color="#7a0f17"/></linearGradient>
-    <radialGradient id="hi" cx="38%" cy="30%" r="38%"><stop offset="0" stop-color="#fff" stop-opacity="0.42"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a8833f"/><stop offset="0.5" stop-color="#e2c27a"/><stop offset="1" stop-color="#9c7a3a"/></linearGradient>
-    <clipPath id="fistClip"><path d="M176 336 C150 262 156 168 236 122 C306 82 392 104 404 186 C412 246 388 298 344 324 L338 340 Z"/></clipPath>
+    <radialGradient id="bg" cx="50%" cy="38%" r="78%"><stop offset="0" stop-color="#25272e"/><stop offset="1" stop-color="#0b0c0f"/></radialGradient>
+    <radialGradient id="red" cx="36%" cy="28%" r="80%"><stop offset="0" stop-color="#f25560"/><stop offset="0.45" stop-color="#cc2230"/><stop offset="1" stop-color="#6e0d15"/></radialGradient>
+    <radialGradient id="thumb" cx="45%" cy="25%" r="85%"><stop offset="0" stop-color="#e2404b"/><stop offset="0.6" stop-color="#b81c28"/><stop offset="1" stop-color="#6a0c14"/></radialGradient>
+    <linearGradient id="cuff" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7c1018"/><stop offset="0.4" stop-color="#c22030"/><stop offset="1" stop-color="#6a0c14"/></linearGradient>
+    <linearGradient id="strap" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf8f2"/><stop offset="1" stop-color="#d9d3c8"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a8833f"/><stop offset="0.5" stop-color="#ecd08e"/><stop offset="1" stop-color="#9c7a3a"/></linearGradient>
+    <radialGradient id="hi" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity="0.5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.5"/></filter>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <g transform="rotate(-14 256 270)">
-    <!-- cuff -->
-    <rect x="178" y="318" width="158" height="128" rx="30" fill="url(#cuff)"/>
-    <rect x="178" y="346" width="158" height="18" fill="url(#gold)"/>
-    <rect x="178" y="414" width="158" height="32" rx="14" fill="#f2efe8" opacity="0.92"/>
-    <!-- fist -->
-    <path d="M176 336 C150 262 156 168 236 122 C306 82 392 104 404 186 C412 246 388 298 344 324 L338 340 Z" fill="url(#red)"/>
-    <!-- thumb lying along the front of the fist -->
-    <path d="M300 338 C292 296 318 252 356 250 C392 249 404 286 388 314 C374 338 342 352 300 338 Z" fill="#b51a25"/>
-    <path d="M304 334 C300 300 322 266 354 262" fill="none" stroke="#6f0d14" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
-    <!-- seam and shine -->
-    <path d="M196 330 C176 260 196 176 262 140" fill="none" stroke="#6f0d14" stroke-width="5" stroke-linecap="round" opacity="0.45"/>
-    <ellipse cx="270" cy="190" rx="110" ry="80" fill="url(#hi)" clip-path="url(#fistClip)"/>
+  <g transform="translate(14 18) rotate(-24 256 290)" filter="url(#sh)">
+    <!-- cuff: tapered, with a white wrist strap and a gold band -->
+    <path d="M150 318 L298 318 L292 456 Q291 470 276 470 L172 470 Q157 470 157 456 Z" fill="url(#cuff)"/>
+    <path d="M156 398 L295 398 L293 444 L158 444 Z" fill="url(#strap)"/>
+    <path d="M158 410 L294 410 M158 422 L294 422 M158 434 L294 434" stroke="#c9c2b6" stroke-width="2"/>
+    <rect x="152" y="336" width="145" height="14" fill="url(#gold)"/>
+    <!-- the padded fist: back of the hand, knuckles well forward of the cuff, fingers curling under -->
+    <path d="M150 330 C126 250 138 150 214 106 C290 64 410 74 450 146 C476 196 462 252 424 272 C394 288 350 292 304 300 L300 330 Z" fill="url(#red)"/>
+    <!-- the thumb: its own padded sausage under the fingers, tip locked to the front of the fist -->
+    <path d="M290 338 C286 306 316 292 360 289 C396 286 426 280 430 300 C434 326 392 344 346 348 C314 351 294 350 290 338 Z" fill="url(#thumb)"/>
+    <path d="M294 322 C304 302 330 294 364 292 C396 290 416 284 428 288" fill="none" stroke="#4e080e" stroke-width="7" stroke-linecap="round" opacity="0.65"/>
+    <!-- piping seam round the back of the fist and a soft shine -->
+    <path d="M160 322 C140 254 152 170 218 126 C276 90 368 88 420 128" fill="none" stroke="#5e0a11" stroke-width="5" stroke-linecap="round" opacity="0.4"/>
+    <ellipse cx="270" cy="150" rx="86" ry="40" transform="rotate(-14 270 150)" fill="url(#hi)"/>
   </g>
 </svg>
