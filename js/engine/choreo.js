@@ -178,8 +178,17 @@ function padImpact(sc, hand, n, tLand, punch) {
 }
 
 // Schedule one repetition of a beat list starting at t0. Returns the end time.
+// Drill tempo (the 0.5x-2x speed selector): scales the gaps between punches and steps, not the punches
+// themselves, so a 2x drill is a faster feed, never a cartoon.
+export function paceAt(pace, speed = 1) {
+  const base = PACES[pace || 'medium'] || PACES.medium;
+  const k = 1 / Math.max(0.5, Math.min(2, speed || 1));
+  if (k === 1) return base;
+  return { gap: Math.max(0.17, base.gap * k), step: Math.max(0.2, base.step * k), lead: Math.max(0.3, base.lead * k), counterLead: Math.max(0.12, base.counterLead * k), repGap: base.repGap.map((x) => Math.max(0.45, x * k)) };
+}
+
 export function scheduleRep(sc, beats, t0, opts = {}) {
-  const pc = PACES[opts.pace || 'medium'];
+  const pc = paceAt(opts.pace, opts.speed);
   const reaction = opts.reaction ?? 0.6;
   const labelsOff = !!opts.labelsOff;
   const speakCombos = opts.speakCombos !== false;

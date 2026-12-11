@@ -459,6 +459,7 @@ export function viewSettings() {
   el.append(range('reaction', 'Reaction time for incoming punches', 0.35, 1.2, 0.05, (v) => v.toFixed(2) + ' s'));
   el.append(range('fireBack', 'How often the coach fires back', 0, 0.8, 0.05, (v) => Math.round(v * 100) + '%'));
   el.append(toggle('labelsOff', 'Labels off', 'Hide calls and mitt numbers: read his body like real pads'));
+  el.append(select('padSpeed', 'Pad drill speed', [[0.5, '0.5x · slow feed'], [0.75, '0.75x'], [1, '1x (default)'], [1.25, '1.25x'], [1.5, '1.5x'], [2, '2x · fight-fast feed']], 'How fast the coach feeds the combinations. Also on the bar during pads.'));
   el.append(select('roundLen', 'Round length (timer & free pads)', [[60, '1 min'], [90, '1.5 min'], [120, '2 min'], [180, '3 min']]));
   el.append(select('restLen', 'Rest', [[30, '30 s'], [45, '45 s'], [60, '60 s']]));
   const sw = S.settings().coachSwap || {};

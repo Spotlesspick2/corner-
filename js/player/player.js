@@ -8,7 +8,7 @@ import { COACHES, ME_STYLE } from '../../data/coaches.js';
 import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
 import { TIME_CALLS } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
-import { createScene, scheduleRep, pruneScene, currentCall, PACES, fwdOf, setMyGuard } from '../engine/choreo.js';
+import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard } from '../engine/choreo.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
@@ -500,8 +500,9 @@ export class Player {
     if (l.continuous && segT > seg.dur * 0.5) pace = 'fast';
     if (!seg.mix && l.pace === 'fast') pace = 'fast';
     if (this.o.auto && segEndSt - this.nextRepT < 30) pace = 'fast'; // last thirty seconds: pick it up
-    const reaction = Math.max(0.35, this.s.reaction * (pace === 'fast' ? 0.85 : 1));
-    const opts = { pace, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode };
+    const spd = this.s.padSpeed || 1;
+    const reaction = Math.max(0.3, (this.s.reaction * (pace === 'fast' ? 0.85 : 1)) / spd);
+    const opts = { pace, speed: spd, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode };
     if (seg.mix && l.id !== this.lastPickId && (this.labelsOff || this.audioMode)) { /* name not shown */ }
     if (seg.mix && this.lesson && l.id !== this.lesson.id) this.title(this.lesson.name, `Mixed: ${l.name}`);
     else if (seg.free) this.title(this.o.title || 'Free pads', this.labelsOff ? '' : l.name);
@@ -540,7 +541,7 @@ export class Player {
       this.lastPatter = line;
       this.sc.speech.push({ t: end + 0.08, text: line, kind: 'praise' });
     }
-    const pc = PACES[pace];
+    const pc = paceAt(pace, spd);
     const gap = l.continuous ? 0.3 : this.rng.range(pc.repGap[0], pc.repGap[1]);
     this.nextRepT = end + gap;
     return true;
@@ -567,9 +568,18 @@ export class Player {
     this.nextRepT = end + this.rng.range(pc.gap[0], pc.gap[1]);
     return true;
   }
+  cycleSpeed() {
+    const steps = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    const cur = this.s.padSpeed || 1;
+    const next = steps[(steps.indexOf(cur) + 1) % steps.length] || 1;
+    S.setSetting('padSpeed', next);
+    this.subtitle(next === 1 ? 'Normal speed.' : next < 1 ? `Slower feed: ${next}x.` : `Faster feed: ${next}x.`);
+    this.sessionBar(this.skipLabel || 'Skip ▸');
+  }
   sessionBar(skip) {
     this.skipLabel = skip;
-    this.setBar([[this.paused ? 'Resume' : 'Pause', () => this.togglePause(), this.paused ? 'primary' : ''], ['Labels', () => this.toggleLabels()], [skip, () => this.skipSeg(), skip.startsWith('Skip rest') ? 'gold' : ''], ['✕', () => this.close('exit')]]);
+    const spd = this.s.padSpeed || 1;
+    this.setBar([[this.paused ? 'Resume' : 'Pause', () => this.togglePause(), this.paused ? 'primary' : ''], ['Labels', () => this.toggleLabels()], !this.o.defence && [`${spd}x`, () => this.cycleSpeed()], [skip, () => this.skipSeg(), skip.startsWith('Skip rest') ? 'gold' : ''], ['✕', () => this.close('exit')]]);
   }
   toggleLabels() {
     this.labelsOff = !this.labelsOff;
