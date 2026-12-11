@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
-// Bump VERSION when content changes; tools/precache.mjs refreshes FILES.
-const VERSION = 'corner-g11';
+// VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
+const VERSION = 'corner-g12';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -43,6 +43,7 @@ const FILES = [
   './js/core/rng.js',
   './js/core/store.js',
   './js/core/timer.js',
+  './js/core/version.js',
   './js/core/voice.js',
   './js/engine/buildWorker.js',
   './js/engine/choreo.js',
@@ -61,8 +62,10 @@ const FILES = [
   './js/engine/spar.js',
   './js/engine/track.js',
   './js/player/player.js',
+  './js/player/spar.js',
   './js/player/studio.js',
   './js/player/view.js',
+  './js/track/follow.js',
   './js/track/moves.js',
   './js/track/pose.js',
   './js/track/puppet.js',
@@ -76,7 +79,8 @@ const FILES = [
 
 self.addEventListener('install', (e) => {
   // one missing file must not stop the update: each file is cached on its own
-  e.waitUntil(caches.open(VERSION).then((c) => Promise.all(FILES.map((f) => c.add(f).catch(() => null)))).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own HTTP cache, so the new version never gets yesterday's files
+  e.waitUntil(caches.open(VERSION).then((c) => Promise.all(FILES.map((f) => c.add(new Request(f, { cache: 'reload' })).catch(() => null)))).then(() => self.skipWaiting()));
 });
 // Big files that never change at the same URL (voice clips are named by a hash of their text, the
 // pose tracker by its version) live in their own cache, so an app update does not download them again.

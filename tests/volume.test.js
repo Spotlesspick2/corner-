@@ -10,7 +10,4 @@ test('40+ defence drills', { todo: 'Defence Lab: phase 2' }, () => assert.fail()
 test('40+ footwork drills', { todo: 'Footwork: phase 2' }, () => assert.fail());
 test('6+ programmes', { todo: 'Programmes: phase 3' }, () => assert.fail());
 test('11 conditioning sessions', { todo: 'Conditioning Camp: phase 3' }, () => assert.fail());
-test('6 sparring bots', { todo: 'Sparring Bots: phase 4' }, () => assert.fail());
-test('no two sparring rounds are identical', { todo: 'Sparring Bots: phase 4' }, () => assert.fail());
-test('ring positions stay inside the ring (sparring sim)', { todo: 'Sparring Bots: phase 4' }, () => assert.fail());
 test('weekly load and jump-count warnings work', { todo: 'Conditioning Camp: phase 3' }, () => assert.fail());

@@ -6,18 +6,20 @@ const P = (o) => ({ ...DEFAULT_POSE, ...o });
 const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 export const GUARD_POSES = {
-  // Gloves at the cheekbones a hand's width in front of the face, elbows down in front of the ribs, chin down.
-  high: P({ yaw: 0.55, hipYaw: 0.7, lean: 0.1, head: [0, -3, 3], lh: [5, 149, 44], rh: [-8, 145, 29], lElb: 0.02, rElb: 0.02, lRoll: 0.3, rRoll: 0.4 }),
+  // Gloves at the cheekbones, a few cm in front of the face with a gap between them to see through (eyes
+  // over the top), elbows down in front of the short ribs, chin down. The lead glove sits a touch further out.
+  high: P({ yaw: 0.55, hipYaw: 0.7, lean: 0.1, head: [0, -3, 3], lh: [8, 144, 31], rh: [-15, 143, 22], lElb: 0.04, rElb: 0.04, lRoll: 0.3, rRoll: 0.4 }),
   // Lead shoulder high, lead arm across the stomach, rear glove on the cheek, chin behind the shoulder.
-  philly: P({ yaw: 0.88, hipYaw: 0.85, lean: 0.05, tilt: -0.03, hip: [-6, 91, -3], head: [2, -4, 0], lh: [2, 114, 26], rh: [-9, 146, 22], lSh: 7, lElb: 0, rElb: 0, lRoll: 1.2, rRoll: 0.4 }),
-  peekaboo: P({ yaw: 0.35, hipYaw: 0.45, lean: 0.24, hip: [-3, 86, 0], head: [0, -7, 4], lh: [6, 145, 43], rh: [-6, 145, 41], lElb: 0, rElb: 0, lRoll: 0.15, rRoll: 0.15 }),
-  long: P({ yaw: 0.72, lean: 0.07, head: [0, -3, 2], lh: [6, 143, 62], rh: [-8, 145, 27], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
+  philly: P({ yaw: 0.88, hipYaw: 0.85, lean: 0.05, tilt: -0.03, hip: [-6, 91, -3], head: [2, -4, 0], lh: [2, 114, 26], rh: [-13, 141, 14], lSh: 7, lElb: 0, rElb: 0, lRoll: 1.2, rRoll: 0.4 }),
+  peekaboo: P({ yaw: 0.35, hipYaw: 0.45, lean: 0.24, hip: [-3, 86, 0], head: [0, -7, 4], lh: [6, 140, 35], rh: [-12, 140, 33], lElb: 0, rElb: 0, lRoll: 0.15, rRoll: 0.15 }),
+  long: P({ yaw: 0.72, lean: 0.07, head: [0, -3, 2], lh: [6, 143, 62], rh: [-14, 142, 19], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
   crossarm: P({ yaw: 0.78, lean: 0.12, head: [0, -5, 2], lh: [0, 125, 34], rh: [-4, 148, 27], lElb: 0.35, rElb: 0.1, lRoll: 1.3, rRoll: 0.5 }),
   // Cuban: relaxed, hands a little lower, more upright, ready to move.
-  cuban: P({ yaw: 0.62, lean: 0.03, head: [0, -2, 2], lh: [10, 133, 42], rh: [-7, 142, 29], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
+  cuban: P({ yaw: 0.62, lean: 0.03, head: [0, -2, 2], lh: [12, 132, 38], rh: [-14, 141, 20], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
   // Mitt holder: square-ish, mitts up in front of the chest, ready to present.
-  // a pad man's ready position: mitts up by his own face, close together, elbows soft
-  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [11.5, 145, 29], rh: [-12, 145, 28], lElb: 0.2, rElb: 0.2 }),
+  // a pad man's ready position: mitts up either side of his face, about shoulder width apart (centres
+  // ~36 cm), facing the boxer, elbows tucked to the ribs
+  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [15, 147, 29], rh: [-21, 147, 28], lElb: 0.2, rElb: 0.2 }),
   neutral: P({ yaw: 0.15, hipYaw: 0.15, lean: 0.02, hip: [0, 93, 0], head: [0, 0, 0], lh: [20, 96, 10], rh: [-20, 96, 10], lf: [10, 0, 6], rf: [-10, 0, -6], lfa: 0.1, rfa: 0.1, lElb: 0.1, rElb: 0.1 }),
 };
 

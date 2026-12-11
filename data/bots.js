@@ -300,3 +300,9 @@ export const SPAR_SHOUTS = {
   clinch: 'Clinch! Hands free, step out and turn!', makeLead: 'Make him lead. Counter.', stayLong: 'Stay long, use the jab.', inside: 'Get inside and work.',
   doubleJab: 'Double jab, then go!', exhale: 'Exhale on your punches.', chin: 'Chin down!', feintGo: 'Feint, then go.', breakOut: 'Break! Step out and reset.',
 };
+
+// The punches you can let him throw in sparring (Any = his natural game).
+export const SPAR_PUNCHES = [
+  ['1', 'Jab'], ['2', 'Cross'], ['3', 'Lead hook'], ['4', 'Rear hook'], ['5', 'Lead uppercut'], ['6', 'Rear uppercut'],
+  ['1b', 'Jab to the body'], ['2b', 'Cross to the body'], ['3b', 'Lead hook to the body'], ['4b', 'Rear hook to the body'], ['5b', 'Lead uppercut to the body'], ['6b', 'Rear uppercut to the body'],
+];

@@ -34,7 +34,9 @@ const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE
 const tmpM = new THREE.Matrix4();
 
 export const CAM_BACK_3D = 60;
-const FP_HAND_BIAS = { lead: [12, -18, 7], rear: [-12, -17, 9] };
+// first person: the guard sits lower, a little wider and further out than in the demos, so the gloves frame
+// the bottom corners of the view (visible, never in the way)
+const FP_HAND_BIAS = { lead: [7, -13, 13], rear: [-6, -12, 15] };
 
 // ---------- procedural textures ----------
 function canvasTex(w, h, draw, repeat) {
@@ -662,6 +664,21 @@ function disposeTree(g) {
   g.traverse((o) => { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); });
 }
 
+// an actor drawn at an extra offset { off: [x, z, rot], step } (world), with his feet stepping it
+function shiftActor(track, cs, t, S) {
+  const r0 = cs.root;
+  const at = (o) => ({ x: r0.x + o[0], z: r0.z + o[1], rot: r0.rot + o[2] });
+  const root = { ...r0, ...at(S.off) };
+  let pose = cs.pose;
+  if (S.step && !(r0.stepU >= 0)) {
+    pose = { ...pose };
+    for (const k of ['lf', 'rf']) pose[k] = pose[k].slice();
+    root.stepU = S.step.u;
+    track._plantFeet(pose, t, root, { t0: S.step.t0, dur: S.step.dur, lift: 5, from: at(S.step.from), to: at(S.step.to) });
+  }
+  return { ...cs, pose, root };
+}
+
 export class Stage3D {
   constructor(canvas, opts = {}) {
     this.low = !!opts.lowPower;
@@ -854,7 +871,9 @@ export class Stage3D {
     const coach = this.person('coach', o.coachStyle);
     if (coach.setMouth) coach.setMouth(o.mouth || 0);
     coach.setVisible(true);
-    const cs = sc.coach.poseAt(t);
+    let cs = sc.coach.poseAt(t);
+    // camera tracking: the coach keeps square in front of where I really am, stepping it like a person
+    if (o.coachShift) cs = shiftActor(sc.coach, cs, t, o.coachShift);
     let cJ = toWorld(localJoints(cs.pose), cs.root);
     const real = !(this.low || this.classic);
     // in first person the guard sits a little lower and wider than in the demos, so you can see past your gloves
@@ -864,7 +883,22 @@ export class Stage3D {
     // camera tracking: my real body drives the boxer I see through
     if (o.live) {
       const lp = o.live(ms.pose);
-      if (lp) ms = { ...ms, pose: lp.pose, root: offsetRoot(ms.root, lp.root) };
+      if (lp) {
+        // my real hands drive the gloves, held in the same lower, wider first-person guard as the drills so
+        // the gloves frame the view instead of filling it; a punch going out takes the full line to the target
+        if (real) {
+          const B = o.handBias || FP_HAND_BIAS, leadK = mirror ? 'rh' : 'lh', sx = mirror ? -1 : 1;
+          const P = { ...lp.pose };
+          for (const k of ['lh', 'rh']) {
+            if (!P[k] || !ms.pose[k]) continue;
+            const b = k === leadK ? B.lead : B.rear;
+            const out = Math.max(0, Math.min(1, (P[k][2] - ms.pose[k][2]) / 35));
+            P[k] = [P[k][0] + b[0] * sx * (1 - out), P[k][1] + b[1] * (1 - out), P[k][2]];
+          }
+          lp.pose = P;
+        }
+        ms = { ...ms, pose: lp.pose, root: offsetRoot(ms.root, lp.root) };
+      }
     }
     const mJ = toWorld(localJoints(ms.pose), ms.root);
     const rawC = cJ;
@@ -876,7 +910,7 @@ export class Stage3D {
       if (this.myArms) this.myArms.group.visible = false;
       this._drive(me, mJ, ms.root, {}, ms.pose, mirror, rawC.head);
       const H = me.frames.head;
-      const back = o.camBack ?? 4;
+      const back = o.camBack ?? 12;
       let eye = [0, 1, 2].map((i) => H.o[i] + H.Y[i] * 1.3 + H.Z[i] * (7.5 - back));
       eye[1] -= sc.me.bounceAt(t) * 0.6; // a steadier view than the head itself
       let tgt = [rawC.head[0], rawC.head[1] - (o.lookDrop ?? 8), rawC.head[2]];

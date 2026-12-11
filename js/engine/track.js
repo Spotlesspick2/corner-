@@ -238,8 +238,8 @@ export class Track {
   }
 
   // Feet stay where they are on the floor until it is their turn to step.
-  _plantFeet(pose, t, root) {
-    const mv = this._moveAt(t);
+  // mv: the root move being stepped (by default the one at time t); a follower's extra step can pass its own
+  _plantFeet(pose, t, root, mv = this._moveAt(t)) {
     if (!(mv.dur > 0)) return;
     const u = root.stepU;
     const b0 = this.baseAt(mv.t0), b1 = this.baseAt(mv.t0 + mv.dur - 1e-6);

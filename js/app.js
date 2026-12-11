@@ -103,6 +103,7 @@ function openPlayer(opts, fallbackHref, Kind = Player) {
     onClose: (reason) => {
       player = null;
       if (reason === 'replace') return;
+      if (reloadWanted && !(reason && reason.startsWith('next:'))) { reloadWanted = false; setTimeout(reloadForUpdate, 300); }
       if (reason && reason.startsWith('next:')) { location.replace('#/play/' + reason.slice(5)); return; }
       if (cameFromApp && lastViewRoute) history.back();
       else location.replace(fallbackHref);
@@ -110,6 +111,9 @@ function openPlayer(opts, fallbackHref, Kind = Player) {
   });
   player.open();
 }
+
+// ?debug: lets the test scripts look at the running player
+if (/[?&]debug\b/.test(location.search)) window.__corner = { get player() { return player; } };
 
 function route() {
   navCount++;
@@ -162,7 +166,8 @@ function route() {
   if (a === 'spar' && b) {
     if (!lastViewRoute) renderView(V.viewModule('bots'));
     const set = S.settings();
-    const spar = { botId: b, tier: params.get('tier') || set.sparTier || 'national', session: params.get('session') || set.sparSession || 'competition', guard: params.get('guard') === 'philly' ? 'philly' : 'high' };
+    const spar = { botId: b, tier: params.get('tier') || set.sparTier || 'national', session: params.get('session') || set.sparSession || 'competition', guard: params.get('guard') === 'philly' ? 'philly' : 'high',
+      punches: (params.get('p') || '').split(',').filter((x) => /^[1-6]b?$/.test(x)) };
     // the sparring player (and the fight brain) load only when you spar
     import('./player/spar.js').then(({ SparPlayer }) => {
       if (location.hash.slice(2).split('?')[0] !== 'spar/' + b) return;
@@ -260,8 +265,26 @@ const brand = $('.brand');
 brand.replaceChildren(icon('glove', '#e0353f'), h('span', { class: 'word' }, 'CORNER'));
 
 // ---------- offline ----------
+// A new version installs itself in the background and takes over at once; the page then reloads to run it,
+// straight away, or as soon as the drill on screen closes (never in the middle of a round).
+let reloadWanted = false;
+const reloadForUpdate = () => {
+  if (player) { reloadWanted = true; return; }
+  try { sessionStorage.setItem('corner-updated', '1'); } catch (e) { /* private mode */ }
+  location.reload();
+};
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* offline support unavailable */ }); });
+  const hadController = !!navigator.serviceWorker.controller; // not on the very first visit
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadForUpdate(); });
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const check = () => reg.update().catch(() => { /* offline */ });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(check, 30 * 60 * 1000);
+      window.__cornerCheckUpdate = check;
+    }).catch(() => { /* offline support unavailable */ });
+  });
 }
+try { if (sessionStorage.getItem('corner-updated')) { sessionStorage.removeItem('corner-updated'); setTimeout(() => toast('Updated to the latest version.'), 600); } } catch (e) { /* private mode */ }
 
 route();

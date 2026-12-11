@@ -325,8 +325,8 @@ body.tv .studio .st-cap { font-size: 44px; }
 .scorecard .tips li { margin: 6px 0; }
 
 /* ---------- sparring ---------- */
-.ring-map { position: absolute; right: 10px; bottom: calc(128px + env(safe-area-inset-bottom, 0px)); width: 96px; height: 96px; z-index: 6; pointer-events: none; opacity: .9; }
-.player.audio .ring-map { display: none; }
+.player canvas.ring-map { position: absolute; inset: auto; right: 10px; bottom: calc(128px + env(safe-area-inset-bottom, 0px)); width: 96px; height: 96px; z-index: 6; pointer-events: none; opacity: .9; }
+.player.audio canvas.ring-map { display: none; }
 .p-panel.wide { width: min(900px, 100%); }
 .sgrid { display: grid; gap: 6px; margin: 10px 0; }
 .srow { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.05); font-size: 16px; }

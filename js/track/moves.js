@@ -13,11 +13,17 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const d3 = (a, b) => len(sub(a, b));
 const w3 = (p) => [p.x, p.y, p.z];
+const mid3 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const angle = (a, b, c) => { // angle at b, degrees
   const u = sub(a, b), v = sub(c, b);
   const k = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / ((len(u) * len(v)) || 1);
   return (Math.acos(Math.max(-1, Math.min(1, k))) * 180) / Math.PI;
 };
+
+// Points that move with the head and trunk (not the arms): nose, eyes, ears, shoulders, hips.
+const FIT = [0, 2, 5, 7, 8, 11, 12, 23, 24];
+const FOCAL = 0.71; // a phone front camera sees about 70 degrees top to bottom: focal length in picture heights
 
 const PAIRS = [[1, 4], [2, 5], [3, 6], [7, 8], [9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]];
 function swapLR(a) {
@@ -27,8 +33,9 @@ function swapLR(a) {
 }
 
 export class MoveAnalyser {
-  constructor({ southpaw = false, aspect = 0.75 } = {}) {
+  constructor({ southpaw = false, aspect = 0.75, mode = 'upper' } = {}) {
     this.lead = southpaw ? 'r' : 'l';
+    this.mode = mode === 'full' ? 'full' : 'upper'; // upper body only, or the whole body with the feet
     this.aspect = aspect; // video width / height, so image x and y are in the same units
     this.frames = [];
     this.punches = [];
@@ -57,6 +64,17 @@ export class MoveAnalyser {
     const hipMid = hipsOk ? [(lm[23].x + lm[24].x) / 2 * this.aspect, (lm[23].y + lm[24].y) / 2] : [shMid[0], shMid[1] + sw * 1.35];
     const shW = [(wl[11].x + wl[12].x) / 2, (wl[11].y + wl[12].y) / 2, (wl[11].z + wl[12].z) / 2];
     const f = { t, nose, sw, shMid, hipMid, hipsOk, torso: Math.max(sw * 0.8, hipMid[1] - shMid[1]), arms: {} };
+    // world points for motion capture, and how far the shoulders are turned from square to the camera
+    f.w = { nose: w3(wl[0]), ls: w3(wl[11]), rs: w3(wl[12]), le: w3(wl[13]), re: w3(wl[14]), lh: w3(wl[23]), rh: w3(wl[24]), la: w3(wl[27] || wl[23]), ra: w3(wl[28] || wl[24]) };
+    f.shYaw = Math.atan2(-(f.w.ls[2] - f.w.rs[2]), f.w.ls[0] - f.w.rs[0]);
+    f.hipYaw = Math.atan2(-(f.w.lh[2] - f.w.rh[2]), f.w.lh[0] - f.w.rh[0]);
+    f.swc = sw / Math.max(0.5, Math.abs(Math.cos(f.shYaw)));
+    f.torsoX = shMid[0];
+    // How big I look: fit the picture to the tracker's 3D body over the head and trunk points. Turning the
+    // shoulders shrinks both the same way, so this only changes when I really get closer or further away.
+    f.fit = this.fitScale(lm, wl);
+    f.anklesOk = lm.length > 28 && vis(27) && vis(28);
+    f.ankMid = f.anklesOk ? [(lm[27].x + lm[28].x) / 2 * this.aspect, (lm[27].y + lm[28].y) / 2] : null;
     for (const s of ['l', 'r']) {
       const A = ARM[s];
       const sh = w3(wl[A.sh]), el = w3(wl[A.el]), wr = w3(wl[A.wr]);
@@ -75,13 +93,37 @@ export class MoveAnalyser {
     if (!this.base) { this.calibrate(f); return; }
     this.trackGuard(f);
     for (const s of ['l', 'r']) this.trackArm(s, f);
+    this.capture(f);
+  }
+
+  fitScale(lm, wl) {
+    const P = [], Q = [];
+    for (const i of FIT) {
+      if ((lm[i].visibility ?? 1) < 0.5 || !wl[i]) continue;
+      P.push([lm[i].x * this.aspect, lm[i].y]); Q.push([wl[i].x, wl[i].y]);
+    }
+    if (P.length < 5) return null;
+    const c = (A) => [A.reduce((a, x) => a + x[0], 0) / A.length, A.reduce((a, x) => a + x[1], 0) / A.length];
+    const pc = c(P), qc = c(Q);
+    let num = 0, den = 0;
+    for (let k = 0; k < P.length; k++) {
+      const px = P[k][0] - pc[0], py = P[k][1] - pc[1], qx = Q[k][0] - qc[0], qy = Q[k][1] - qc[1];
+      num += px * qx + py * qy; den += qx * qx + qy * qy;
+    }
+    if (den < 1e-4 || num <= 0) return null;
+    const s = num / den; // picture heights per metre
+    // where my body is across the picture: the hips if seen (a slip moves the shoulders, not the hips)
+    const hips = (lm[23].visibility ?? 1) > 0.5 && (lm[24].visibility ?? 1) > 0.5;
+    const x = hips ? (lm[23].x + lm[24].x) / 2 * this.aspect : (lm[11].x + lm[12].x) / 2 * this.aspect;
+    return { s, x, hips, Z: FOCAL / s };
   }
 
   // The first steady second in guard sets the baseline: where your head and hands live.
   calibrate(f) {
     const handsUp = ['l', 'r'].every((s) => f.arms[s].ok && f.arms[s].wr2[1] < f.shMid[1] + f.sw * 0.35);
     const still = this.calib.length && Math.hypot(f.nose[0] - this.calib[this.calib.length - 1].nose[0], f.nose[1] - this.calib[this.calib.length - 1].nose[1]) < f.sw * 0.25;
-    if (!handsUp || (this.calib.length && !still)) { this.bad = (this.bad || 0) + 1; if (this.bad > 2) this.calib = []; return; }
+    const feetOk = this.mode !== 'full' || f.anklesOk;
+    if (!handsUp || !feetOk || (this.calib.length && !still)) { this.bad = (this.bad || 0) + 1; if (this.bad > 2) this.calib = []; return; }
     this.bad = 0;
     this.calib.push(f);
     if (this.calib.length < 8) return;
@@ -98,42 +140,143 @@ export class MoveAnalyser {
       head: [avg((x) => (x.nose[0] - x.hipMid[0]) / x.sw), avg((x) => (x.nose[1] - x.hipMid[1]) / x.sw)],
       hip: [avg((x) => x.hipMid[0]), avg((x) => x.hipMid[1])],
     };
+    // motion-capture baseline
+    const B = this.base, C = this.calib;
+    const avg3 = (fn) => [0, 1, 2].map((k) => avg((x) => fn(x)[k]));
+    const swW = avg((x) => Math.hypot(...sub(x.w.ls, x.w.rs))); // my shoulder width, metres
+    B.swCm = Math.max(28, Math.min(48, swW * 100));
+    B.scale = 40 / B.swCm; // his shoulders are 40 cm apart
+    B.yaw = avg((x) => x.shYaw);
+    B.hipYaw = C.every((x) => x.hipsOk) ? avg((x) => x.hipYaw) : null;
+    B.head = avg3((x) => sub(x.w.nose, mid3(x.w.ls, x.w.rs)));
+    B.elDrop = { l: avg((x) => (x.w.le[1] - x.w.ls[1]) * 100), r: avg((x) => (x.w.re[1] - x.w.rs[1]) * 100) };
+    B.torsoLen = avg((x) => Math.hypot(...sub(mid3(x.w.ls, x.w.rs), mid3(x.w.lh, x.w.rh))));
+    B.torsoX = avg((x) => x.torsoX);
+    B.swc = avg((x) => x.swc);
+    // how far away I am: a phone's front camera sees about 70 degrees top to bottom
+    B.D0 = Math.max(90, Math.min(600, (FOCAL * B.swCm) / Math.max(0.02, B.swc)));
+    const fits = C.map((x) => x.fit).filter(Boolean);
+    B.fit = fits.length >= 4 ? { Z: fits.reduce((a, x) => a + x.Z, 0) / fits.length, x: fits.reduce((a, x) => a + x.x, 0) / fits.length, s: fits.reduce((a, x) => a + x.s, 0) / fits.length } : null;
+    const feet = C.every((x) => x.anklesOk);
+    B.ank = feet ? [avg((x) => x.ankMid[0]), avg((x) => x.ankMid[1])] : null;
+    B.ankY = feet ? B.ank[1] : null;
+    B.feet = feet ? { l: avg3((x) => sub(x.w.la, mid3(x.w.la, x.w.ra))), r: avg3((x) => sub(x.w.ra, mid3(x.w.la, x.w.ra))), hip: avg3((x) => sub(mid3(x.w.lh, x.w.rh), mid3(x.w.la, x.w.ra))) } : null;
+    this.root = null;
     this.live = null;
   }
   get ready() { return !!this.base; }
   recalibrate() { this.base = null; this.calib = []; this.live = null; }
 
-  // Where my body is right now compared with my calibrated guard, for driving the on-screen boxer.
-  // Local axes in cm: x = my own left, y = up, z = forward (towards the camera and the coach).
-  liveBody() {
-    const f = this.frames[this.frames.length - 1];
-    if (!f || !this.base) return null;
-    const B = this.base, SW = 40; // a shoulder width is about 40 cm
-    const out = { hand: {}, ext: {} };
+  // ---------- MOTION CAPTURE: my body drives the boxer I play as ----------
+  // Called on every tracker frame. Everything is measured from the calibrated guard and kept in
+  // this.live (cm, my own frame: x = my left, y = up, z = forward toward the camera):
+  //  hand[l|r]  where each wrist is, from the middle of my shoulders (absolute, so his hands are where mine are)
+  //  handZ      how far each wrist has moved toward the camera since calibration
+  //  ext, elbowUp, yaw / hipYaw (torso and hip turn), head (head movement), crouch, feet, root (my steps).
+  // Steps (root) never come from punches or slips: the root only moves when the whole body (or the feet,
+  // in full-body mode) moves outside a dead zone, never while a punch is in the air, and never in one frame.
+  capture(f) {
+    const B = this.base;
+    const C = 100; // metres to cm
+    const W = f.w;
+    const shM = mid3(W.ls, W.rs);
+    const my = (a) => [a[0] * C, -a[1] * C, -a[2] * C]; // MediaPipe world (x right in the picture = my left, y down, z away) -> mine
+    const out = { hand: {}, handZ: {}, ext: {}, elbowUp: {}, scale: B.scale, mode: this.mode };
     for (const s of ['l', 'r']) {
       const a = f.arms[s];
-      if (!a.ok) { out.hand[s] = this.live ? this.live.hand[s] : [0, 0, 0]; out.ext[s] = 0; continue; }
-      const d = sub(a.rw, B.rw[s]);
-      out.hand[s] = [d[0] * 100, -d[1] * 100, -d[2] * 100];
+      const prev = this.live ? this.live : null;
+      if (!a.ok) { out.hand[s] = prev ? prev.hand[s] : my(B.rw[s]); out.handZ[s] = prev ? prev.handZ[s] : 0; out.ext[s] = 0; out.elbowUp[s] = 0; continue; }
+      out.hand[s] = my(a.rw);
+      out.handZ[s] = (-(a.rw[2] - B.rw[s][2])) * C;
       out.ext[s] = Math.max(0, Math.min(1, (a.ext - B.ext[s]) / Math.max(0.15, 0.97 - B.ext[s])));
+      // elbow lifted toward shoulder height = a hook
+      const sh = s === 'l' ? W.ls : W.rs, el = s === 'l' ? W.le : W.re;
+      const drop = (el[1] - sh[1]) * C; // cm the elbow hangs below the shoulder
+      out.elbowUp[s] = Math.max(0, Math.min(1, (B.elDrop[s] - drop) / Math.max(10, B.elDrop[s] * 0.8)));
     }
-    const hx = ((f.nose[0] - f.hipMid[0]) / f.sw - B.head[0]) * SW;
-    const hy = -((f.nose[1] - f.hipMid[1]) / f.sw - B.head[1]) * SW;
-    out.head = [hx, hy];
-    const lat = ((f.hipMid[0] - B.hip[0]) / B.sw) * SW;
-    const back = Math.max(-80, Math.min(120, 220 * (B.sw / f.sw - 1)));
-    out.root = [lat, -back];
-    // light smoothing: steady guard, quick punches
-    const k = 0.55;
-    if (this.live) {
-      const mix = (a, b, kk = k) => a.map((v, i) => b[i] + (v - b[i]) * kk);
-      for (const s of ['l', 'r']) { out.hand[s] = mix(out.hand[s], this.live.hand[s], 0.75); out.ext[s] = this.live.ext[s] + (out.ext[s] - this.live.ext[s]) * 0.75; }
-      out.head = mix(out.head, this.live.head);
-      out.root = mix(out.root, this.live.root, 0.3);
+    out.yaw = wrapA(f.shYaw - B.yaw);
+    out.hipYaw = f.hipsOk && B.hipYaw !== null ? wrapA(f.hipYaw - B.hipYaw) : out.yaw * 0.6;
+    const head = sub(W.nose, shM);
+    out.head = my(sub(head, B.head));
+    // crouch: shoulders dropping toward the hips (world) = knees bending
+    out.crouch = f.hipsOk ? Math.max(-6, Math.min(30, (B.torsoLen - Math.hypot(...sub(shM, mid3(W.lh, W.rh)))) * C)) : 0;
+    // feet (full body): each ankle from the middle of the ankles, and the hips over them
+    if (this.mode === 'full' && f.anklesOk && B.feet) {
+      const am = mid3(W.la, W.ra);
+      out.feet = { l: my(sub(sub(W.la, am), B.feet.l)), r: my(sub(sub(W.ra, am), B.feet.r)), hip: my(sub(sub(mid3(W.lh, W.rh), am), B.feet.hip)) };
+    }
+    out.root = this.trackRoot(f);
+    // light smoothing: quick punches, steady guard
+    const L = this.live;
+    if (L) {
+      const mix = (a, b, k) => a.map((x, i) => b[i] + (x - b[i]) * k);
+      for (const s of ['l', 'r']) { out.hand[s] = mix(out.hand[s], L.hand[s], 0.8); out.handZ[s] = L.handZ[s] + (out.handZ[s] - L.handZ[s]) * 0.8; out.ext[s] = L.ext[s] + (out.ext[s] - L.ext[s]) * 0.8; out.elbowUp[s] = L.elbowUp[s] + (out.elbowUp[s] - L.elbowUp[s]) * 0.6; }
+      out.head = mix(out.head, L.head, 0.6);
+      out.yaw = L.yaw + (out.yaw - L.yaw) * 0.7;
+      out.hipYaw = L.hipYaw + (out.hipYaw - L.hipYaw) * 0.6;
+      out.crouch = L.crouch + (out.crouch - L.crouch) * 0.4;
+      if (out.feet && L.feet) for (const k of ['l', 'r', 'hip']) out.feet[k] = mix(out.feet[k], L.feet[k], 0.5);
     }
     this.live = out;
-    return out;
   }
+  // My steps: [left/right, forward/back] in cm from where I calibrated.
+  trackRoot(f) {
+    const B = this.base, R = this.root || (this.root = { pos: [0, 0], hist: [], since: [null, null] });
+    const full = this.mode === 'full' && f.anklesOk && B.ank;
+    const cx = this.aspect / 2;
+    // the measurement, in cm
+    let lat = null, depth = null;
+    if (f.fit && B.fit) {
+      const Z = Math.max(0.6, Math.min(8, f.fit.Z));
+      depth = (B.fit.Z - Z) * 100; // + = closer to the camera = forward
+      // sideways: how far off the middle of the picture, at the distance I am now
+      lat = ((f.fit.x - cx) / f.fit.s - (B.fit.x - cx) / B.fit.s) * 100;
+    } else {
+      lat = ((f.torsoX - B.torsoX) / B.sw) * B.swCm;
+      depth = B.D0 - B.D0 * (B.swc / f.swc);
+    }
+    if (full) {
+      const s = f.fit ? f.fit.s : B.sw / (B.swCm / 100);
+      lat = (((f.ankMid[0] - cx) / s) - ((B.ank[0] - cx) / (B.fit ? B.fit.s : s))) * 100;
+      if (B.ankY !== null && Math.abs(B.ankY - 0.5) > 0.12 && Math.abs(f.ankMid[1] - 0.5) > 0.06) {
+        // feet on the floor: lower in the picture = closer (camera roughly level)
+        const D = (B.fit ? B.fit.Z * 100 : B.D0);
+        depth = D - D * ((B.ankY - 0.5) / (f.ankMid[1] - 0.5));
+      }
+    }
+    R.meas = [lat, depth, f.shYaw, f.fit ? f.fit.Z : 0];
+    // a punch in the air (or just back) freezes the feet: punches turn and lean the body, they are not steps
+    const punching = ['l', 'r'].some((s) => this.arm[s].state === 'out') || f.t - (this.lastPunchT || -9) < 0.3;
+    if (punching) { R.since = [null, null]; R.moving = [false, false]; return R.pos.slice(); }
+    R.hist.push([lat, depth, f.t]);
+    while (R.hist.length > 9 || (R.hist.length > 3 && R.hist[0][2] < f.t - 0.45)) R.hist.shift();
+    if (R.hist.length < 3) return R.pos.slice();
+    const med = (k) => R.hist.map((x) => x[k]).sort((a, b) => a - b)[R.hist.length >> 1];
+    // a step only counts when I am outside the dead zone and stay there for a moment: a real step lands
+    // and holds, a lean or a wobble in the tracker comes straight back
+    const band = full ? [5, 9] : [9, 16], hold = full ? [0.1, 0.14] : [0.16, 0.24];
+    // once a step is confirmed I follow it all the way to where it landed, then the dead zone starts again there
+    const tgt = R.pos.slice();
+    R.moving = R.moving || [false, false];
+    for (const k of [0, 1]) {
+      const m = med(k), d = m - R.pos[k];
+      if (R.moving[k]) { tgt[k] = m; if (Math.abs(d) < 2.5) R.moving[k] = false; continue; }
+      if (Math.abs(d) <= band[k]) { R.since[k] = null; continue; }
+      if (R.since[k] === null) R.since[k] = f.t;
+      if (f.t - R.since[k] >= hold[k]) { R.moving[k] = true; R.since[k] = null; tgt[k] = m; }
+    }
+    // no teleports: a real step covers at most ~2.5 m/s
+    const dt = Math.max(0.016, Math.min(0.2, f.t - (R.t ?? f.t - 0.033)));
+    R.t = f.t;
+    for (const k of [0, 1]) {
+      const d = tgt[k] - R.pos[k], m = 250 * dt;
+      R.pos[k] += Math.max(-m, Math.min(m, d * 0.6));
+    }
+    R.pos[0] = Math.max(-220, Math.min(220, R.pos[0]));
+    R.pos[1] = Math.max(-160, Math.min(140, R.pos[1]));
+    return R.pos.slice();
+  }
+  liveBody() { return this.base ? this.live || null : null; }
   visible(t) { return t - this.lastSeen < 0.4; }
 
   rel(f, s) { const w = f.arms[s].wr2; return [(w[0] - f.nose[0]) / f.sw - this.base.wr[s][0], (w[1] - f.nose[1]) / f.sw - this.base.wr[s][1]]; }
@@ -171,6 +314,7 @@ export class MoveAnalyser {
       if (home || f.t - a.t0 > 0.9) {
         this.emitPunch(s, a, f.t);
         a.state = 'idle';
+        this.lastPunchT = f.t;
       }
     }
   }

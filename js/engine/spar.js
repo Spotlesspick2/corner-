@@ -57,7 +57,9 @@ export function spaceBehind(me, other) {
 const inCorner = (p) => Math.abs(p.x) > LIMIT - 60 && Math.abs(p.z) > LIMIT - 60;
 
 export class Fight {
-  constructor({ botId, tier, guard = 'high', rng, ghost = false, labelsOff = false, callMistakes = true, scene = null }) {
+  constructor({ botId, tier, guard = 'high', rng, ghost = false, labelsOff = false, callMistakes = true, scene = null, punches = null }) {
+    // the punches he may throw: null = anything (his natural game), else a list like ['1', '2', '3b']
+    this.allowed = punches && punches.length ? new Set(punches) : null;
     this.bot = BOTS[botId] || BOTS.hlynenko;
     this.brain = BRAINS[this.bot.id];
     this.tier = tierOf(tier);
@@ -69,7 +71,7 @@ export class Fight {
     this.myGuard = guard === 'philly' ? 'philly' : 'high';
     this.botG = guardPose(this.bot.guard); // his guard in his own (orthodox) frame
     const base = this.southpaw ? mirrorPose(this.botG) : this.botG;
-    const start = this.brain.range;
+    const start = Math.max(160, this.brain.range); // the opening bell: centre of the ring, out of range
     this.sc = scene || createScene({ guard: this.myGuard, coachPose: base, coachBase: this.bot.guard,
       myRoot: { x: 0, z: start / 2, rot: Math.PI }, coachRoot: { x: 0, z: -start / 2, rot: 0 } });
     this.stats = { ...newStats(), rounds: [] };
@@ -194,7 +196,7 @@ export class Fight {
     const B = clampPos(botTo || b0), M = clampPos(meTo || m0);
     // never closer than a clinch, never further than a big step out of range
     const d = Math.hypot(M.x - B.x, M.z - B.z);
-    if (d < 55) { const f = 55 / (d || 1); M.x = B.x + (M.x - B.x) * f; M.z = B.z + (M.z - B.z) * f; }
+    if (d < 74) { const f = 74 / (d || 1); M.x = B.x + (M.x - B.x) * f; M.z = B.z + (M.z - B.z) * f; }
     const Bf = clampPos(B), Mf = clampPos(M);
     Bf.rot = near(b0.rot, faceRot(Bf, Mf));
     Mf.rot = near(m0.rot, faceRot(Mf, Bf));
@@ -289,11 +291,40 @@ export class Fight {
   }
 
   // ---------- his attacks ----------
+  // ---------- the punches you let him throw ----------
+  // His own combination if every punch in it is allowed; else the allowed part of it ("1-2-3" with only
+  // 1 and 2 ticked is "1-2"); else a new one made of allowed punches. null = nothing he can throw.
+  allowCombo(c) {
+    if (!this.allowed) return c;
+    const ps = c.split('-');
+    if (ps.every((p) => this.allowed.has(p))) return c;
+    const kept = ps.filter((p) => this.allowed.has(p));
+    if (kept.length && this.rng.chance(0.6)) return kept.join('-');
+    return this.makeCombo(ps.length);
+  }
+  makeCombo(n) {
+    const pool = [...this.allowed];
+    if (!pool.length) return null;
+    const lead = (p) => ['1', '3', '5'].includes(p[0]);
+    n = Math.max(1, Math.min(n || this.rng.int(1, 3), this.tier.maxCombo));
+    const out = [this.rng.pick(pool.filter((p) => p[0] === '1').length && this.rng.chance(0.5) ? pool.filter((p) => p[0] === '1') : pool)];
+    while (out.length < n) {
+      // real combinations swap hands: the next punch comes off the other hand when it can
+      const other = pool.filter((p) => lead(p) !== lead(out[out.length - 1]));
+      out.push(this.rng.pick(other.length && this.rng.chance(0.85) ? other : pool));
+    }
+    return out.join('-');
+  }
   comboFor(s) {
     const B = this.brain, T = this.tier;
     const r = s.dist < 118 ? 'inside' : s.dist < 165 ? 'mid' : 'outside';
     let list = B.attacks[r] || B.attacks.mid;
     list = list.filter((c) => c.split('-').length <= T.maxCombo);
+    if (this.allowed) {
+      const ok = list.filter((c) => c.split('-').every((p) => this.allowed.has(p)));
+      if (ok.length && this.rng.chance(0.7)) list = ok;
+      else return this.allowCombo(this.rng.pick(list.length ? list : ['1-2'])) || '1';
+    }
     if (!list.length) list = ['1'];
     // last round of a competition: more and longer combinations
     let c = this.rng.pick(list);
@@ -312,6 +343,8 @@ export class Fight {
   // his combination at me. o: { counter, mistake }
   hisAttack(t, combo, o = {}) {
     const sc = this.sc, me = sc.me, bot = sc.coach, T = this.tier, B = this.brain;
+    combo = this.allowCombo(combo);
+    if (!combo) return t + 0.3;
     const ps = combo.split('-');
     this.roundLog.push('A:' + combo);
     const react = (T.reaction / Math.min(1.3, Math.max(0.85, this.aggr))) * (o.counter ? 0.72 : 1);

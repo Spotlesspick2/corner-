@@ -21,11 +21,12 @@ async function loadModel() {
   return modelPromise;
 }
 
-const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [0, 11], [0, 12]];
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [0, 11], [0, 12], [23, 25], [25, 27], [24, 26], [26, 28]];
 
 export class PoseTracker {
-  constructor({ southpaw = false, onStatus = null } = {}) {
+  constructor({ southpaw = false, capture = 'upper', onStatus = null } = {}) {
     this.southpaw = southpaw;
+    this.capture = capture;
     this.onStatus = onStatus || (() => {});
     this.running = false;
     this.analyser = null;
@@ -60,7 +61,7 @@ export class PoseTracker {
     this.model = await loadModel();
     await new Promise((r) => { if (video.readyState >= 2) r(); else video.onloadeddata = () => r(); });
     const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
-    this.analyser = new MoveAnalyser({ southpaw: this.southpaw, aspect });
+    this.analyser = new MoveAnalyser({ southpaw: this.southpaw, aspect, mode: this.capture });
     this.running = true;
     this.lastVideoT = -1;
     this.loop();

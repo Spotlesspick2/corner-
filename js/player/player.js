@@ -10,7 +10,8 @@ import { TIME_CALLS } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
 import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit } from '../engine/choreo.js';
 import { SessionScore } from '../track/moves.js';
-import { puppetPose } from '../track/puppet.js';
+import { puppetPose, offsetRoot } from '../track/puppet.js';
+import { Follower, angDiff } from '../track/follow.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
@@ -198,7 +199,7 @@ export class Player {
     const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
     const mouth = this.o.figure ? 0 : mouthLevel(this.coach && this.coach.id);
     if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
-    else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null });
+    else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null, coachShift: this.ghost && !this.pinMe ? this.coachFollow() : null });
   }
   dispatch() {
     const sc = this.sc;
@@ -239,6 +240,7 @@ export class Player {
     this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchLead: this.s.catchHand !== 'rear', coachBase: this.o.defence ? 'high' : undefined });
     preloadVoice(this.coach, ['one', 'two', 'three', 'four', 'five', 'six', 'one body', 'two body', 'three body', 'four body', 'slip right', 'slip left', 'roll', 'catch', 'block', 'step back', 'pivot'].map((text) => ({ text, kind: 'combo' })));
     this.st = 0; this.lastSound = -1; this.lastSpeech = -1; this.pruneAt = 0;
+    if (this.follower) this.follower.reset();
   }
 
   // ---------- DEMO ----------
@@ -406,13 +408,15 @@ export class Player {
   async startTracking() {
     if (this.tracker) return;
     const { PoseTracker } = await import('../track/pose.js');
-    this.tracker = new PoseTracker({ southpaw: this.mirror, onStatus: (m) => { this.trackMsg = m; this.subtitle(m); } });
+    this.tracker = new PoseTracker({ southpaw: this.mirror, capture: this.s.trackBody === 'full' ? 'full' : 'upper', onStatus: (m) => { this.trackMsg = m; this.subtitle(m); } });
     this.ghost = true;
     this.hits = 0;
     this.score = new SessionScore();
     this.livePose = (pose) => {
       const an = this.tracker && this.tracker.analyser;
-      return an && an.ready ? puppetPose(pose, an.liveBody(), { southpaw: this.mirror }) : null;
+      const r = an && an.ready ? puppetPose(pose, an.liveBody(), { southpaw: this.mirror }) : null;
+      if (r && this.pinMe) r.root = [0, 0]; // sparring: my steps are already in the ring position
+      return r;
     };
     try {
       await this.tracker.start(this.root);
@@ -427,6 +431,37 @@ export class Player {
     }
   }
   stopTracking() { if (this.tracker) { try { this.tracker.stop(); } catch (e) { /* */ } } this.tracker = null; }
+  // Camera tracking on the pads: when I really step, the coach steps with me a beat later, keeps square in
+  // front of me at his range and turns to face me. He never lets me walk into him.
+  coachFollow() {
+    const an = this.tracker && this.tracker.analyser;
+    const L = an && an.ready ? an.live : null;
+    if (!L || !this.sc || this.phase !== 'session') return null;
+    if (!this.follower) this.follower = new Follower({ delay: 0.26, rng: () => this.rng.next() });
+    const sx = this.mirror ? -1 : 1;
+    const me = this.sc.me.rootAt(this.st), co = this.sc.coach.rootAt(this.st);
+    const myW = offsetRoot(me, [L.root[0] * sx, L.root[1]]);
+    const f = fwdOf(me.rot);
+    const w = [myW.x - me.x, myW.z - me.z];
+    const along = w[0] * f[0] + w[1] * f[1];
+    // sideways he follows all of it; in and out he lets you come and go a little (that is your range work)
+    const keep = Math.sign(along) * Math.max(0, Math.abs(along) - 14);
+    const tx = w[0] - f[0] * along + f[0] * keep, tz = w[1] - f[1] * along + f[1] * keep;
+    const want = Math.atan2(myW.x - (co.x + tx), myW.z - (co.z + tz));
+    const r = this.follower.update(this.st, [tx, tz, angDiff(want, co.rot)]);
+    // too close: he backs off now, he does not wait
+    const px = co.x + r.off[0], pz = co.z + r.off[1];
+    const d = Math.hypot(px - myW.x, pz - myW.z);
+    const MIN = 72;
+    if (d < MIN) {
+      const k = (MIN - d) / (d || 1);
+      const push = [(px - myW.x) * k, (pz - myW.z) * k];
+      this.follower.pos[0] += push[0]; this.follower.pos[1] += push[1];
+      if (this.follower.step) { this.follower.step.to[0] += push[0]; this.follower.step.to[1] += push[1]; }
+      r.off = [r.off[0] + push[0], r.off[1] + push[1], r.off[2]];
+    }
+    return r;
+  }
   // tracker clock (seconds) of a scene time, assuming the scene runs in real time (session speed 1)
   wallOf(tScene) { return performance.now() / 1000 - (this.st - tScene); }
   onStrike(e) {
@@ -458,7 +493,7 @@ export class Player {
     const nowW = performance.now() / 1000;
     if (!an.ready) {
       if (an.visible(nowW)) this.phaseEl.textContent = 'Camera: hold your guard still for a second';
-      else this.phaseEl.textContent = 'Camera: step back until it sees you from head to hips';
+      else this.phaseEl.textContent = this.s.trackBody === 'full' ? 'Camera: step back until it sees you from head to feet' : 'Camera: step back until it sees you from head to hips';
       return;
     }
     if (this.phaseEl.textContent.startsWith('Camera')) this.phaseEl.textContent = 'Camera tracking ✓';
@@ -632,10 +667,11 @@ export class Player {
       if (rb.length) end = scheduleRep(this.sc, rb, end - 0.12, { ...opts, pace });
       this.stats.defences += rb.filter((b) => b.type === 'incoming').length;
     }
-    // walk back to the middle of the space if we have drifted
+    // a real pad-man works from wherever the last angle left you: only when we have drifted near the
+    // edge of the space do we both walk back toward the middle
     const me = this.sc.me.lastRoot(), co = this.sc.coach.lastRoot();
     const mid = [(me.x + co.x) / 2, (me.z + co.z) / 2];
-    if (Math.hypot(mid[0], mid[1] - 50) > 60) {
+    if (Math.hypot(mid[0], mid[1] - 50) > 115) {
       const dx = -mid[0] * 0.8, dz = (50 - mid[1]) * 0.8;
       this.sc.me.moveRoot(end + 0.1, 0.9, { x: me.x + dx, z: me.z + dz, rot: me.rot }, { lift: 5 });
       this.sc.coach.moveRoot(end + 0.1, 0.9, { x: co.x + dx, z: co.z + dz, rot: co.rot }, { lift: 5 });

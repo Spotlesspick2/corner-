@@ -130,8 +130,8 @@ function myMoveTarget(sc, move, root, t) {
     }
     case 'switch step': shift(4, 0); break;
     // the roll carries the feet: up on his flank, turned back in to face him
-    case 'roll out left': shift(2, 34); r.rot -= 0.28; break;
-    case 'roll out right': shift(2, -34); r.rot += 0.28; break;
+    case 'roll out left': shift(4, 30); r.rot -= 0.28; break;
+    case 'roll out right': shift(4, -30); r.rot += 0.28; break;
     default: break;
   }
   return r;
@@ -357,8 +357,10 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       let aim = worldToLocal(cRoot, aimW);
       if (b.punch[0] === '3') aim = [aim[0] + 8, aim[1], aim[2]];
       if (b.punch[0] === '4') aim = [aim[0] - 8, aim[1], aim[2]];
-      // the mitt stops at the surface, not at the centre of my head
-      aim = [aim[0], aim[1], aim[2] - 12];
+      // the mitt stops at the surface, not at the centre of my head; a straight that I catch, parry or block
+      // is met by my glove out in front of my face, so the pad man punches into the glove, not past it
+      const atGlove = b.defence && !isHook(b.punch) && /^(catch|parry|block|elbow|forearm)$/.test(b.defence);
+      aim = [aim[0], aim[1], aim[2] - (atGlove ? 33 : 12)];
       const ap = attackPose(b.punch, aim);
       const strike = isHook(b.punch) ? 0.2 : isUpper(b.punch) ? 0.19 : 0.16;
       const windDur = Math.max(0.06, Math.min(0.14, tImpact - strike - tStart));
@@ -388,6 +390,15 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           const arc = dp.arc ? (sc.switched ? mirrorPartial(dp.arc) : dp.arc) : null;
           const rise = d.startsWith('roll') ? 0.26 : 0.18;
           me.add({ t0: tImpact - rise, rise, hold: 0.12, fall: 0.22, pose, arc, ease: 'smooth', tag: 'defence', meta: { defence: d, punch: b.punch } });
+          if (d.startsWith('roll out')) {
+            // the roll carries the feet: knees bend under the punch, the feet come out to his side as I rise,
+            // and the coach turns to find me on the new angle (unless the next punch is already coming)
+            const mv0 = tImpact - 0.12, dur = 0.46;
+            me.moveRoot(mv0, dur, myMoveTarget(sc, d, me.rootAt(mv0), mv0), { lift: 4 });
+            if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: mv0, b: mv0 + dur, t0: mv0, t1: mv0 + dur + 0.5, label: 'FEET' });
+            const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
+            if (!chainedNext && !(next && next.type === 'move' && next.actor === 'me')) coachFollow(sc, mv0 + dur + 0.14, 0.42);
+          }
           sc.fp.push({ kind: 'def', defence: d, punch: b.punch, attackHand: ap.hand, catchHand: DEF_OPTS.catchLead ? 'l' : 'r', tImpact, t0: tImpact - rise, rise, hold: 0.12, fall: 0.22 });
           if (['block', 'catch', 'elbow', 'forearm', 'shell', 'parry'].includes(d)) sound(sc, tImpact, 'hitMe', { power: d === 'parry' ? 0.35 : d === 'catch' ? 0.5 : 0.65 });
           else if (d === 'shoulder roll') sound(sc, tImpact, 'graze');

@@ -49,7 +49,7 @@ export class SparPlayer extends Player {
 
   newScene() {
     this.fight = new Fight({ botId: this.bot.id, tier: this.tier.id, guard: this.sp.guard, rng: makeRng(freshSeed()),
-      ghost: !!this.ghost, labelsOff: !!this.labelsOff, callMistakes: this.s.cornerCalls !== false });
+      ghost: !!this.ghost, labelsOff: !!this.labelsOff, callMistakes: this.s.cornerCalls !== false, punches: this.sp.punches || null });
     this.sc = this.fight.sc;
     this.st = 0; this.lastSound = -1; this.lastSpeech = -1; this.pruneAt = 0;
     this.roundNo = 0;
@@ -118,7 +118,8 @@ export class SparPlayer extends Player {
     }
   }
   // both fighters walk back to the middle to start a round, and to their corners at the bell
-  toCentre() { this.walk({ x: 0, z: -this.brain.range / 2 }, { x: 0, z: this.brain.range / 2 }); }
+  // every round opens at the centre about 1.6 m apart (feeling-out range); a pressure fighter walks in from there
+  toCentre() { const d = Math.max(160, this.brain.range); this.walk({ x: 0, z: -d / 2 }, { x: 0, z: d / 2 }); }
   toCorners() { const c = LIMIT - 30; this.walk({ x: -c, z: -c }, { x: c, z: c }); }
   walk(botTo, meTo) {
     const f = this.fight, sc = this.sc;

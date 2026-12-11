@@ -4,7 +4,7 @@ import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
 import { DEF_LEVELS, DEF_PACES } from '../../data/defence.js';
-import { BOTS, BOT_ORDER, BRAINS, TIERS, SPAR_SESSIONS, STYLE_TAGS, STYLE_TIPS } from '../../data/bots.js';
+import { BOTS, BOT_ORDER, BRAINS, TIERS, SPAR_SESSIONS, STYLE_TAGS, STYLE_TIPS, SPAR_PUNCHES } from '../../data/bots.js';
 import { COACHES } from '../../data/coaches.js';
 // the coach whose voice the Settings test plays: the one swapped in for every drill, else the head coach
 const coachForTest = () => COACHES[(S.settings().coachSwap || {}).all] || COACHES.eli;
@@ -13,6 +13,7 @@ import { GLOVE_MODELS } from '../../data/gloves.js';
 import { listVoices, configureVoice, speak } from '../core/voice.js';
 import { setVolume } from '../core/audio.js';
 import { comboToNotation, looksLikeCombo } from '../content/combo.js';
+import { VERSION } from '../core/version.js';
 
 const TILE_COLORS = ['#ffb02e', '#d9ad52', '#ff6b75', '#4aa8ff', '#d9ad52', '#3ccf7a', '#4aa8ff', '#59c2ff', '#ffb02e', '#c792ff', '#ff6b75', '#3ccf7a', '#ff6b75'];
 const PHASE_NOTE = { 2: 'phase 2', 3: 'phase 3', 4: 'phase 4', 5: 'phase 5' };
@@ -153,13 +154,38 @@ function viewDefence(m) {
 // ---------------- SPARRING BOTS ----------------
 const sparOpts = () => {
   const s = S.settings();
-  return { guard: s.sparGuard === 'philly' ? 'philly' : 'high', tier: TIERS.some((t) => t.id === s.sparTier) ? s.sparTier : 'national', session: SPAR_SESSIONS[s.sparSession] ? s.sparSession : 'competition' };
+  const punches = Array.isArray(s.sparPunches) ? s.sparPunches.filter((p) => SPAR_PUNCHES.some(([k]) => k === p)) : [];
+  return { guard: s.sparGuard === 'philly' ? 'philly' : 'high', tier: TIERS.some((t) => t.id === s.sparTier) ? s.sparTier : 'national', session: SPAR_SESSIONS[s.sparSession] ? s.sparSession : 'competition', punches };
 };
-const sparHref = (id, o = sparOpts()) => `#/spar/${id}?tier=${o.tier}&session=${o.session}&guard=${o.guard}`;
+const sparHref = (id, o = sparOpts()) => `#/spar/${id}?tier=${o.tier}&session=${o.session}&guard=${o.guard}${o.punches.length ? '&p=' + o.punches.join(',') : ''}`;
 const botRecord = (id) => (S.progress().bots || {})[id] || null;
 function botFacts(b) {
   return `${b.stance === 'southpaw' ? 'Southpaw' : 'Orthodox'} · ${GUARDS[b.guard] || b.guard} · ${b.height} cm, reach ${b.reach} cm`;
 }
+// Which punches he may throw: Any (his natural game), or tick exactly the ones you want to work against.
+function punchPicker(opt, changed) {
+  const note = h('div', { class: 'muted small' });
+  const say = () => { note.textContent = opt.punches.length ? 'He throws only: ' + opt.punches.map((p) => SPAR_PUNCHES.find(([k]) => k === p)[1].toLowerCase()).join(', ') + '. His combinations use only these.' : 'Any: his natural game, everything he likes to throw.'; };
+  const save = () => { S.setSetting('sparPunches', opt.punches.slice()); say(); sync(); changed(); };
+  const anyB = h('button', { class: 'btn', onclick: () => { opt.punches = []; save(); } }, 'Any');
+  const chips = SPAR_PUNCHES.map(([k, name]) => h('button', { class: 'btn small chip', 'data-p': k, 'aria-pressed': 'false', title: name, onclick: () => {
+    const i = opt.punches.indexOf(k);
+    if (i >= 0) opt.punches.splice(i, 1); else opt.punches.push(k);
+    opt.punches.sort((a, b) => SPAR_PUNCHES.findIndex(([x]) => x === a) - SPAR_PUNCHES.findIndex(([x]) => x === b));
+    save();
+  } }, (k.endsWith('b') ? k[0] + ' body' : k) + ' · ' + name.replace(' to the body', '')));
+  const quick = [['Only 1-2s', ['1', '2']], ['Only body shots', ['1b', '2b', '3b', '4b', '5b', '6b']], ['Only hooks', ['3', '4', '3b', '4b']], ['Only straights', ['1', '2', '1b', '2b']]]
+    .map(([t, ps]) => h('button', { class: 'btn small', onclick: () => { opt.punches = ps.slice(); save(); } }, t));
+  function sync() {
+    anyB.classList.toggle('gold', !opt.punches.length);
+    chips.forEach((c) => { const on = opt.punches.includes(c.dataset.p); c.classList.toggle('gold', on); c.setAttribute('aria-pressed', String(on)); });
+  }
+  say(); sync();
+  return h('div', { class: 'setting' }, h('div', { class: 'lab' }, h('b', null, 'Punches he throws'), note),
+    h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } }, anyB, ...quick),
+    h('div', { class: 'row chips', style: { flexWrap: 'wrap', gap: '6px', marginTop: '8px' } }, ...chips));
+}
+
 function viewSpar(m) {
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'First person in the ring against an original fighter with his own style, his own habits and his own mistakes. Your corner talks to you during the rounds, gives you two instructions at every rest, and you get a full report at the end: what landed, where you got hit, his mistakes and your weaknesses.'));
@@ -180,7 +206,8 @@ function viewSpar(m) {
   el.append(
     row('His level', 'tier', TIERS.map((t) => [t.id, t.name]), (v) => TIERS.find((t) => t.id === v)?.blurb || ''),
     row('The session', 'session', Object.values(SPAR_SESSIONS).map((x) => [x.id, x.name]), (v) => SPAR_SESSIONS[v]?.blurb || ''),
-    row('My guard on screen', 'guard', [['high', 'High guard'], ['philly', 'Philly shell']]));
+    row('My guard on screen', 'guard', [['high', 'High guard'], ['philly', 'Philly shell']]),
+    punchPicker(opt, () => el.querySelectorAll('a[data-bot]').forEach((a) => { a.href = sparHref(a.dataset.bot, opt); })));
   el.append(h('h2', null, 'Pick your opponent'));
   const list = h('div', { class: 'bots' });
   for (const id of BOT_ORDER) {
@@ -559,6 +586,21 @@ export function viewSettings() {
   tmNote.textContent = tmText(s.trackMode || 'auto');
   el.append(h('div', { class: 'field' }, h('label', null, 'How you train', tmNote),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, tmBtn('auto', 'Automatic'), tmBtn('camera', 'Camera tracking'))));
+  // camera tracking: just the upper body (close, phone at chest height) or the whole body with the feet
+  const tbBtns = [];
+  const tbNote = h('small', null, '');
+  const tbText = (m) => (m === 'full'
+    ? 'Full body: stand about 3 m back so it sees you from head to feet. Your feet, knees and hips move your boxer too, and every step you take, he takes.'
+    : 'Upper body: about 2 m back, head to hips in the picture. Your hands, shoulders and head move your boxer; when your whole upper body moves sideways or in and out, he steps with you.');
+  const tbBtn = (m, label) => {
+    const b = h('button', { class: 'btn small' + ((s.trackBody || 'upper') === m ? ' gold' : ''), 'aria-pressed': String((s.trackBody || 'upper') === m),
+      onclick: () => { set('trackBody', m); tbNote.textContent = tbText(m); tbBtns.forEach(([x, v]) => { x.classList.toggle('gold', v === m); x.setAttribute('aria-pressed', String(v === m)); }); } }, label);
+    tbBtns.push([b, m]);
+    return b;
+  };
+  tbNote.textContent = tbText(s.trackBody || 'upper');
+  el.append(h('div', { class: 'field' }, h('label', null, 'Camera tracking: what it follows', tbNote),
+    h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, tbBtn('upper', 'Upper body'), tbBtn('full', 'Full body'))));
   el.append(h('h2', null, 'Training'));
   el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
   el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));
@@ -617,6 +659,8 @@ export function viewSettings() {
     h('p', null, 'Warm up first. Drink water. Stop if you feel dizzy or have chest pain.'),
     h('p', null, 'If you get headaches, dizziness or blurred vision after sparring, stop and see a doctor.'),
     h('p', null, 'Pad drills here are shadow pads: punch the air in front of the screen, never toward a TV or a wall. Clear your space first.')));
+  const upd = h('button', { class: 'btn small', onclick: () => { if (window.__cornerCheckUpdate) { window.__cornerCheckUpdate(); toast('Checking… the app reloads by itself if there is a new version.'); } else toast('Updates need the installed app online.'); } }, 'Check for update');
+  el.append(h('div', { class: 'field' }, h('label', null, 'App version', h('small', null, VERSION.replace('corner-', ''))), upd));
   el.append(h('p', { class: 'muted small' }, 'CORNER · all characters are original · 3D engine: three.js (MIT licence).'));
   return { title: 'Settings', crumbs: [['Settings']], el };
 }
