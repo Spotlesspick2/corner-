@@ -5,7 +5,7 @@ import { lessons } from '../../js/content/library.js';
 import { createScene, scheduleRep } from '../../js/engine/choreo.js';
 import { formSteps, stepSpeech } from '../../js/content/form.js';
 import * as L from '../../js/content/library.js';
-import { CUES, TIME_CALLS, CORNER_SHOUTS } from '../../data/cues.js';
+import { CUES, TIME_CALLS, CORNER_SHOUTS, CAM_TALK } from '../../data/cues.js';
 import { COACHES } from '../../data/coaches.js';
 import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL, speakCombo } from '../../js/core/notation.js';
 import { BOTS, BRAINS, TIERS, SPAR_SHOUTS, ROUND_TALK } from '../../data/bots.js';
@@ -38,6 +38,7 @@ for (const m of [DEF_CALL, MOVE_CALL, FEINT_CALL]) for (const v of Object.values
 for (const pool of Object.values(CUES)) for (const c of pool) both(c);
 for (const t of Object.values(TIME_CALLS)) add(t);
 for (const t of Object.values(CORNER_SHOUTS)) add(t);
+for (const t of Object.values(CAM_TALK)) add(t);
 for (const c of Object.values(COACHES)) for (const p of c.patter || []) add(p);
 for (const t of ['Your turn. Hands up.', 'Get set.', 'Box!', 'Time! Good work.', 'Fast now. Fight speed.', 'Mixed. Anything can come. Stay calm, eyes open.',
   'How automatic was it? Rate it from one to five.', 'Key points.', 'Rest.', 'One long slow breath. Drop the shoulders.', 'Ten seconds. Get ready.',

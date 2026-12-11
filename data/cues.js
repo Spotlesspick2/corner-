@@ -109,6 +109,14 @@ export const CUES = {
   ],
 };
 
+// camera tracking, hands-free (the phone is across the room, its screen on the TV)
+export const CAM_TALK = {
+  walk: 'Walk to your spot and show me your guard.',
+  got: 'Got you.',
+  time: 'Time. Gloves up over your head again when you are ready.',
+  back: 'Back to work.',
+};
+
 export const TIME_CALLS = {
   half: 'Halfway. Keep the shape.',
   thirty: '30 seconds, finish strong!',

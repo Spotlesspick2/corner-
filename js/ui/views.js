@@ -601,6 +601,19 @@ export function viewSettings() {
   tbNote.textContent = tbText(s.trackBody || 'upper');
   el.append(h('div', { class: 'field' }, h('label', null, 'Camera tracking: what it follows', tbNote),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, tbBtn('upper', 'Upper body'), tbBtn('full', 'Full body'))));
+  // TV: the phone stands back and tracks you, its screen is mirrored to the TV, and you never touch it
+  const tvB = h('button', { class: 'switch' + (s.tvMirror ? ' on' : ''), role: 'switch', 'aria-checked': String(!!s.tvMirror), 'aria-label': 'Phone tracks me, TV shows the fight',
+    onclick: () => {
+      const v = !S.settings().tvMirror;
+      set('tvMirror', v);
+      tvB.classList.toggle('on', v); tvB.setAttribute('aria-checked', String(v));
+      if (v) { // a living-room ring needs the feet: full body and camera tracking go with it
+        set('trackMode', 'camera'); tmNote.textContent = tmText('camera'); tmBtns.forEach(([x, m]) => { x.classList.toggle('gold', m === 'camera'); x.setAttribute('aria-pressed', String(m === 'camera')); });
+        set('trackBody', 'full'); tbNote.textContent = tbText('full'); tbBtns.forEach(([x, m]) => { x.classList.toggle('gold', m === 'full'); x.setAttribute('aria-pressed', String(m === 'full')); });
+      }
+    } });
+  el.append(h('div', { class: 'field' }, h('label', null, 'Phone tracks me, TV shows the fight',
+    h('small', null, 'Mirror the phone to the TV (iPhone: Control Centre › Screen Mirroring; Android: Cast or Smart View). Stand the phone sideways at waist height, 3 m back, screen toward you. Tap Start and walk to your spot: the round starts by itself when it sees you head to feet in your guard. Both gloves straight up over your head for a second pauses; do it again to carry on. Put the TV in Game mode for less lag.')), tvB));
   el.append(h('h2', null, 'Training'));
   el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
   el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));

@@ -6,7 +6,7 @@ import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { COACHES, ME_STYLE } from '../../data/coaches.js';
 import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
-import { TIME_CALLS } from '../../data/cues.js';
+import { TIME_CALLS, CAM_TALK } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
 import { RHYTHMS } from '../engine/poses.js';
 import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit, coachCircle } from '../engine/choreo.js';
@@ -33,6 +33,8 @@ export class Player {
     this.rng = makeRng(freshSeed());
     this.audioMode = displayMode() === 'audio';
     this.tv = displayMode() === 'tv';
+    // the phone stands back and tracks you while its screen is mirrored to a TV: hands-free from Start to the bell
+    this.tvMirror = this.s.trackMode === 'camera' && !!this.s.tvMirror && !this.audioMode;
     this.mirror = !!this.s.southpaw;
     this.paused = false;
     this.closed = false;
@@ -65,6 +67,7 @@ export class Player {
     this.centerEl = h('div', { class: 'p-center hidden' });
     this.pausedEl = h('div', { class: 'p-paused hidden' }, 'PAUSED');
     root.append(this.flashEl, h('div', { class: 'p-top' }, this.titleEl, this.clockEl), this.callEl, this.subEl, this.phaseEl, this.slowEl, this.pausedEl, this.barEl, this.centerEl);
+    if (this.tvMirror) root.classList.add('tvmirror');
     if (this.audioMode) {
       root.classList.add('audio');
       this.audioEl = h('div', { class: 'p-audio' }, h('div', null, h('div', { class: 'muted' }, 'AUDIO-ONLY MODE · you can turn the screen off'), h('div', { class: 'big' }, ''), h('div', { class: 'muted small' }, 'The coach calls everything by voice.')));
@@ -186,6 +189,7 @@ export class Player {
     this.lastMs = ms;
     this.dt = !this.paused && dt > 0 ? dt * this.speed : 0;
     this.st += this.dt;
+    if (this.ghost && this.tracker) this.gestureTick();
     if (this.sc) {
       if (this.phase === 'demo') this.updateDemo();
       else if (this.phase === 'session') this.updateSession();
@@ -410,7 +414,7 @@ export class Player {
   async startTracking() {
     if (this.tracker) return;
     const { PoseTracker } = await import('../track/pose.js');
-    this.tracker = new PoseTracker({ southpaw: this.mirror, capture: this.s.trackBody === 'full' ? 'full' : 'upper', onStatus: (m) => { this.trackMsg = m; this.subtitle(m); } });
+    this.tracker = new PoseTracker({ southpaw: this.mirror, capture: this.fullBody ? 'full' : 'upper', onStatus: (m) => { this.trackMsg = m; this.subtitle(m); } });
     this.ghost = true;
     this.hits = 0;
     this.score = new SessionScore();
@@ -424,6 +428,7 @@ export class Player {
       await this.tracker.start(this.root);
       if (this.closed) { this.stopTracking(); return; }
       this.tracker.analyser.onStrike = (e) => this.onStrike(e);
+      if (this.tvMirror) this.say(CAM_TALK.walk, 'info');
     } catch (err) {
       this.stopTracking();
       this.ghost = false;
@@ -433,6 +438,37 @@ export class Player {
     }
   }
   stopTracking() { if (this.tracker) { try { this.tracker.stop(); } catch (e) { /* */ } } this.tracker = null; }
+  get fullBody() { return this.s.trackBody === 'full' || this.tvMirror; }
+  // Start again from where you stand now (after a pause you may have walked off for a drink): the round
+  // holds until the camera has your guard again, and your next step is measured from this new spot.
+  recalibrate() {
+    const an = this.tracker && this.tracker.analyser;
+    if (!an) return;
+    an.recalibrate();
+    this.lastLive = null; this.liveHist = null;
+    this.camWait = 0; this.camSeen = false;
+  }
+  // Hands-free with the camera: both gloves straight up over your head for a second pauses, and
+  // again carries on. It is the gym's "time", and no boxer holds both hands up there in a round.
+  gestureTick() {
+    const lm = this.tracker && this.tracker.last;
+    const now = performance.now() / 1000;
+    let up = false;
+    if (lm) {
+      const v = (i) => (lm[i].visibility ?? 1) > 0.5;
+      if (v(0) && v(11) && v(12) && v(15) && v(16)) {
+        const d = (lm[11].y + lm[12].y) / 2 - lm[0].y; // nose to shoulders, in the picture
+        up = d > 0 && lm[15].y < lm[0].y - 1.1 * d && lm[16].y < lm[0].y - 1.1 * d;
+      }
+    }
+    if (!up) { this.gestSince = null; this.gestArmed = true; return; }
+    if (this.gestSince == null) this.gestSince = now;
+    if (this.gestArmed !== false && now - this.gestSince >= 1.0 && this.phase === 'session') {
+      this.gestArmed = false;
+      this.togglePause();
+      this.say(this.paused ? CAM_TALK.time : CAM_TALK.back, 'info');
+    }
+  }
   // Camera tracking on the pads: when I really step, the coach steps with me a beat later, keeps square in
   // front of me at his range and turns to face me. He never lets me walk into him.
   coachFollow() {
@@ -495,10 +531,14 @@ export class Player {
     const nowW = performance.now() / 1000;
     if (!an.ready) {
       if (an.visible(nowW)) this.phaseEl.textContent = 'Camera: hold your guard still for a second';
-      else this.phaseEl.textContent = this.s.trackBody === 'full' ? 'Camera: step back until it sees you from head to feet' : 'Camera: step back until it sees you from head to hips';
+      else this.phaseEl.textContent = this.fullBody ? 'Camera: step back until it sees you from head to feet' : 'Camera: step back until it sees you from head to hips';
       return;
     }
-    if (this.phaseEl.textContent.startsWith('Camera')) this.phaseEl.textContent = 'Camera tracking ✓';
+    if (this.phaseEl.textContent.startsWith('Camera')) {
+      this.phaseEl.textContent = 'Camera tracking ✓';
+      if (this.tvMirror && !this.camSeen) this.say(CAM_TALK.got, 'info');
+      this.camSeen = true;
+    }
     for (const m of this.sc.marks) {
       if (m.scored) continue;
       if (m.kind === 'hit' && this.st > m.t + 0.55) {
@@ -535,9 +575,10 @@ export class Player {
   updateSession() {
     if (this.ghost) {
       this.trackTick();
-      // hold the round until the camera can see you in your guard (at most 25 s, then go anyway)
+      // hold the round until the camera can see you in your guard (at most 25 s, then go anyway; with the
+      // TV you are walking back to your spot hands-free, so it waits for you as long as it takes)
       const an = this.tracker && this.tracker.analyser;
-      if (!(an && an.ready) && (this.camWait = (this.camWait || 0) + this.dt) < 25) { this.sessT0 += this.dt; return; }
+      if (!(an && an.ready) && ((this.camWait = (this.camWait || 0) + this.dt) < 25 || this.tvMirror)) { this.sessT0 += this.dt; return; }
     }
     const T = this.sessTime();
     const stt = stateAt(this.tl, T);
@@ -737,6 +778,9 @@ export class Player {
   togglePause() {
     if (this.phase !== 'session') return;
     this.paused = !this.paused;
+    // back from a long enough break with the camera on: take your guard again from where you are now
+    if (this.paused) this.pausedAt = performance.now();
+    else if (this.ghost && performance.now() - (this.pausedAt || 0) > 2500) this.recalibrate();
     this.pausedEl.classList.toggle('hidden', !this.paused);
     if (this.paused) stopSpeech();
     this.sessionBar(this.skipLabel || 'Skip ▸');

@@ -61,6 +61,7 @@ export class PoseTracker {
     this.model = await loadModel();
     await new Promise((r) => { if (video.readyState >= 2) r(); else video.onloadeddata = () => r(); });
     const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
+    this.box.style.aspectRatio = String(aspect); // phone held sideways (the TV set-up): a wide picture
     this.analyser = new MoveAnalyser({ southpaw: this.southpaw, aspect, mode: this.capture });
     this.running = true;
     this.lastVideoT = -1;

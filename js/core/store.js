@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS = {
   voiceOn: true, voiceStyle: 'philly', voiceURI: '', voiceVolume: 1, voiceRate: 1, sfxVolume: 0.85,
   subtitles: true, display: 'auto', // auto | phone | tv | audio
   southpaw: false, level: 3, pace: 'medium', reaction: 0.6, fireBack: 0.3, labelsOff: false,
-  cuesOn: true, cueMin: 15, cueMax: 40, lowPower: false, roundLen: 120, restLen: 60, bpm: 120, padSpeed: 1, trackMode: 'auto', trackBody: 'upper',
+  cuesOn: true, cueMin: 15, cueMax: 40, lowPower: false, roundLen: 120, restLen: 60, bpm: 120, padSpeed: 1, trackMode: 'auto', trackBody: 'upper', tvMirror: false,
   gloveColor: '#1f4fbf', gloveModel: 'pro', catchHand: 'lead', coachSwap: {}, cornerCalls: true, sparTier: 'national', sparPunches: [],
   sessionLength: 'compact', tvSuggested: false,
   schedule: { club: [1, 3, 5], gym: { 2: 'lower', 4: 'upper', 6: 'speed' }, run: [3], rest: [0], spar: [5] },
