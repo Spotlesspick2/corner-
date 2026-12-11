@@ -1,12 +1,13 @@
 // CORNER service worker: everything is cached so the app works offline.
 // Bump VERSION when content changes; tools/precache.mjs refreshes FILES.
-const VERSION = 'corner-g6';
+const VERSION = 'corner-g7';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
   './assets/mh/human.b64.txt',
   './assets/voice/askar/index.json',
   './assets/voice/eli/index.json',
+  './assets/voice/ilyas/index.json',
   './assets/voice/mack/index.json',
   './assets/voice/ramon/index.json',
   './css/app.css',
@@ -22,6 +23,7 @@ const FILES = [
   './data/drills/technique.js',
   './data/gloves.js',
   './data/technique.js',
+  './icons/apple-touch-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon.svg',

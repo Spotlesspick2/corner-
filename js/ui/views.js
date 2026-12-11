@@ -396,13 +396,22 @@ export function viewSettings() {
     return h('div', { class: 'field' }, h('label', null, label, sub ? h('small', null, sub) : null), sl);
   };
   el.append(h('h1', null, 'Settings'));
+  // stance first: everything (calls, mitts, the coach, the demos) follows it
+  const stBtns = [];
+  const stBtn = (sp, label) => {
+    const b = h('button', { class: 'btn small' + (!!s.southpaw === sp ? ' gold' : ''), 'aria-pressed': String(!!s.southpaw === sp),
+      onclick: () => { set('southpaw', sp); stBtns.forEach(([x, v]) => { x.classList.toggle('gold', v === sp); x.setAttribute('aria-pressed', String(v === sp)); }); } }, label);
+    stBtns.push([b, sp]);
+    return b;
+  };
+  el.append(h('div', { class: 'field' }, h('label', null, 'My stance', h('small', null, 'Southpaw mirrors every drill, call and demo')),
+    h('div', { style: { display: 'flex', gap: '8px' } }, stBtn(false, 'Orthodox'), stBtn(true, 'Southpaw'))));
   el.append(h('h2', null, 'Training'));
   el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
   el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));
   el.append(range('reaction', 'Reaction time for incoming punches', 0.35, 1.2, 0.05, (v) => v.toFixed(2) + ' s'));
   el.append(range('fireBack', 'How often the coach fires back', 0, 0.8, 0.05, (v) => Math.round(v * 100) + '%'));
   el.append(toggle('labelsOff', 'Labels off', 'Hide calls and mitt numbers: read his body like real pads'));
-  el.append(toggle('southpaw', 'Southpaw', 'Mirror everything'));
   el.append(select('roundLen', 'Round length (timer & free pads)', [[60, '1 min'], [90, '1.5 min'], [120, '2 min'], [180, '3 min']]));
   el.append(select('restLen', 'Rest', [[30, '30 s'], [45, '45 s'], [60, '60 s']]));
   const sw = S.settings().coachSwap || {};
