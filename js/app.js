@@ -8,7 +8,8 @@ import { unlockAudio, setVolume } from './core/audio.js';
 import { initVoice, unlockVoice } from './core/voice.js';
 import { Player } from './player/player.js';
 import { FormStudio } from './player/studio.js';
-import { GUARDS, SCHOOLS } from '../data/course.js';
+import { GUARDS, SCHOOLS, STYLES } from '../data/course.js';
+import { PARTNER } from '../data/coaches.js';
 
 S.load();
 const settings = S.settings();
@@ -139,6 +140,23 @@ function route() {
       fallback = '#/m/technique';
     }
     openPlayer(opts, fallback, FormStudio);
+    return;
+  }
+  if (a === 'auto' && b) {
+    const st = STYLES.find((x) => x.id === b);
+    if (!st) { location.replace('#/m/auto'); return; }
+    if (!lastViewRoute) renderView(V.viewModule('auto'));
+    const set = S.settings();
+    const pool = L.stylePool(st.id, set.level);
+    S.setLast('auto/' + st.id, 'Auto Coach · ' + st.title);
+    openPlayer({ mode: 'free', auto: true, pool, title: 'Auto Coach · ' + st.title, coach: (set.coachSwap || {}).all || st.coach, doneId: 'auto:' + st.id }, '#/m/auto');
+    return;
+  }
+  if (a === 'defence' && b === 'go') {
+    if (!lastViewRoute) renderView(V.viewModule('defence'));
+    const d = { guard: params.get('guard') === 'philly' ? 'philly' : 'high', level: params.get('level') || 'mixed', pace: params.get('pace') || 'medium' };
+    S.setLast(`defence/go?guard=${d.guard}&level=${d.level}&pace=${d.pace}`, 'Defence Lab');
+    openPlayer({ mode: 'free', defence: d, pool: [], title: 'Defence Lab', coach: (S.settings().coachSwap || {}).all || 'mack', figure: PARTNER.style, doneId: 'defence:' + d.level }, '#/m/defence');
     return;
   }
   if (a === 'free') {

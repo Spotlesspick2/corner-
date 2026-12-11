@@ -301,4 +301,21 @@ export default [
     bd: { purpose: 'Build automatic jab defence with three answers.', timing: 'Answer within 0.3 s.', feet: 'Planted.', hips: 'Turn on the 2.', hands: 'Small movements.', head: 'Still.', breathing: 'Relaxed.', guard: 'Home.', mistakes: 'Big movements; no answer.', setup: 'Let him jab.', reactions: 'He mixes in feints.' },
     vars: ['fast'],
   },
+  {
+    id: 'hg-side-step-2', name: 'One-two, side-step right, two', school: 'highguard', guard: 'high', level: 2, coach: 'askar',
+    seq: '1-2 → side-step right → 2', tags: ['angle', 'angles', 'side-step', 'side-step right', 'footwork'], units: ['angles'],
+    timing: 'The side-step starts as the 2 comes home. The second 2 lands as your feet settle on the new line.',
+    key: ['Push off the left foot and glide right: the right foot moves first and the left follows the same distance.', 'Hands back on the face before you move: never step with a hand out.', 'Turn the back foot and fire the 2 straight down his new centre line.'],
+    mistake: 'Crossing the feet or stepping so far that the last 2 falls short.',
+    cue: 'One-two — step — two!',
+    why: 'Moving to your right takes you away from his right hand. His answer to the 1-2 goes where you were, and your 2 comes from a new angle.',
+    fight: 'After a 1-2 against a fighter who fires straight back. Use it to score and stay safe.',
+    bd: {
+      purpose: 'Add a simple angle after the 1-2 so you are never a still target.',
+      feet: 'Half-step lateral move in your stance width, weight in the middle, knees soft.',
+      setup: 'Throw the plain 1-2 and step back a few times so he learns to follow you straight.',
+      reactions: 'He turns to face you. Fire the 2 as he turns, or go the other way next time.',
+    },
+    vars: ['fast', 'counter'],
+  },
 ];

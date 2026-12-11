@@ -2,7 +2,8 @@
 import { h, icon, toast, fmtTime } from './dom.js';
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
-import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS } from '../../data/course.js';
+import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
+import { DEF_LEVELS, DEF_PACES } from '../../data/defence.js';
 import { COACHES } from '../../data/coaches.js';
 // the coach whose voice the Settings test plays: the one swapped in for every drill, else the head coach
 const coachForTest = () => COACHES[(S.settings().coachSwap || {}).all] || COACHES.eli;
@@ -108,6 +109,46 @@ function coachLine(id) {
     h('div', null, h('b', null, `${c.name} “${c.nickname}”`), h('div', { class: 'muted small' }, c.role)));
 }
 
+// ---------------- AUTO COACH ----------------
+// Pick a style; the coach runs random drills from it: 3-minute rounds, 1-minute rest (skippable), until you stop.
+function viewAuto(m) {
+  const el = h('div');
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'Pick a style. Your coach calls every combination out loud and mixes the drills like a real pad session: three-minute rounds, a one-minute rest you can skip, and it keeps going until you stop.'));
+  const lvl = S.settings().level;
+  const grid = h('div', { class: 'units' });
+  for (const st of STYLES) {
+    const n = L.stylePool(st.id, lvl).length;
+    const c = COACHES[st.coach] || COACHES.eli;
+    grid.append(h('a', { class: 'unit style-pick', href: '#/auto/' + st.id },
+      h('b', null, st.title), h('span', { class: 'muted small' }, `${st.blurb} ${c.name} · ${n} drills`)));
+  }
+  el.append(grid, h('p', { class: 'muted small', style: { marginTop: '14px' } }, `Drills up to your level (Level ${lvl}, change it in Settings). The last thirty seconds of every round go to fight speed.`));
+  return { title: m.title, crumbs: [[m.title]], el };
+}
+
+// ---------------- DEFENCE LAB ----------------
+function viewDefence(m) {
+  const el = h('div');
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'A sparring partner in gloves and headguard throws real combinations at you, head and body, with two to three seconds between each. Defend however you like: block, catch, slip, roll, step back. Three-minute rounds, a one-minute rest you can skip, until you stop.'));
+  const opt = { guard: S.settings().defGuard || 'high', level: S.settings().defLevel || 'mixed', pace: S.settings().defPace || 'medium' };
+  const row = (label, key, choices) => {
+    const btns = choices.map(([v, t]) => {
+      const b = h('button', { class: 'btn' + (opt[key] === v ? ' gold' : ''), onclick: () => { opt[key] = v; S.setSetting('def' + key[0].toUpperCase() + key.slice(1), v); btns.forEach((x) => x.classList.toggle('gold', x === b)); } }, t);
+      return b;
+    });
+    return h('div', { class: 'setting' }, h('div', { class: 'lab' }, h('b', null, label)), h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } }, ...btns));
+  };
+  el.append(
+    row('My guard on screen', 'guard', [['high', 'High guard'], ['philly', 'Philly shell']]),
+    row('What he throws', 'level', Object.entries(DEF_LEVELS).map(([k, v]) => [k, v.name.split(':')[0]])),
+    row('His hand speed', 'pace', Object.entries(DEF_PACES).map(([k, v]) => [k, v.name])),
+    h('div', { style: { margin: '16px 0' } }, h('button', { class: 'btn play', onclick: () => { location.hash = `#/defence/go?guard=${opt.guard}&level=${opt.level}&pace=${opt.pace}`; } }, 'Start')),
+    h('div', { class: 'info' }, h('h3', null, 'How it works'),
+      h('p', null, 'Automatic mode: the partner throws and your guard on screen takes the punches cleanly. You defend for real in the room, eyes open on his chest. Labels (bottom bar) shows what he threw, just after it lands.'),
+      h('p', null, 'Camera tracking (phone) and VR will score your defence and land the shots you miss. They arrive with the tracking update.')));
+  return { title: m.title, crumbs: [[m.title]], el };
+}
+
 // ---------------- HOME ----------------
 export function viewHome() {
   const s = S.settings(), p = S.progress();
@@ -166,10 +207,15 @@ export function viewHome() {
 }
 
 // ---------------- MODULE ----------------
+// old module ids from before the library was merged into style folders
+const MODULE_ALIAS = { schools: 'library', counter: 'library' };
 export function viewModule(id) {
+  if (MODULE_ALIAS[id]) id = MODULE_ALIAS[id];
   const m = L.module(id);
   if (!m) return viewNotFound();
   if (m.view === 'today') return viewToday();
+  if (m.view === 'auto') return viewAuto(m);
+  if (m.view === 'defence') return viewDefence(m);
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
   if (m.phase) {
@@ -199,8 +245,9 @@ export function viewModule(id) {
 
 // ---------------- UNIT ----------------
 export function viewUnit(modId, unitId) {
+  if (MODULE_ALIAS[modId]) { unitId = modId === 'counter' ? 'counters' : { peekaboo: 'inside' }[unitId] || unitId; modId = MODULE_ALIAS[modId]; }
   const m = L.module(modId);
-  const u = L.unit(modId, unitId);
+  const u = L.unit(modId, unitId) || (modId === 'library' ? L.unit('library', 'counters') : null);
   if (!m || !u) return viewNotFound();
   if (u.view === 'timer') return { ...viewTimerStub(), crumbs: [[m.title, '#/m/' + m.id], [u.title]] };
   if (u.view === 'progress') return { ...viewProgress(), crumbs: [[m.title, '#/m/' + m.id], [u.title]] };

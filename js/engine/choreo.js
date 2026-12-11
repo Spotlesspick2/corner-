@@ -480,7 +480,22 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
     sc.coachIn = false;
     t = Math.max(t, ts + 0.1);
   }
+  if (sc.switched && !opts.keepSwitched) {
+    // a switch-hitter switches straight back to his own stance once the exchange is over
+    const ts = Math.max(t + 0.05, lastLand + 0.3);
+    sc.switched = false;
+    me.setBase(ts + 0.16, myGuardPose(sc));
+    me.moveRoot(ts, 0.32, me.rootAt(ts), { lift: 4 });
+    t = Math.max(t, ts + 0.32);
+  }
   return t + 0.3;
+}
+
+// change my base guard between reps (Auto Coach mixes drills from different guards)
+export function setMyGuard(sc, guard, t) {
+  if (!guard || guard === sc.myGuard) return;
+  sc.myGuard = guard;
+  sc.me.setBase(t, myGuardPose(sc));
 }
 
 function defHandJoint(d, punch, switched) {

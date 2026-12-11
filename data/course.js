@@ -6,13 +6,24 @@ export const SCHOOLS = {
   philly: { name: 'American · Philly shell', short: 'Philly shell', coach: 'eli' },
   highguard: { name: 'American · High guard', short: 'High guard', coach: 'askar' },
   counterjab: { name: 'Counter-jabs & simultaneous', short: 'Counter-jabs', coach: 'eli' },
-  course: { name: 'My course combos', short: 'Course combos', coach: 'eli' },
+  course: { name: 'Combos', short: 'Combos', coach: 'eli' },
   cuban: { name: 'Cuban school', short: 'Cuban', coach: 'ramon' },
-  soviet: { name: 'Soviet · Uzbek · Kazakh', short: 'Soviet amateur', coach: 'askar' },
-  peekaboo: { name: 'Peek-a-boo · inside', short: 'Peek-a-boo', coach: 'mack' },
-  counters: { name: 'Counters table', short: 'Counters', coach: 'eli' },
+  soviet: { name: 'Soviet · Uzbek · Kazakh', short: 'Soviet · Kazakh', coach: 'askar' },
+  peekaboo: { name: 'Inside work · peek-a-boo', short: 'Inside work', coach: 'mack' },
+  counters: { name: 'Counters', short: 'Counters', coach: 'eli' },
   technique: { name: 'Technique · single skills', short: 'Technique', coach: 'askar' },
 };
+
+// Auto Coach and the Drill Library share these style folders. `pool` picks the drills the coach mixes.
+export const STYLES = [
+  { id: 'highguard', title: 'High guard', coach: 'askar', blurb: 'Block and return, double jabs, body-head, angles.', pool: [{ school: 'highguard' }, { school: 'course', guard: 'high' }, { school: 'counterjab', guard: 'high' }] },
+  { id: 'philly', title: 'Philly shell', coach: 'eli', blurb: 'Shoulder roll, pull counters, catch and shoot, check hooks.', pool: [{ school: 'philly' }, { school: 'course', guard: 'philly' }, { school: 'counterjab', guard: 'philly' }, { school: 'counters', guard: 'philly' }] },
+  { id: 'soviet', title: 'Soviet · Kazakh', coach: 'askar', blurb: 'Straights in bunches, cut the ring, block and answer.', pool: [{ school: 'soviet' }] },
+  { id: 'cuban', title: 'Cuban', coach: 'ramon', blurb: 'Rhythm, feints, hand speed and angles.', pool: [{ school: 'cuban' }] },
+  { id: 'inside', title: 'Inside work', coach: 'mack', blurb: 'Slips, rolls, hooks and uppercuts on the inside.', pool: [{ school: 'peekaboo' }] },
+  { id: 'counters', title: 'Counters', coach: 'eli', blurb: 'Every type of counter, from both guards.', pool: [{ school: 'counters', guard: 'high' }, { school: 'counters', guard: 'philly' }, { school: 'counterjab' }, { units: ['check-hook', 'pull-counter', 'roll-fire', 'catch-shoot', 'cross-counter', 'slip-counter', 'slip-rip', 'rolling', 'block-return', 'step-back'] }] },
+  { id: 'any', title: 'Any combination', coach: 'eli', blurb: 'Anything from every style. Stay ready.', pool: [{ kind: 'pads' }] },
+];
 
 export const GUARDS = {
   high: 'High guard', philly: 'Philly shell', peekaboo: 'Peek-a-boo', long: 'Long guard', crossarm: 'Cross-arm', cuban: 'Cuban (hands low)',
@@ -21,13 +32,50 @@ export const GUARDS = {
 export const LEVELS = { 1: 'Level 1', 2: 'Level 2', 3: 'Level 3', 4: 'Level 4' };
 
 const lvlSections = (base) => [1, 2, 3, 4].map((l) => ({ title: `Level ${l}`, match: { ...base, level: l } }));
-const bothGuards = (units, extra = {}) => [
-  { title: 'High guard', match: { units, guard: 'high', ...extra } },
-  { title: 'Philly shell', match: { units, guard: 'philly', ...extra } },
-];
 
 export const MODULES = [
   { id: 'today', title: 'Today', icon: 'today', coach: 'eli', view: 'today', blurb: 'A session built from your week: club nights, gym days and rest days.' },
+  { id: 'auto', title: 'Auto Coach', icon: 'rounds', coach: 'eli', view: 'auto', blurb: 'Pick a style and the coach runs the pads: random drills from that style, 3-minute rounds, 1-minute rest you can skip.' },
+  {
+    id: 'library', title: 'Drill Library', icon: 'library', coach: 'eli', view: 'library', blurb: 'Every pad drill by style: Philly shell, high guard, Soviet-Kazakh, Cuban, inside work and counters.',
+    units: [
+      { id: 'philly', title: 'Philly shell', coach: 'eli', info: 'philly', sections: [
+        { title: 'Signature drills', match: { school: 'philly', base: true } },
+        { title: 'Combos, counters and counter-jabs from the shell', match: [{ school: 'course', guard: 'philly' }, { school: 'counterjab', guard: 'philly' }] },
+        { title: 'Variations', match: { school: 'philly', base: false } },
+      ] },
+      { id: 'highguard', title: 'High guard', coach: 'askar', info: 'highguard', sections: [
+        { title: 'Signature drills', match: { school: 'highguard', base: true } },
+        { title: 'Combos', match: { school: 'course', guard: 'high', base: true } },
+        { title: 'Counter-jabs and exchanges', match: { school: 'counterjab', guard: 'high' } },
+        { title: 'Variations', match: [{ school: 'highguard', base: false }, { school: 'course', guard: 'high', base: false }] },
+      ] },
+      { id: 'soviet', title: 'Soviet · Uzbek · Kazakh', coach: 'askar', info: 'soviet', sections: [
+        { title: 'Drills', match: { school: 'soviet', base: true } },
+        { title: 'Variations', match: { school: 'soviet', base: false } },
+      ] },
+      { id: 'cuban', title: 'Cuban', coach: 'ramon', info: 'cuban', sections: [
+        { title: 'Drills', match: { school: 'cuban', base: true } },
+        { title: 'Variations', match: { school: 'cuban', base: false } },
+      ] },
+      { id: 'inside', title: 'Inside work', coach: 'mack', info: 'peekaboo', sections: [
+        { title: 'Drills', match: { school: 'peekaboo', base: true } },
+        { title: 'Variations', match: { school: 'peekaboo', base: false } },
+      ] },
+      { id: 'counters', title: 'Counters', coach: 'eli', sections: [
+        { title: 'Slip and counter', match: { units: ['slip-counter', 'slip-rip', 'cross-counter', 'slip-jab'] } },
+        { title: 'Roll and counter', match: { units: ['rolling', 'roll-fire'] } },
+        { title: 'Catch, parry and shoot', match: { units: ['catch-shoot'] } },
+        { title: 'Block and return', match: { units: ['block-return'] } },
+        { title: 'Pull and step-back counters', match: { units: ['pull-counter', 'step-back'] } },
+        { title: 'Check hooks and uppercut counters', match: { units: ['check-hook', 'lead-uppercut'] } },
+        { title: 'Counter-jabs and punching at the same time', match: { school: 'counterjab' } },
+        { title: 'Counter the counter, and drawing counters', match: { units: ['counter-counter', 'drawing'] } },
+        { title: 'Every punch, every guard', match: { school: 'counters' } },
+      ] },
+    ],
+  },
+  { id: 'defence', title: 'Defence Lab', icon: 'defence', coach: 'mack', view: 'defence', blurb: 'A gloved sparring partner throws real combinations, head and body, with a gap between each. Defend however you like.' },
   {
     id: 'technique', title: 'Perfect Form', icon: 'form', coach: 'askar', view: 'technique',
     blurb: 'Watch perfect form for any punch, defence, move or combo: slow motion, step by step, from any angle. Type any combo to see it done right.',
@@ -40,25 +88,6 @@ export const MODULES = [
       { id: 'feints', title: 'Feints', coach: 'ramon', sections: [{ title: 'Feint, then hit', match: { units: ['tq-feints'] } }] },
       { id: 'guards', title: 'Guards & stance', sections: [{ title: 'Each guard with the 1-2', match: { units: ['tq-guards'] } }] },
       { id: 'combos', title: 'My course combos', coach: 'eli', sections: [1, 2, 3, 4].map((l) => ({ title: `Level ${l}`, match: { school: 'course', base: true, level: l } })) },
-    ],
-  },
-  { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', phase: 3, blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
-  {
-    id: 'schools', title: 'Schools of Boxing', icon: 'schools', coach: 'eli', blurb: 'Philly, high guard, Cuban, Soviet amateur and peek-a-boo: how each one thinks, moves and trains.',
-    units: [
-      { id: 'philly', title: 'American · Philly shell', coach: 'eli', info: 'philly', sections: [
-        { title: 'Signature drills', match: { school: 'philly', base: true } },
-        { title: 'Counter-jabs from the shell', match: { school: 'counterjab', guard: 'philly' } },
-        { title: 'Variations', match: { school: 'philly', base: false } },
-      ] },
-      { id: 'highguard', title: 'American · High guard', coach: 'askar', info: 'highguard', sections: [
-        { title: 'Signature drills', match: { school: 'highguard', base: true } },
-        { title: 'Counter-jabs and simultaneous exchanges', match: { school: 'counterjab', guard: 'high' } },
-        { title: 'Variations', match: { school: 'highguard', base: false } },
-      ] },
-      { id: 'cuban', title: 'Cuban school', coach: 'ramon', info: 'cuban', sections: [{ title: 'Signature drills', match: { school: 'cuban' } }] },
-      { id: 'soviet', title: 'Soviet · Uzbek · Kazakh', coach: 'askar', info: 'soviet', sections: [{ title: 'Signature drills', match: { school: 'soviet' } }] },
-      { id: 'peekaboo', title: 'Peek-a-boo · inside', coach: 'mack', info: 'peekaboo', sections: [{ title: 'Signature drills', match: { school: 'peekaboo' } }] },
     ],
   },
   {
@@ -75,37 +104,11 @@ export const MODULES = [
       ],
     })),
   },
-  {
-    id: 'library', title: 'Drill Library', icon: 'library', coach: 'eli', view: 'library', blurb: 'Every pad drill and variation, Levels 1–4, with filters.',
-    units: [
-      { id: 'philly', title: 'American · Philly shell', sections: lvlSections({ school: 'philly' }) },
-      { id: 'highguard', title: 'American · High guard', sections: lvlSections({ school: 'highguard' }) },
-      { id: 'counterjab', title: 'Counter-jabs & simultaneous', sections: lvlSections({ school: 'counterjab' }) },
-      { id: 'course', title: 'My course combos', sections: lvlSections({ school: 'course' }) },
-      { id: 'technique', title: 'Technique · single skills', sections: lvlSections({ school: 'technique' }) },
-      { id: 'counters', title: 'Counters table drills', sections: [
-        { title: 'High guard', match: { school: 'counters', guard: 'high' } },
-        { title: 'Philly shell', match: { school: 'counters', guard: 'philly' } },
-        { title: 'Other guards', match: [{ school: 'counters', guard: 'peekaboo' }, { school: 'counters', guard: 'long' }, { school: 'counters', guard: 'crossarm' }] },
-      ] },
-      { id: 'cuban', title: 'Cuban school', sections: lvlSections({ school: 'cuban' }) },
-      { id: 'soviet', title: 'Soviet · Uzbek · Kazakh', sections: lvlSections({ school: 'soviet' }) },
-      { id: 'peekaboo', title: 'Peek-a-boo · inside', sections: lvlSections({ school: 'peekaboo' }) },
-    ],
-  },
-  {
-    id: 'counter', title: 'Counter-Punching', icon: 'counter', coach: 'eli', blurb: 'Twelve counter units, each for high guard and Philly shell.',
-    units: [
-      ['check-hook', 'Check hook'], ['pull-counter', 'Pull counter'], ['roll-fire', 'Roll and fire'], ['catch-shoot', 'Catch and shoot'],
-      ['cross-counter', 'Cross-counter'], ['slip-jab', 'Slip-jab and counter-jabs'], ['slip-rip', 'Slip and rip'], ['lead-uppercut', 'Lead uppercut counter'],
-      ['step-back', 'Step-back counter'], ['block-return', 'Block and return'], ['counter-counter', 'Counter-the-counter'], ['drawing', 'Drawing counters on purpose'],
-    ].map(([id, title]) => ({ id, title, sections: bothGuards([id]) })),
-  },
-  { id: 'defence', title: 'Defence Lab', icon: 'defence', coach: 'askar', phase: 2, blurb: 'The coach only attacks: eyes open, slip line, rolling, block and return, pressure survival.' },
+  { id: 'bots', title: 'Sparring Bots', icon: 'bots', coach: 'mack', phase: 4, blurb: 'First-person ring sparring against six original fighters, with corner advice and scouting reports.' },
   { id: 'footwork', title: 'Footwork', icon: 'footwork', coach: 'ramon', phase: 2, blurb: 'Floor arrows and calls for a small-ring-sized space: pivots, L-steps, cutting off, escaping corners.' },
   { id: 'rounds', title: 'Shadow & Bag Rounds', icon: 'rounds', coach: 'eli', phase: 2, blurb: 'Themed rounds for shadowboxing, the heavy bag and the reflex bag.' },
-  { id: 'bots', title: 'Sparring Bots', icon: 'bots', coach: 'mack', phase: 4, blurb: 'First-person ring sparring against six original fighters, with corner advice and scouting reports.' },
   { id: 'conditioning', title: 'Conditioning Camp', icon: 'conditioning', coach: 'ilyas', phase: 3, blurb: 'Soviet-school conditioning: speed and reaction, speed-strength, circuits, coordination, hills, recovery.' },
+  { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', phase: 3, blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
   { id: 'mind', title: 'Mind & Calm', icon: 'mind', coach: 'eli', phase: 3, blurb: 'Pre-spar breathing, between-round reset, journal and the eyes-open chart.' },
   {
     id: 'timer', title: 'Timer, Diary & Progress', icon: 'timer', coach: 'ilyas', blurb: 'Boxing timer, mastery, needs-work list and stats.',
@@ -120,10 +123,11 @@ export const MODULES = [
 
 // Home "Quick start" row. `go` is a route; `needs` hides it until that content exists.
 export const QUICK_START = [
+  { id: 'qs-auto', title: 'Auto Coach', sub: 'High guard, Philly or any', go: 'm/auto' },
+  { id: 'qs-def', title: 'Defence Lab', sub: 'He throws, you defend', go: 'm/defence' },
   { id: 'qs-pads', title: 'Pads · 3 rounds', sub: 'Free pads, your level', go: 'free?rounds=3' },
   { id: 'qs-philly', title: 'Philly counters', sub: 'Roll, pull, catch and fire', go: 'free?rounds=3&guard=philly&beat=incoming' },
   { id: 'qs-hg', title: 'High-guard block & return', sub: 'Block, answer, exit', go: 'free?rounds=3&guard=high&units=block-return' },
-  { id: 'qs-cuban', title: 'Cuban rhythm', sub: 'Feints, angles, speed', go: 'free?rounds=3&school=cuban', needs: { school: 'cuban' } },
   { id: 'qs-bot', title: 'Spar a bot', sub: 'First-person ring', go: 'm/bots', needsModule: 'bots' },
   { id: 'qs-speed', title: 'Speed & Reaction', sub: 'Do it fresh', go: 'm/conditioning', needsModule: 'conditioning' },
   { id: 'qs-form', title: 'Perfect form', sub: 'Any combo, slow motion', go: 'm/technique' },
@@ -150,9 +154,9 @@ export const INFO = {
       'How it beats other styles: it absorbs pressure and answers every punch; against counter-punchers it walks through with volume.',
     ],
   },
-  cuban: { title: 'Cuban school', text: ['Rhythm, feints, hand speed, angles and lateral movement: hit and do not get hit. Drills arrive in phase 2.'] },
-  soviet: { title: 'Soviet · Uzbek · Kazakh amateur school', text: ['Straight punches in bunches, high guard, excellent feet, cutting the ring and scoring clean. Drills arrive in phase 2.'] },
-  peekaboo: { title: 'Peek-a-boo · inside', text: ['Gloves high on the cheeks, bob and weave, slip-slip-counter, slip inside to hook and uppercut, body-head combinations. Drills arrive in phase 2.'] },
+  cuban: { title: 'Cuban school', text: ['Rhythm first: relaxed bounce, feints everywhere, fast hands, and you never stay in front. Hit and do not get hit.', 'Guard: a normal high guard, a touch looser so the hands are fast. Feet: in-out bounce, side-steps, pivots and quarter turns after every combination.', 'How it trains: rhythm breaks, feint ladders, speed flurries, angle work (hit and turn, side-step and fire, step around) and counters on the way out.'] },
+  soviet: { title: 'Soviet · Uzbek · Kazakh amateur school', text: ['Straight punches in bunches from a tight high guard, excellent feet, cutting the ring and scoring clean. Built for the judges: give them numbers.', 'Guard: high and disciplined, elbows on the ribs. Feet: always balanced, L-steps and pivots out, step across to cut the ring.', 'How it trains: bunches and out, block-and-answer series, jab marathons, edge-of-range battles and ring cutting.'] },
+  peekaboo: { title: 'Inside work · peek-a-boo', text: ['Gloves high on the cheeks, elbows in, knees bent and the head always moving. Get past his jab, then work.', 'On the inside: short hooks and uppercuts in bunches, body then head, head off the centre line, then pivot out before he holds.', 'How it trains: slip-slip-hook, weave and return, slip in to the body, elbow-and-roll, and walking a mover down.'] },
   'guard-high': { title: 'High guard: stance cues', text: ['Gloves on the cheekbones (not over the eyes), elbows tight on the ribs, chin down, eyes up through the eyebrows.', 'Catch and parry jabs with the rear glove. Block hooks with the glove to the ear and the elbow tight. Elbows cover the body. Forearms against uppercuts.', 'Works best at mid-range against punchers; you always have both hands ready to answer.'] },
   'guard-philly': { title: 'Philly shell: stance cues', text: ['Lead shoulder high covering the chin, lead arm across the stomach, rear glove on the cheek.', 'Catch jabs with the rear hand. Shoulder roll the cross and fire back the 2. Pull counter. Check hook as they rush in. Lead uppercut from the low hand. Jab to the body from the shell. Pivot off the ropes.', 'Works best against straight punchers at mid-range, and when you are relaxed.'] },
   'guard-peekaboo': { title: 'Peek-a-boo: stance cues', text: ['Gloves high on the cheeks, elbows in, crouched, head always moving. Drills arrive in phase 2.'] },

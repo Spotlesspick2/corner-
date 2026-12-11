@@ -4,8 +4,13 @@ import assert from 'node:assert/strict';
 import { lessons, placesOf, search, module, unit, unitLessons } from '../js/content/library.js';
 import { MODULES } from '../data/course.js';
 
-test('home has the 14 modules in order (13 from the plan + Perfect Form)', () => {
-  assert.deepEqual(MODULES.map((m) => m.title), ['Today', 'Perfect Form', 'Programmes', 'Schools of Boxing', 'Guard Academies', 'Drill Library', 'Counter-Punching', 'Defence Lab', 'Footwork', 'Shadow & Bag Rounds', 'Sparring Bots', 'Conditioning Camp', 'Mind & Calm', 'Timer, Diary & Progress']);
+test('home has the modules in order: working ones first', () => {
+  assert.deepEqual(MODULES.map((m) => m.title), ['Today', 'Auto Coach', 'Drill Library', 'Defence Lab', 'Perfect Form', 'Guard Academies', 'Sparring Bots', 'Footwork', 'Shadow & Bag Rounds', 'Conditioning Camp', 'Programmes', 'Mind & Calm', 'Timer, Diary & Progress']);
+});
+
+test('the drill library has only the six style folders', () => {
+  assert.deepEqual(module('library').units.map((u) => u.title), ['Philly shell', 'High guard', 'Soviet · Uzbek · Kazakh', 'Cuban', 'Inside work', 'Counters']);
+  for (const u of module('library').units) assert.ok(unitLessons(u, {}).length >= 10, u.id);
 });
 
 test('every lesson is in the course map (Home → module → unit → PLAY NOW: 3 taps)', () => {

@@ -5,9 +5,10 @@ import { h, fmtTime } from '../ui/dom.js';
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { COACHES, ME_STYLE } from '../../data/coaches.js';
+import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
 import { TIME_CALLS } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
-import { createScene, scheduleRep, pruneScene, currentCall, PACES, fwdOf } from '../engine/choreo.js';
+import { createScene, scheduleRep, pruneScene, currentCall, PACES, fwdOf, setMyGuard } from '../engine/choreo.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
@@ -38,6 +39,8 @@ export class Player {
     this.cues = new CueEngine({ rng: () => this.rng.next(), min: this.s.cueMin, max: this.s.cueMax });
     const coachId = opts.coach || (this.lesson ? (COACHES[(this.s.coachSwap || {}).all] ? this.s.coachSwap.all : this.lesson.coach) : 'eli');
     this.coach = COACHES[coachId] || COACHES.eli;
+    // who stands in front of me: the coach with mitts, or (Defence Lab) a gloved sparring partner
+    this.figStyle = opts.figure || this.coach.style;
   }
 
   // ---------- DOM ----------
@@ -91,7 +94,7 @@ export class Player {
       else this.startSession(this.lessonTimeline());
     };
     if (this.view && this.view.use3d) {
-      const styles = [...this.view.stage.stylesFor({ coachStyle: this.coach.style, meStyle: { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel } }), ...this.view.stage.stylesFor({ coachStyle: this.coach.style, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel })];
+      const styles = [...this.view.stage.stylesFor({ coachStyle: this.figStyle, meStyle: { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel } }), ...this.view.stage.stylesFor({ coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel })];
       if (this.view.stage.ready(styles)) go();
       else {
         this.loading = 0;
@@ -104,6 +107,10 @@ export class Player {
 
   close(reason) {
     if (this.closed) return;
+    if ((this.o.auto || this.o.defence) && this.phase === 'session' && this.sessWall) {
+      const mins = (performance.now() - this.sessWall) / 60000;
+      if (mins >= 1) S.markDone(this.o.doneId || 'free-pads', { kind: 'free', mins, rounds: Math.max(1, this.segIdx >> 1), title: this.o.title });
+    }
     this.closed = true;
     cancelAnimationFrame(this.raf);
     clearInterval(this.interval);
@@ -185,9 +192,9 @@ export class Player {
   }
   render() {
     const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
-    const mouth = mouthLevel(this.coach && this.coach.id);
-    if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.coach.style, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
-    else this.view.fp(this.sc, this.st, { coachStyle: this.coach.style, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth });
+    const mouth = this.o.figure ? 0 : mouthLevel(this.coach && this.coach.id);
+    if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
+    else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth });
   }
   dispatch() {
     const sc = this.sc;
@@ -225,7 +232,7 @@ export class Player {
   }
 
   newScene(guard) {
-    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchLead: this.s.catchHand !== 'rear' });
+    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchLead: this.s.catchHand !== 'rear', coachBase: this.o.defence ? 'high' : undefined });
     preloadVoice(this.coach, ['one', 'two', 'three', 'four', 'five', 'six', 'one body', 'two body', 'three body', 'four body', 'slip right', 'slip left', 'roll', 'catch', 'block', 'step back', 'pivot'].map((text) => ({ text, kind: 'combo' })));
     this.st = 0; this.lastSound = -1; this.lastSpeech = -1; this.pruneAt = 0;
   }
@@ -348,11 +355,14 @@ export class Player {
     ], { warn: 10 });
   }
   freeTimeline() {
-    const n = this.o.rounds || 3;
+    // Auto Coach and Defence Lab: 3-minute rounds and 1-minute rests (skippable), round after round until you stop
+    const endless = !!(this.o.auto || this.o.defence);
+    const n = endless ? 30 : this.o.rounds || 3;
+    const work = endless ? 180 : this.s.roundLen, rest = endless ? 60 : this.s.restLen;
     const segs = [{ type: 'prep', dur: 5 }];
     for (let i = 1; i <= n; i++) {
-      segs.push({ type: 'work', dur: this.s.roundLen, pace: i === n ? 'fast' : (this.s.pace || 'medium'), label: `ROUND ${i}/${n}`, fb: 1, mix: true, free: true });
-      if (i < n) segs.push({ type: 'rest', dur: this.s.restLen, next: `ROUND ${i + 1}` });
+      segs.push({ type: 'work', dur: work, pace: endless ? (this.s.pace || 'medium') : i === n ? 'fast' : (this.s.pace || 'medium'), label: endless ? `ROUND ${i}` : `ROUND ${i}/${n}`, fb: 1, mix: true, free: true });
+      if (i < n) segs.push({ type: 'rest', dur: rest, next: `ROUND ${i + 1}` });
     }
     return makeTimeline(segs, { warn: 10 });
   }
@@ -363,7 +373,7 @@ export class Player {
     this.camMode = 'fp';
     this.labelsOff = !!this.s.labelsOff;
     this.speed = 1;
-    const guard = this.lesson ? this.lesson.guard : (this.o.pool && this.o.pool[0] ? this.o.pool[0].guard : 'high');
+    const guard = this.lesson ? this.lesson.guard : this.o.defence ? this.o.defence.guard : (this.o.pool && this.o.pool[0] ? this.o.pool[0].guard : 'high');
     this.newScene(guard);
     this.tl = tl;
     this.tlEvents = timelineEvents(tl);
@@ -374,10 +384,12 @@ export class Player {
     this.cues.reset(0);
     this.segIdx = -1;
     this.phaseEl.textContent = '';
-    this.setBar([['Pause', () => this.togglePause()], ['Labels', () => this.toggleLabels()], ['Skip ▸', () => this.skipSeg()], ['✕', () => this.close('exit')]]);
+    this.sessionBar('Skip ▸');
     if (this.lesson) this.title(this.lesson.name, 'My turn · first person');
+    else if (this.o.defence) this.title(this.o.title || 'Defence Lab', 'Defend however you like');
     else this.title(this.o.title || 'Free pads', `${this.o.pool.length} drills in the mix`);
-    this.say(this.lesson ? 'Your turn. Hands up.' : `${this.o.title || 'Free pads'}. Hands up.`, 'info');
+    this.sessWall = performance.now();
+    this.say(this.lesson ? 'Your turn. Hands up.' : this.o.defence ? 'Defence. He throws, you defend. Eyes open, hands up.' : this.o.auto ? `${this.o.title}. Three minute rounds. Hands up.` : `${this.o.title || 'Free pads'}. Hands up.`, 'info');
     S.setLast(location.hash.slice(2), (this.lesson ? this.lesson.name : this.o.title || 'Free pads'));
   }
   sessTime() { return this.st - this.sessT0; }
@@ -426,12 +438,17 @@ export class Player {
     if (seg.type === 'rest') {
       this.nextRepT = null;
       const lines = ['Rest.', seg.next ? `Next: ${seg.next.toLowerCase()}.` : '', 'One long slow breath. Drop the shoulders.'];
-      if (this.o.mode === 'free' && this.cornerTip()) lines.push(this.cornerTip());
+      if (this.o.mode === 'free' && !this.o.defence && this.cornerTip()) lines.push(this.cornerTip());
+      if (this.o.auto || this.o.defence) lines.push('Tap skip when you are ready.');
       this.say(lines.filter(Boolean).join(' '), 'info');
       this.phaseEl.textContent = seg.next ? 'Next: ' + seg.next : 'Rest';
+      this.sessionBar('Skip rest ▸');
     } else if (seg.type === 'work') {
-      this.phaseEl.textContent = seg.mix ? (seg.free ? 'Free pads' : 'Mixed with other drills') : seg.label === 'FAST' ? 'Fight speed' : 'Your speed';
-      if (i > 1) this.say(seg.mix && !seg.free ? 'Mixed. Anything can come. Stay calm, eyes open.' : seg.label === 'FAST' ? 'Fast now. Fight speed.' : 'Box!', 'info');
+      this.phaseEl.textContent = this.o.defence ? 'Defend · ' + (this.o.defence.guard === 'philly' ? 'Philly shell' : 'high guard') : this.o.auto ? 'Auto Coach' : seg.mix ? (seg.free ? 'Free pads' : 'Mixed with other drills') : seg.label === 'FAST' ? 'Fight speed' : 'Your speed';
+      this.sessionBar('Skip ▸');
+      this.autoLeft = 0;
+      if ((this.o.auto || this.o.defence) && i > 1) this.say(`${seg.label.toLowerCase()}. Box!`, 'info');
+      else if (i > 1) this.say(seg.mix && !seg.free ? 'Mixed. Anything can come. Stay calm, eyes open.' : seg.label === 'FAST' ? 'Fast now. Fight speed.' : 'Box!', 'info');
     } else {
       this.say('Get set.', 'info');
     }
@@ -454,6 +471,8 @@ export class Player {
 
   pickLesson(seg) {
     const own = this.lesson;
+    if (this.o.auto && this.autoLeft > 0 && this.currentLesson) { this.autoLeft -= 1; return this.currentLesson; }
+    if (this.o.auto) this.autoLeft = this.rng.int(1, 3);
     if (!seg.mix && own) return own;
     const pool = this.o.pool && this.o.pool.length ? this.o.pool : (own ? L.pool({ guard: own.guard, level: Math.max(own.level, this.s.level) }) : L.pool({ level: this.s.level }));
     if (own && this.rng.chance(0.4)) return own;
@@ -465,6 +484,7 @@ export class Player {
     return this.rng.pick(pool) || own;
   }
   scheduleNext(seg, segEndSt) {
+    if (this.o.defence) return this.scheduleDefence(seg, segEndSt);
     const l = this.pickLesson(seg);
     if (!l) return false;
     this.currentLesson = l;
@@ -479,11 +499,13 @@ export class Player {
     let pace = seg.pace;
     if (l.continuous && segT > seg.dur * 0.5) pace = 'fast';
     if (!seg.mix && l.pace === 'fast') pace = 'fast';
+    if (this.o.auto && segEndSt - this.nextRepT < 30) pace = 'fast'; // last thirty seconds: pick it up
     const reaction = Math.max(0.35, this.s.reaction * (pace === 'fast' ? 0.85 : 1));
     const opts = { pace, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode };
     if (seg.mix && l.id !== this.lastPickId && (this.labelsOff || this.audioMode)) { /* name not shown */ }
     if (seg.mix && this.lesson && l.id !== this.lesson.id) this.title(this.lesson.name, `Mixed: ${l.name}`);
-    else if (seg.free) this.title(this.o.title || 'Free pads', l.name);
+    else if (seg.free) this.title(this.o.title || 'Free pads', this.labelsOff ? '' : l.name);
+    if (l.guard !== this.sc.myGuard && !this.lesson) setMyGuard(this.sc, l.guard, this.nextRepT - 0.35);
     let end = scheduleRep(this.sc, beats, this.nextRepT, opts);
     this.stats.reps += 1;
     this.stats.defences += beats.filter((b) => b.type === 'incoming' || b.type === 'sim').length;
@@ -523,6 +545,32 @@ export class Player {
     this.nextRepT = end + gap;
     return true;
   }
+  // Defence Lab: the partner throws a real combination, then a 2-3 s gap. My on-screen guard takes it with
+  // a clean hand defence; in the room you defend however you like.
+  scheduleDefence(seg, segEndSt) {
+    const d = this.o.defence;
+    const lv = DEF_LEVELS[d.level] || DEF_LEVELS.mixed, pc = DEF_PACES[d.pace] || DEF_PACES.medium;
+    let combo = this.rng.pick(lv.combos);
+    if (combo === this.lastCombo) combo = this.rng.pick(lv.combos);
+    this.lastCombo = combo;
+    const beats = parseSequence(defenceSeq(combo, this.sc.myGuard, (a) => this.rng.pick(a))).beats;
+    const est = pc.reaction + 0.4 * beats.length + 0.4;
+    if (this.nextRepT + est > segEndSt - 0.4) { this.nextRepT = segEndSt + 99; return false; }
+    const late = segEndSt - this.nextRepT < 30;
+    const reaction = Math.max(0.35, pc.reaction * (late ? 0.9 : 1));
+    const end = scheduleRep(this.sc, beats, this.nextRepT, { pace: late ? 'fast' : 'medium', reaction, labelsOff: true, speakCombos: false });
+    // labels on: show what he threw, just after it lands (you read it, you are not told it)
+    if (!this.labelsOff) this.sc.calls.push({ t0: end - 0.05, t1: end + 0.9, text: combo.split('-').map((x) => (x.endsWith('b') ? x[0] + ' BODY' : x)).join(' · '), kind: 'def' });
+    this.stats.reps += 1;
+    this.stats.defences += beats.length;
+    this.title(this.o.title || 'Defence Lab', `Combos thrown: ${this.stats.reps}`);
+    this.nextRepT = end + this.rng.range(pc.gap[0], pc.gap[1]);
+    return true;
+  }
+  sessionBar(skip) {
+    this.skipLabel = skip;
+    this.setBar([[this.paused ? 'Resume' : 'Pause', () => this.togglePause(), this.paused ? 'primary' : ''], ['Labels', () => this.toggleLabels()], [skip, () => this.skipSeg(), skip.startsWith('Skip rest') ? 'gold' : ''], ['✕', () => this.close('exit')]]);
+  }
   toggleLabels() {
     this.labelsOff = !this.labelsOff;
     this.subtitle(this.labelsOff ? 'Labels off: read his body.' : 'Labels on.');
@@ -532,7 +580,7 @@ export class Player {
     this.paused = !this.paused;
     this.pausedEl.classList.toggle('hidden', !this.paused);
     if (this.paused) stopSpeech();
-    this.setBar([[this.paused ? 'Resume' : 'Pause', () => this.togglePause(), this.paused ? 'primary' : ''], ['Labels', () => this.toggleLabels()], ['Skip ▸', () => this.skipSeg()], ['✕', () => this.close('exit')]]);
+    this.sessionBar(this.skipLabel || 'Skip ▸');
   }
   endSession() {
     if (this.phase !== 'session') return;

@@ -71,3 +71,9 @@ export const MODULE_COACH = {
 };
 
 export const SCHOOL_COACH = { philly: 'eli', highguard: 'askar', counterjab: 'eli', cuban: 'ramon', soviet: 'askar', peekaboo: 'mack', course: 'eli' };
+
+// DEFENCE LAB sparring partner: an ORIGINAL character (not a coach, no mitts): gloves, headguard, sparring kit.
+export const PARTNER = {
+  id: 'partner', name: 'Sparring partner',
+  style: { skin: '#a8754f', hair: '#1a1410', hairStyle: 'buzz', headgear: '#1c1c1f', top: '#2a2d33', trim: '#b3121f', shorts: '#16181c', shoes: '#1a1a1c', gloves: '#b3121f', gloveModel: 'pillow', build: 1.0 },
+};

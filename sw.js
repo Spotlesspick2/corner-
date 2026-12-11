@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // Bump VERSION when content changes; tools/precache.mjs refreshes FILES.
-const VERSION = 'corner-g7';
+const VERSION = 'corner-g8';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -16,10 +16,14 @@ const FILES = [
   './data/counters.js',
   './data/course.js',
   './data/cues.js',
+  './data/defence.js',
   './data/drills/counterjab.js',
   './data/drills/course.js',
+  './data/drills/cuban.js',
   './data/drills/highguard.js',
+  './data/drills/inside.js',
   './data/drills/philly.js',
+  './data/drills/soviet.js',
   './data/drills/technique.js',
   './data/gloves.js',
   './data/technique.js',

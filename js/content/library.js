@@ -4,14 +4,16 @@ import highguard from '../../data/drills/highguard.js';
 import counterjab from '../../data/drills/counterjab.js';
 import course from '../../data/drills/course.js';
 import technique from '../../data/drills/technique.js';
+import cuban from '../../data/drills/cuban.js';
+import soviet from '../../data/drills/soviet.js';
+import inside from '../../data/drills/inside.js';
 import { COUNTERS, EXIT_MOVE, replyFor } from '../../data/counters.js';
-import { SCHOOLS, GUARDS, MODULES } from '../../data/course.js';
+import { SCHOOLS, GUARDS, MODULES, STYLES } from '../../data/course.js';
 import { COACHES } from '../../data/coaches.js';
 import { PUNCH_TECH, DEF_TECH, MOVE_TECH, FEINT_TECH } from '../../data/technique.js';
 import { parseSequence, splitAlternatives, beatTypesOf, PUNCH_NAMES, defenceCall, summarise } from '../core/notation.js';
 
-// Phase 2 adds Cuban, Soviet and peek-a-boo files here.
-export const DRILL_SOURCES = { philly, highguard, counterjab, course, technique };
+export const DRILL_SOURCES = { philly, highguard, counterjab, course, technique, cuban, soviet, inside };
 
 const GUARD_SCHOOL = { high: 'highguard', philly: 'philly' };
 const GENERATED_COUNTER_GUARDS = ['high', 'philly', 'peekaboo', 'long', 'crossarm'];
@@ -269,6 +271,14 @@ export function pool(f = {}, ctx = {}) {
   if (f.level) list = list.filter((l) => l.level <= +f.level);
   if (f.needsWork && ctx.needsWork) list = list.filter((l) => ctx.needsWork.has(l.id));
   return list;
+}
+
+// Auto Coach: every pad drill in a style folder, up to my level (all levels if that leaves too few)
+export function stylePool(styleId, level = 3) {
+  const st = STYLES.find((x) => x.id === styleId) || STYLES[STYLES.length - 1];
+  const all = lessons().filter((l) => l.kind === 'pads' && !l.continuous && matches(l, st.pool));
+  const upTo = all.filter((l) => l.level <= +level);
+  return upTo.length >= 8 ? upTo : all;
 }
 
 // ---------- breakdown: drill script first, then technique notes for each element ----------
