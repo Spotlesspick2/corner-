@@ -25,9 +25,13 @@ let lastViewRoute = null;
 let navCount = 0;
 
 // unlock audio + speech on the first tap/key (mobile browsers require a gesture)
-const unlock = () => { unlockAudio(); unlockVoice(); };
-addEventListener('pointerdown', unlock, { once: true, capture: true });
-addEventListener('keydown', unlock, { once: true, capture: true });
+// (iPhones only count the END of a touch as a tap, so listen for that too, until it has worked)
+const UNLOCK_EVENTS = ['pointerup', 'touchend', 'click', 'keydown'];
+const unlock = () => {
+  unlockAudio();
+  if (unlockVoice()) for (const e of UNLOCK_EVENTS) removeEventListener(e, unlock, true);
+};
+for (const e of UNLOCK_EVENTS) addEventListener(e, unlock, { capture: true, passive: true });
 
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, '');

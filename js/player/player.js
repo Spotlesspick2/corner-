@@ -201,7 +201,8 @@ export class Player {
       for (const sp of sc.speech) {
         if (sp.t > a2 && sp.t <= this.st + 0.02) {
           if (this.labelsOff && !this.audioMode && sp.kind !== 'combo') continue;
-          this.say(sp.text, 'call', { subtitle: this.audioMode || this.tv });
+          // pad patter only when the coach is not already calling something
+          this.say(sp.text, sp.kind === 'praise' ? 'cue' : 'call', { subtitle: this.audioMode || this.tv, kind: sp.kind });
         }
       }
     }
@@ -504,6 +505,14 @@ export class Player {
       this.sc.me.moveRoot(end + 0.1, 0.9, { x: me.x + dx, z: me.z + dz, rot: me.rot }, { lift: 5 });
       this.sc.coach.moveRoot(end + 0.1, 0.9, { x: co.x + dx, z: co.z + dz, rot: co.rot }, { lift: 5 });
       end += 1.0;
+    }
+    // the coach talks between reps like a pad-man: a word of praise or a reminder, not every time
+    const patter = this.coach && this.coach.patter;
+    if (patter && patter.length && !l.continuous && this.rng.chance(this.coach.voice?.punchy ? 0.4 : 0.25)) {
+      let line = this.rng.pick(patter);
+      if (line === this.lastPatter) line = this.rng.pick(patter);
+      this.lastPatter = line;
+      this.sc.speech.push({ t: end + 0.08, text: line, kind: 'praise' });
     }
     const pc = PACES[pace];
     const gap = l.continuous ? 0.3 : this.rng.range(pc.repGap[0], pc.repGap[1]);

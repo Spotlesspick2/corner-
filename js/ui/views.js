@@ -4,6 +4,8 @@ import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS } from '../../data/course.js';
 import { COACHES } from '../../data/coaches.js';
+// the coach whose voice the Settings test plays: the one swapped in for every drill, else the head coach
+const coachForTest = () => COACHES[(S.settings().coachSwap || {}).all] || COACHES.eli;
 import { mirrorText } from '../core/notation.js';
 import { listVoices, configureVoice, speak } from '../core/voice.js';
 import { setVolume } from '../core/audio.js';
@@ -409,13 +411,13 @@ export function viewSettings() {
   el.append(h('h2', null, 'Voice & sound'));
   el.append(toggle('voiceOn', 'Coach voice', 'If off (or no voice on this device): big text and beeps'));
   const voices = listVoices();
-  const vSel = h('select', { 'aria-label': 'Voice' }, h('option', { value: '' }, 'Best English (UK) voice'), voices.map((v) => h('option', { value: v.voiceURI, selected: s.voiceURI === v.voiceURI }, `${v.name} (${v.lang})`)));
+  const vSel = h('select', { 'aria-label': 'Voice' }, h('option', { value: '' }, "Each coach's own voice (automatic)"), voices.map((v) => h('option', { value: v.voiceURI, selected: s.voiceURI === v.voiceURI }, `${v.name} (${v.lang})`)));
   vSel.onchange = () => set('voiceURI', vSel.value);
   el.append(h('div', { class: 'field' }, h('label', null, 'Voice', h('small', null, voices.length ? `${voices.length} voices on this device` : 'No voices found yet')), vSel));
   el.append(range('voiceVolume', 'Voice volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
   el.append(range('voiceRate', 'Voice speed', 0.7, 1.4, 0.05, (v) => v.toFixed(2) + '×'));
   el.append(range('sfxVolume', 'Bell & sounds volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
-  el.append(h('div', { class: 'field' }, h('label', null, 'Test the voice'), h('button', { class: 'btn small', onclick: () => speak('Hands up. Chin down. Make him miss, make him pay.', { priority: 'info' }) }, 'Speak')));
+  el.append(h('div', { class: 'field' }, h('label', null, 'Test the voice'), h('button', { class: 'btn small', onclick: () => speak('Hands up. Chin down. Make him miss, make him pay.', { priority: 'info', coach: coachForTest() }) }, 'Speak')));
   el.append(toggle('subtitles', 'Subtitles', 'Always on in TV mode'));
   el.append(toggle('cuesOn', 'Constant coach cues'));
   el.append(range('cueMin', 'Cues: shortest gap', 10, 40, 1, (v) => v + ' s'));
