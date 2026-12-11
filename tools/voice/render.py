@@ -19,18 +19,23 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, 'assets', 'voice')
 
-# each coach's own voice: a blend of the model's stock voices, so none is a stock voice as-is.
-# Eli and Mack are Philly gym coaches: rough, warm and loud enough to cut through a busy gym. Their
-# clips go through a "gym" chain: a touch lower, a little grit, a hard-walled room. Every short line
-# (calls, combinations, patter) gets two takes, so the same call never sounds copied and pasted.
+# each coach's own voice: a blend of the model's stock voices, so none is a stock voice as-is. Only the
+# model's better-graded voices go in (am_michael, am_fenrir, am_puck; bm_george, bm_fable): the rougher ones
+# (onyx, echo, santa, daniel) made the blends sound synthetic. No pitch shifting and no saturation either
+# (both smear the formants and the breath, which is what tells the ear a voice is real); a coach in a gym
+# just gets a short, hard-walled room. Every short line (calls, combinations, patter) gets two takes from a
+# slightly different blend and pace, so the same call never sounds copied and pasted.
 COACH_VOICE = {
-    'eli': {'mix': {'am_onyx': 0.45, 'am_fenrir': 0.35, 'am_santa': 0.2}, 'speed': 0.98, 'lang': 'en-us', 'punchy': True,
-            'gym': {'semis': -1.2, 'drive': 1.8, 'room': 0.14}, 'take2': {'am_michael': 0.12}},
-    'mack': {'mix': {'am_fenrir': 0.5, 'am_michael': 0.3, 'am_echo': 0.2}, 'speed': 1.06, 'lang': 'en-us', 'punchy': True,
-             'gym': {'semis': -0.4, 'drive': 2.2, 'room': 0.12}, 'take2': {'am_onyx': 0.12}},
-    'askar': {'mix': {'bm_george': 0.75, 'bm_lewis': 0.25}, 'speed': 0.94, 'lang': 'en-gb', 'punchy': False},
-    'ramon': {'mix': {'am_puck': 0.7, 'am_michael': 0.3}, 'speed': 1.1, 'lang': 'en-us', 'punchy': True},
-    'ilyas': {'mix': {'bm_fable': 0.7, 'bm_daniel': 0.3}, 'speed': 0.92, 'lang': 'en-gb', 'punchy': False},
+    'eli': {'mix': {'am_michael': 0.55, 'am_fenrir': 0.45}, 'speed': 0.95, 'lang': 'en-us', 'punchy': True,
+            'gym': {'room': 0.1}, 'take2': {'am_fenrir': 0.15}},
+    'mack': {'mix': {'am_puck': 0.6, 'am_fenrir': 0.4}, 'speed': 1.05, 'lang': 'en-us', 'punchy': True,
+             'gym': {'room': 0.09}, 'take2': {'am_michael': 0.15}},
+    'askar': {'mix': {'bm_george': 0.8, 'bm_lewis': 0.2}, 'speed': 0.94, 'lang': 'en-gb', 'punchy': False,
+              'gym': {'room': 0.07}, 'take2': {'bm_fable': 0.15}},
+    'ramon': {'mix': {'am_puck': 0.75, 'am_michael': 0.25}, 'speed': 1.08, 'lang': 'en-us', 'punchy': True,
+              'gym': {'room': 0.08}, 'take2': {'am_fenrir': 0.15}},
+    'ilyas': {'mix': {'bm_fable': 0.8, 'bm_george': 0.2}, 'speed': 0.93, 'lang': 'en-gb', 'punchy': False,
+              'gym': {'room': 0.07}, 'take2': {'bm_lewis': 0.12}},
 }
 
 def key_of(text):
@@ -91,10 +96,10 @@ def gym(a, sr, g, seed):
     for i in range(len(b)):
         prev_y = k * (prev_y + b[i] - prev_x); prev_x = b[i]; hp[i] = prev_y
     hi = hp - np.concatenate([[0.0], hp[:-1]]) * 0.82
-    b = hp + 0.35 * hi
-    # grit: soft saturation
-    d = g.get('drive', 1.5)
-    b = np.tanh(b / (np.abs(b).max() + 1e-9) * d) / np.tanh(d)
+    b = hp + g.get('presence', 0.2) * hi
+    # (optional) grit: soft saturation
+    d = g.get('drive')
+    if d: b = np.tanh(b / (np.abs(b).max() + 1e-9) * d) / np.tanh(d)
     # the room: early reflections off the walls plus a short, dark decay
     n = int(sr * 0.42)
     t = np.arange(n) / sr
@@ -133,6 +138,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--models', required=True)
     ap.add_argument('--coach', default='all')
+    ap.add_argument('--out', default=OUT)
     ap.add_argument('--only', default='all', help='short: call words, patter, cues and stock lines first')
     args = ap.parse_args()
     from kokoro_onnx import Kokoro
@@ -147,7 +153,7 @@ def main():
         if cv.get('take2'):
             extra = cv['take2']; keep = 1 - sum(extra.values())
             style2 = style * keep + sum(k.get_voice_style(v) * w for v, w in extra.items())
-        d = os.path.join(OUT, cid)
+        d = os.path.join(args.out, cid)
         os.makedirs(d, exist_ok=True)
         ip = os.path.join(d, 'index.json')
         index = json.load(open(ip)) if os.path.exists(ip) else {}

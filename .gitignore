@@ -4,3 +4,4 @@ node_modules/
 .env
 _preview.html
 _pv/
+__pycache__/

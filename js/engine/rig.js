@@ -407,3 +407,28 @@ export function drawShadow(ctx, J, cam, alpha = 0.35) {
   const w = Math.abs(a.x - b.x) / 2 + 30 * a.s;
   ctx.beginPath(); ctx.ellipse(cx, cy, w, Math.max(3, 9 * a.s), 0, 0, Math.PI * 2); ctx.fill();
 }
+
+// ---------- whole-body head movement ----------
+// A boxer never moves just his head. To take the head (dx, dy, dz) cm (x = his own left, y = up,
+// z = forward) the knees bend and the hips drop (the legs do the dipping), the hips slide under the
+// weight, the trunk bends sideways and turns toward the side the head goes, the waist hinges a little
+// forward as he dips, the neck stays nearly in line, and the gloves ride with the face (the guard
+// never gets left behind). Returns an additive pose for Track.add() or for adding straight in.
+// Split used (from slip / bob-and-weave coaching: "bend the knees, not the waist; move the body,
+// not the head"): ~40% of the side travel from the hips, ~50% from trunk side-bend, ~10% neck;
+// ~90% of the dip from the knees; forward travel mostly trunk lean.
+export function bodyShift(dx, dy = 0, dz = 0, o = {}) {
+  const S = BONES.spine + BONES.neckToHead;
+  const down = Math.min(0, dy), up = Math.max(0, dy);
+  const hip = [dx * 0.4, down * 0.88 + up * 0.9, dz * 0.22];
+  const tilt = (dx * 0.5) / S;
+  const lean = (dz * 0.68) / S - down * 0.0045;
+  const yaw = -dx * (o.turn ?? 0.016);
+  const hipYaw = -dx * 0.006;
+  const head = [dx * 0.1, down * 0.04, dz * 0.1 - down * 0.08];
+  const g = o.guard ?? 0.9; // how much the gloves follow the face
+  const hand = [dx * g, dy * g, dz * 0.7 * g];
+  // the shoulder on the side he bends toward dips, the other rises a touch
+  const sh = dx * 0.15;
+  return { hip, tilt, lean, yaw, hipYaw, head, lh: hand.slice(), rh: hand.slice(), lSh: -sh, rSh: sh };
+}

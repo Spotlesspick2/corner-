@@ -11,7 +11,7 @@
 //    planted foot.
 //  - Idle life: rhythm through the knees, a little weight shift and head movement, the lead hand pawing,
 //    breathing in the shoulders.
-import { lerp, ease, easeOut } from './rig.js';
+import { lerp, ease, easeOut, bodyShift } from './rig.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth01 = (x) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
@@ -200,25 +200,23 @@ export class Track {
       pose.lSh = (pose.lSh || 0) + breath; pose.rSh = (pose.rSh || 0) + breath;
       const R = this.rhythm;
       if (R && R.weave) {
-        // the pressure fighter's bob and weave: the head swings side to side under an imaginary rope,
-        // dipping through the knees at the bottom of each swing; the body follows the head
-        const w = R.weave * s, ph = sn(R.weaveHz || 0.55, 0.2);
-        pose.head[0] += w * ph; pose.head[1] -= 0.35 * w * Math.abs(ph);
-        pose.hip[0] += 0.45 * w * ph; pose.hip[1] -= 0.3 * w * Math.abs(ph);
-        pose.tilt = (pose.tilt || 0) + 0.012 * w * ph;
-        pose.yaw += 0.01 * w * ph;
+        // the pressure fighter's bob and weave: a U under an imaginary rope, side to side, low through the
+        // middle and up at each side. The whole body does it (knees, hips, trunk, guard), never the neck alone.
+        const ph = sn(R.weaveHz || 0.55, 0.2);
+        const dx = R.weave * s * ph, dy = -(R.weaveDip ?? R.weave * 0.6) * s * (1 - ph * ph);
+        addInto(pose, bodyShift(dx, dy, -0.3 * dy), 1);
       }
       if (R && R.rock) {
         // the shoulder-roll man rocks his weight back and forth over the rear leg, reading you
         const k = R.rock * s * sn(R.rockHz || 0.45, 1.7);
-        pose.lean += 0.035 * k; pose.hip[2] += 2.2 * k; pose.head[2] += 3 * k;
-        pose.yaw += 0.04 * k;
+        addInto(pose, bodyShift(-1.2 * k, 0, 3.2 * k, { guard: 0.5 }), 1);
+        pose.yaw += 0.03 * k;
       }
       if (R && R.level) {
-        // the Cuban's level changes and hand feints: a dip and a pawing lead hand every few seconds
+        // the Cuban's level changes and hand feints: a dip through the knees and a pawing lead hand every few seconds
         const k = Math.max(0, sn(R.levelHz || 0.21, 0.4)) ** 6 * R.level * s;
-        pose.hip[1] -= 6 * k; pose.head[1] -= 6 * k;
-        if (pose.lh) pose.lh = [pose.lh[0], pose.lh[1] - 4 * k, pose.lh[2] + 6 * k];
+        addInto(pose, bodyShift(0, -6 * k, 2 * k, { guard: 0.6 }), 1);
+        if (pose.lh) pose.lh = [pose.lh[0], pose.lh[1] - 2 * k, pose.lh[2] + 6 * k];
       }
       if (this.fatigue > 0 && pose.lh && pose.rh) {
         // hands drift down as the rounds go on

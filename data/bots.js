@@ -80,11 +80,11 @@ export const STYLE_TAGS = {
 // land: (Automatic mode only) chance one of his punches gets through on your on-screen boxer.
 // foot: how long his steps take (x the normal ~0.4 s step). rateMul: x his style's punch rate.
 export const TIERS = [
-  { id: 'beginner', name: 'Beginner', blurb: 'First spars. Single shots and 1-2s, slow hands, clear tells, lots of mistakes.', reaction: 0.8, gap: [2.6, 3.6], maxCombo: 2, defence: 0.22, counter: 0.1, feint: 0, mistake: 0.7, ringIQ: 0.1, land: 0.06, foot: 1.15, rateMul: 0.5 },
-  { id: 'club', name: 'Club', blurb: 'A decent club boxer. Three-punch combinations, some defence, still makes his mistakes often.', reaction: 0.66, gap: [2.0, 3.0], maxCombo: 3, defence: 0.38, counter: 0.25, feint: 0.1, mistake: 0.5, ringIQ: 0.3, land: 0.1, foot: 1.05, rateMul: 0.7 },
-  { id: 'national', name: 'National', blurb: 'National-championship level. Sharp, fit, uses feints and the ring, mistakes only now and then.', reaction: 0.55, gap: [1.5, 2.4], maxCombo: 4, defence: 0.52, counter: 0.4, feint: 0.2, mistake: 0.35, ringIQ: 0.55, land: 0.15, foot: 0.95, rateMul: 0.88 },
-  { id: 'olympic', name: 'Olympic', blurb: 'International amateur level. Fast hands, sets traps, punishes you every time you stand still.', reaction: 0.47, gap: [1.2, 2.0], maxCombo: 4, defence: 0.64, counter: 0.55, feint: 0.3, mistake: 0.22, ringIQ: 0.75, land: 0.2, foot: 0.85, rateMul: 1 },
-  { id: 'champion', name: 'Champion', blurb: 'The champion version of his style: hides his tells, never wastes a step, and his mistakes are rare and small.', reaction: 0.42, gap: [1.0, 1.8], maxCombo: 5, defence: 0.72, counter: 0.68, feint: 0.35, mistake: 0.12, ringIQ: 0.9, land: 0.24, foot: 0.8, rateMul: 1.08 },
+  { id: 'beginner', name: 'Beginner', blurb: 'First spars. Single shots and 1-2s, slow hands, clear tells, lots of mistakes.', reaction: 0.8, gap: [2.6, 3.6], maxCombo: 2, defence: 0.28, counter: 0.1, feint: 0, mistake: 0.7, ringIQ: 0.1, land: 0.06, foot: 1.15, rateMul: 0.5 },
+  { id: 'club', name: 'Club', blurb: 'A decent club boxer. Three-punch combinations, some defence, still makes his mistakes often.', reaction: 0.66, gap: [2.0, 3.0], maxCombo: 3, defence: 0.46, counter: 0.25, feint: 0.1, mistake: 0.5, ringIQ: 0.3, land: 0.1, foot: 1.05, rateMul: 0.7 },
+  { id: 'national', name: 'National', blurb: 'National-championship level. Sharp, fit, uses feints and the ring, mistakes only now and then.', reaction: 0.55, gap: [1.5, 2.4], maxCombo: 4, defence: 0.58, counter: 0.4, feint: 0.2, mistake: 0.35, ringIQ: 0.55, land: 0.15, foot: 0.95, rateMul: 0.88 },
+  { id: 'olympic', name: 'Olympic', blurb: 'International amateur level. Fast hands, sets traps, punishes you every time you stand still.', reaction: 0.47, gap: [1.2, 2.0], maxCombo: 4, defence: 0.68, counter: 0.55, feint: 0.3, mistake: 0.22, ringIQ: 0.75, land: 0.2, foot: 0.85, rateMul: 1 },
+  { id: 'champion', name: 'Champion', blurb: 'The champion version of his style: hides his tells, never wastes a step, and his mistakes are rare and small.', reaction: 0.42, gap: [1.0, 1.8], maxCombo: 5, defence: 0.76, counter: 0.68, feint: 0.35, mistake: 0.12, ringIQ: 0.9, land: 0.24, foot: 0.8, rateMul: 1.08 },
 ];
 export const DEFAULT_TIER = 'national';
 export function tierOf(id) { return TIERS.find((t) => t.id === id) || TIERS.find((t) => t.id === DEFAULT_TIER); }

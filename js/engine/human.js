@@ -1423,6 +1423,34 @@ function withBand(base, hex, band) {
   if (BANDED.size > 64) BANDED.delete(BANDED.keys().next().value);
   return m;
 }
+// First person: the eyes sit just in front of my own shoulders and neck, so bits of my own body can come within
+// a hand's width of the camera and fill a corner of the view with a flat slab of skin or vest. Real eyes never
+// see that (it is too close to focus and the brain drops it), so my own body fades out, dithered, inside
+// NEAR_FADE.value cm of the camera. 0 (everything but first person) turns it off.
+export const NEAR_FADE = { value: 0 };
+const NEARED = new Map();
+function withNearFade(base) {
+  let m = NEARED.get(base.uuid);
+  if (m) return m;
+  m = cloneMat(base);
+  m.userData = base.userData;
+  const pre = base.onBeforeCompile, preKey = base.customProgramCacheKey ? base.customProgramCacheKey.call(base) : '';
+  m.onBeforeCompile = function (sh, r) {
+    if (pre) pre.call(this, sh, r);
+    sh.uniforms.uNearFade = NEAR_FADE;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNearFade;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (uNearFade > 0.0) {
+        float nd = (length(vViewPosition) - uNearFade * 0.55) / (uNearFade * 0.45);
+        float nz = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+        if (nd < nz) discard;
+      }`);
+  };
+  m.customProgramCacheKey = () => preKey + '|nearfade';
+  NEARED.set(base.uuid, m);
+  return m;
+}
 // A head material of its own with a moving jaw: 'jaw' holds each vertex's offset at full open and
 // m.userData.jaw.value (0..1) opens the mouth, so each character's mouth moves on its own.
 export function withJaw(base) {
@@ -1810,6 +1838,12 @@ if (!data.eye.mh) {
       o.castShadow = solid && !this.low && !o.userData.hasProxy;
     });
   }
+  // first person only: my own body, top and shorts fade out right next to the camera (see NEAR_FADE)
+  nearFade() {
+    if (this._nearFade || this.low) return;
+    this._nearFade = true;
+    for (const k of ['body', 'top', 'shorts']) { const p = this.parts[k]; if (p) p.material = withNearFade(p.material); }
+  }
   setHeadVisible(v) { this.parts.head.visible = v; this.headGrp.visible = v; if (this.parts.hair) this.parts.hair.visible = v; if (this.parts.headgear) this.parts.headgear.visible = v; }
 
   _setMat(m, f) {
@@ -1838,7 +1872,8 @@ if (!data.eye.mh) {
       for (const e of this.eyes) {
         const d = tgt.clone().sub(e.position);
         const yaw = Math.max(-0.5, Math.min(0.5, Math.atan2(d.x, d.z)));
-        const pitch = Math.max(-0.12, Math.min(0.12, Math.atan2(-d.y, Math.hypot(d.x, d.z))));
+        // chin down, eyes up through the brows: a fighter's eyes turn up as far as ~20 degrees to stay on you
+        const pitch = Math.max(-0.36, Math.min(0.2, Math.atan2(-d.y, Math.hypot(d.x, d.z))));
         e.rotation.set(pitch, yaw, 0);
       }
     }

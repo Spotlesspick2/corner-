@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { localJoints, toWorld, clamp, lerp, BONES, mittNormal } from './rig.js';
 import { fwdOf } from './choreo.js';
-import { Human } from './human.js';
+import { Human, NEAR_FADE } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
 import { ME_STYLE } from '../../data/coaches.js';
 import { Post } from './post.js';
@@ -37,6 +37,39 @@ export const CAM_BACK_3D = 60;
 // first person: the guard sits lower, a little wider and further out than in the demos, so the gloves frame
 // the bottom corners of the view (visible, never in the way)
 const FP_HAND_BIAS = { lead: [7, -13, 13], rear: [-6, -12, 15] };
+// keep my guard gloves off the line of sight (local pose space: x = my left, y = up, z = forward)
+function clearSight(pose, root, tgtW, drop) {
+  if (!pose.lh || !pose.rh || !pose.hip) return pose;
+  const J = localJoints(pose);
+  const E = [J.head[0], J.head[1] + 1.5, J.head[2] - 2];
+  const c = Math.cos(root.rot), sn = Math.sin(root.rot);
+  const dX = tgtW[0] - root.x, dZ = tgtW[2] - root.z;
+  const T = [dX * c - dZ * sn, tgtW[1] - drop, dX * sn + dZ * c];
+  const D = [T[0] - E[0], T[1] - E[1], T[2] - E[2]];
+  const L = Math.hypot(D[0], D[1], D[2]) || 1;
+  const dir = [D[0] / L, D[1] / L, D[2] / L];
+  const out = { ...pose };
+  for (const k of ['lh', 'rh']) {
+    const P = pose[k];
+    const rel = [P[0] - E[0], P[1] - E[1], P[2] - E[2]];
+    const sAlong = rel[0] * dir[0] + rel[1] * dir[1] + rel[2] * dir[2];
+    if (sAlong < 3 || sAlong > 58) continue; // behind the eyes, or a punch well on its way out
+    const w = Math.min(1, (58 - sAlong) / 16); // let go smoothly as a punch extends toward him
+    const off = [rel[0] - dir[0] * sAlong, rel[1] - dir[1] * sAlong, rel[2] - dir[2] * sAlong];
+    let d = Math.hypot(off[0], off[1], off[2]);
+    const R = 9.5 + sAlong * 0.18; // glove half-width plus a margin that keeps the same angle clear
+    if (d >= R) continue;
+    let n;
+    if (d < 1.5) { n = [k === 'lh' ? 1 : -1, -0.3, 0]; const m = Math.hypot(n[0], n[1]); n = [n[0] / m, n[1] / m, 0]; d = 0; }
+    else n = [off[0] / d, off[1] / d, off[2] / d];
+    // ease out: mostly sideways (to the glove's own side of the face), a little down
+    const side = k === 'lh' ? 1 : -1;
+    if (n[0] * side < 0.3) { n = [n[0] * 0.3 + side * 0.85, n[1] * 0.5 - 0.2, n[2] * 0.3]; const m = Math.hypot(n[0], n[1], n[2]); n = n.map((x) => x / m); }
+    const push = (R - d) * w;
+    out[k] = [P[0] + n[0] * push, P[1] + n[1] * push, P[2] + n[2] * push];
+  }
+  return out;
+}
 
 // ---------- procedural textures ----------
 function canvasTex(w, h, draw, repeat) {
@@ -938,6 +971,10 @@ export class Stage3D {
         ms = { ...ms, pose: lp.pose, root: offsetRoot(ms.root, lp.root) };
       }
     }
+    // You always watch him: whatever the defence (roll, slip, shell, catch), the gloves sit beside the face,
+    // never over the eyes. A view-only correction: a guard glove that drifts onto the line from my eyes to
+    // his chest is eased just off it (a punch going out is left alone).
+    if (real) ms = { ...ms, pose: clearSight(ms.pose, ms.root, cJ.head, o.lookDrop ?? 8) };
     const mJ = toWorld(localJoints(ms.pose), ms.root);
     const rawC = cJ;
     const aspect = this.w / this.h;
@@ -945,14 +982,17 @@ export class Stage3D {
       const me = this.person('me', o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves, gloveModel: o.gloveModel || 'pro' });
       me.setVisible(true);
       me.setHeadVisible(false);
+      if (me.nearFade) me.nearFade();
       if (this.myArms) this.myArms.group.visible = false;
       this._drive(me, mJ, ms.root, {}, ms.pose, mirror, rawC.head);
       const H = me.frames.head;
-      const back = o.camBack ?? 12;
+      const back = o.camBack ?? 5;
       let eye = [0, 1, 2].map((i) => H.o[i] + H.Y[i] * 1.3 + H.Z[i] * (7.5 - back));
       eye[1] -= sc.me.bounceAt(t) * 0.6; // a steadier view than the head itself
       let tgt = [rawC.head[0], rawC.head[1] - (o.lookDrop ?? 8), rawC.head[2]];
-      let up = [H.Y[0] * 0.45, 0.55 + H.Y[1] * 0.45, H.Y[2] * 0.45];
+      // the eyes keep the horizon nearly level when the head rolls (the eyes counter-roll and the brain
+      // steadies the view): only a fifth of the head's tilt reaches the picture
+      let up = [H.Y[0] * 0.2, 0.8 + H.Y[1] * 0.2, H.Y[2] * 0.2];
       const eyeRaw = eye.slice();
       if (mirror) { eye = [-eye[0], eye[1], eye[2]]; tgt = [-tgt[0], tgt[1], tgt[2]]; up = [-up[0], up[1], up[2]]; cJ = mirrorJ(cJ); }
       this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, eyeRaw);
@@ -965,7 +1005,9 @@ export class Stage3D {
       this.camera.lookAt(tgt[0], tgt[1], tgt[2]);
       this.camera.updateMatrixWorld();
       this._placeLight((eye[0] + cJ.hip[0]) / 2, (eye[2] + cJ.hip[2]) / 2, eye);
+      NEAR_FADE.value = o.nearFade ?? 16;
       this._render();
+      NEAR_FADE.value = 0;
       this.camera.up.set(0, 1, 0);
       this.camera.near = 5;
       this.camera.updateProjectionMatrix();

@@ -1,6 +1,6 @@
 // Pose library. All poses are for an ORTHODOX body in local space (x+ = own left, z+ = facing).
 // Southpaw is produced by mirroring the world at render time.
-import { DEFAULT_POSE } from './rig.js';
+import { DEFAULT_POSE, localJoints } from './rig.js';
 
 const P = (o) => ({ ...DEFAULT_POSE, ...o });
 const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -11,7 +11,9 @@ export const GUARD_POSES = {
   high: P({ yaw: 0.55, hipYaw: 0.7, lean: 0.1, head: [0, -3, 3], lh: [8, 144, 31], rh: [-15, 143, 22], lElb: 0.04, rElb: 0.04, lRoll: 0.3, rRoll: 0.4 }),
   // Lead shoulder high, lead arm across the stomach, rear glove on the cheek, chin behind the shoulder.
   philly: P({ yaw: 0.88, hipYaw: 0.85, lean: 0.05, tilt: -0.03, hip: [-6, 91, -3], head: [2, -4, 0], lh: [2, 114, 26], rh: [-13, 141, 14], lSh: 7, lElb: 0, rElb: 0, lRoll: 1.2, rRoll: 0.4 }),
-  peekaboo: P({ yaw: 0.35, hipYaw: 0.45, lean: 0.24, hip: [-3, 86, 0], head: [0, -7, 4], lh: [6, 140, 35], rh: [-12, 140, 33], lElb: 0, rElb: 0, lRoll: 0.15, rRoll: 0.15 }),
+  // Peek-a-boo: gloves on the cheekbones (tops at the eyebrows), a hand's width apart, so the eyes look between
+  // and over them; chin down but eyes up through the brows; elbows tight to the ribs, knees well bent.
+  peekaboo: P({ yaw: 0.35, hipYaw: 0.45, lean: 0.24, hip: [-3, 86, 0], head: [0, -7, 4], lh: [9, 134, 34], rh: [-15, 134, 32], lElb: 0, rElb: 0, lRoll: 0.2, rRoll: 0.2 }),
   long: P({ yaw: 0.72, lean: 0.07, head: [0, -3, 2], lh: [6, 143, 62], rh: [-14, 142, 19], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
   crossarm: P({ yaw: 0.78, lean: 0.12, head: [0, -5, 2], lh: [0, 125, 34], rh: [-4, 148, 27], lElb: 0.35, rElb: 0.1, lRoll: 1.3, rRoll: 0.5 }),
   // Cuban: relaxed, hands a little lower, more upright, ready to move.
@@ -37,8 +39,8 @@ export const RHYTHMS = {
   cuban: { amp: 2.6, hz: 1.65, share: 0.6, flat: 0.35, level: 1 },
   soviet: { amp: 1.5, hz: 1.4, share: 0.45, flat: 0.3 },
   outboxer: { amp: 2.4, hz: 1.7, share: 0.6, flat: 0.3 },
-  pressure: { amp: 1.0, hz: 1.2, share: 0.25, flat: 0.45, weave: 4, weaveHz: 0.55 },
-  volume: { amp: 1.6, hz: 1.45, share: 0.45, flat: 0.3, weave: 1.6, weaveHz: 0.6 },
+  pressure: { amp: 1.0, hz: 1.2, share: 0.25, flat: 0.45, weave: 9, weaveDip: 5, weaveHz: 0.6 },
+  volume: { amp: 1.6, hz: 1.45, share: 0.45, flat: 0.3, weave: 3, weaveDip: 1.5, weaveHz: 0.6 },
   counter: { amp: 1.6, hz: 1.3, share: 0.45, flat: 0.3, rock: 0.5 },
   philly: { amp: 1.1, hz: 1.05, share: 0.3, flat: 0.55, rock: 1, rockHz: 0.42 },
 };
@@ -151,7 +153,22 @@ export function punchPose(g, punch, target) {
 // catchLead: catch his straight shots with the lead hand (how many coaches teach it, and the default);
 // off: the rear-hand catch. Set from Settings before a scene is built.
 export const DEF_OPTS = { catchLead: true };
+// The guard rides with the face: after a slip or a roll the gloves are still either side of the chin and
+// cheekbones, wherever the head went (real boxers move the whole unit, so they still see the punches and
+// are still covered). Moves both gloves by most of the head's travel.
+function guardRides(g, res, k = 0.88) {
+  if (!res || !res.pose) return res;
+  const J0 = localJoints(g), J1 = localJoints({ ...g, ...res.pose });
+  const d = [J1.head[0] - J0.head[0], J1.head[1] - J0.head[1], J1.head[2] - J0.head[2]];
+  const pose = { ...res.pose, lh: [g.lh[0] + d[0] * k, g.lh[1] + d[1] * k, g.lh[2] + d[2] * 0.7 * k], rh: [g.rh[0] + d[0] * k, g.rh[1] + d[1] * k, g.rh[2] + d[2] * 0.7 * k] };
+  return { ...res, pose };
+}
+const RIDES = new Set(['slip right', 'slip left', 'lean right', 'lean left', 'roll', 'roll left', 'roll right', 'roll out left', 'roll out right', 'pull']);
 export function defencePose(g, d, punch) {
+  const res = defencePose0(g, d, punch);
+  return RIDES.has(d) ? guardRides(g, res) : res;
+}
+function defencePose0(g, d, punch) {
   const shiftHands = (dx, dy, dz = 0) => ({ lh: add3(g.lh, [dx, dy, dz]), rh: add3(g.rh, [dx, dy, dz]) });
   const p = String(punch || '1');
   switch (d) {

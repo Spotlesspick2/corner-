@@ -20,7 +20,10 @@ export function initAudio() {
   ctx = new AC({ latencyHint: 'interactive' });
   master = ctx.createGain();
   master.gain.value = volume;
-  master.connect(ctx.destination);
+  // a gentle limiter so loud pad shots can be loud without clipping the phone speaker
+  const lim = ctx.createDynamicsCompressor();
+  lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 5; lim.attack.value = 0.002; lim.release.value = 0.12;
+  master.connect(lim); lim.connect(ctx.destination);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -121,17 +124,26 @@ function thump(t, f0, f1, dur, peak) {
 const POWER = { 1: 0.72, 2: 1, 3: 0.92, 4: 0.97, 5: 0.82, 6: 0.88 };
 
 const SOUNDS = {
-  // A punch landing on a focus mitt: the crack of leather, the slap of the face, a low thud from the
-  // padding behind it and the gym answering. Every hit is a little different, like real pads.
+  // A punch landing on a focus mitt, as it sounds in a gym: the glove cutting the air just before
+  // ("whoosh"), then a loud "POW": the crack of leather on leather, the smack of the mitt face, the air
+  // punched out of the padding (a low pop) and the room ringing after it. Every hit varies a little.
   pad(t, o = {}) {
     const k = String(o.punch || '1');
     const body = k.endsWith('b'), hook = k[0] === '3' || k[0] === '4', upper = k[0] === '5' || k[0] === '6';
-    const pw = 0.7 * (POWER[k[0]] || 0.85) * (0.9 + Math.random() * 0.2) * (o.power ?? 1);
+    const pw = (POWER[k[0]] || 0.85) * (0.88 + Math.random() * 0.24) * (o.power ?? 1);
     const v = 0.92 + Math.random() * 0.16;
-    burst(t, 0.006, 'highpass', 2600 * v, 0.7, 0.9 * pw, 0.0008);                       // crack
-    burst(t, (hook ? 0.07 : 0.05) * v, 'bandpass', (body ? 900 : hook ? 1250 : 1550) * v, 1.1, 0.75 * pw, 0.001); // slap
-    burst(t + 0.002, 0.03, 'lowpass', 520, 0.8, 0.45 * pw, 0.002, false);               // leather body
-    thump(t, (body ? 120 : upper ? 150 : 175) * v, 55, body ? 0.11 : 0.08, 0.5 * pw);   // padding
+    // the air: only when the hit is scheduled ahead (a drill), never late after a live punch
+    const lead = Math.min(0.13, t - ctx.currentTime);
+    if (lead > 0.05 && o.air !== false) {
+      const f = burst(t - lead, lead * 0.9, 'bandpass', 420, 0.85, 0.5 * pw, lead * 0.7, false);
+      f.frequency.setValueAtTime(320 * v, t - lead);
+      f.frequency.exponentialRampToValueAtTime((hook ? 1500 : 1900) * v, t);
+    }
+    burst(t, 0.005, 'highpass', 3200 * v, 0.7, 1.05 * pw, 0.0006);                        // crack
+    burst(t, (hook ? 0.075 : 0.055) * v, 'bandpass', (body ? 950 : hook ? 1200 : 1450) * v, 1.2, 1.0 * pw, 0.0008); // smack
+    burst(t + 0.001, 0.045, 'lowpass', 650, 0.8, 0.6 * pw, 0.0015, false);                 // leather body
+    thump(t, (body ? 150 : upper ? 190 : 215) * v, 62, body ? 0.12 : 0.085, 0.8 * pw);    // the padding's air pop
+    burst(t + 0.004, 0.16, 'bandpass', 1900 * v, 0.6, 0.12 * pw, 0.004);                   // the room answering
   },
   // the boxer's sharp breath out through the teeth as the punch lands: very quiet, never in the way
   exhale(t, o = {}) {
@@ -174,7 +186,7 @@ const SOUNDS = {
     }
   },
   whoosh(t) {
-    const f = noise(t, 0.22, 'bandpass', 500, 1.2, 0.35, 0.05);
+    const f = noise(t, 0.22, 'bandpass', 500, 0.9, 0.55, 0.05);
     f.frequency.setValueAtTime(400, t);
     f.frequency.exponentialRampToValueAtTime(2200, t + 0.2);
   },

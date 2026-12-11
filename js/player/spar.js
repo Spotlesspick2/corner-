@@ -184,9 +184,11 @@ export class SparPlayer extends Player {
   }
 
   // ---------- camera tracking ----------
-  // My real steps ARE my position in the ring: each frame the change in where the camera sees me goes onto
-  // my ring position (turned the way I face), I always face him (you face the screen), and I can't walk
-  // through him. Then he answers my movement his way, a human reaction time later.
+  // Who moves me in the ring. A room is not a ring, so the app does the ring craft (round him, off the ropes,
+  // out of corners: Fight.myAutoRing / myAutoCircle, sideways only, never a step back). Everything the camera
+  // can see is yours and comes first: your real steps (back, in, to the side) and your pivots move you, and
+  // the moment you move, any automatic move still under way stops where it is. Walking slowly back to your
+  // spot in the room afterwards doesn't count, so your step backs add up and he can back you up.
   liveRing() {
     const an = this.tracker && this.tracker.analyser;
     const L = an && an.ready ? an.live : null;
@@ -194,30 +196,79 @@ export class SparPlayer extends Player {
     if (!L || !sc || !f) return;
     const sx = this.mirror ? -1 : 1;
     const cur = [L.root[0] * sx, L.root[1]];
-    const prev = this.lastLive;
-    this.lastLive = cur;
+    const prev = this.lastLive, prevT = this.lastLiveT ?? this.st;
+    this.lastLive = cur; this.lastLiveT = this.st;
     const seg = this.tl && this.segIdx >= 0 ? this.tl.segs[this.segIdx] : null;
-    if (!prev || !seg || seg.type !== 'work' || this.paused) return;
+    if (!prev || !seg || seg.type !== 'work' || this.paused) { this.pivotArmed = true; return; }
     // let the walk to the centre finish first
-    const last = sc.me.roots[sc.me.roots.length - 1];
-    if (last.t0 + last.dur > this.st) return;
-    const me = sc.me.rootAt(this.st), bot = sc.coach.rootAt(this.st);
-    const d = [cur[0] - prev[0], cur[1] - prev[1]];
+    // (an automatic ring move or a pivot of yours under way is not that walk: your steps add onto those)
+    const last = sc.me.roots[sc.me.roots.length - 1], lastEnd = last.t0 + last.dur;
+    if (lastEnd > this.st && lastEnd > (f.autoUntil ?? -1) + 1e-3 && lastEnd > (this.pivotUntil ?? -1) + 1e-3) return;
+    let d = [cur[0] - prev[0], cur[1] - prev[1]];
     if (Math.hypot(d[0], d[1]) > 40) return; // a tracking jump, not a step
-    let p = offsetRoot(me, d);
-    p = { x: Math.max(-LIMIT, Math.min(LIMIT, p.x)), z: Math.max(-LIMIT, Math.min(LIMIT, p.z)) };
-    const dx = p.x - bot.x, dz = p.z - bot.z, dist = Math.hypot(dx, dz) || 1;
-    if (dist < 76) { p.x = bot.x + (dx * 76) / dist; p.z = bot.z + (dz * 76) / dist; }
-    let rot = Math.atan2(bot.x - p.x, bot.z - p.z);
-    while (rot - me.rot > Math.PI) rot -= Math.PI * 2;
-    while (rot - me.rot < -Math.PI) rot += Math.PI * 2;
-    const at = { x: p.x, z: p.z, rot };
-    sc.me.roots = [{ t0: -1e9, dur: 0, from: at, to: at }];
-    // how far I have really moved in the last ~0.4 s
+    // drift back toward your calibration spot at walking-back speed: not a ring move
+    const dt = Math.max(1e-3, this.st - prevT);
+    const toward = Math.hypot(cur[0], cur[1]) < Math.hypot(prev[0], prev[1]);
+    if (toward && Math.hypot(d[0], d[1]) / dt < 45) d = [0, 0];
+    const now = sc.me.rootAt(this.st), bot = sc.coach.rootAt(this.st);
+    // how far you have really moved in the last ~0.35 s
     const hist = (this.liveHist || (this.liveHist = []));
-    hist.push({ t: this.st, x: p.x, z: p.z });
-    while (hist.length && hist[0].t < this.st - 0.4) hist.shift();
-    const moved = Math.hypot(p.x - hist[0].x, p.z - hist[0].z);
+    hist.push({ t: this.st, x: cur[0], z: cur[1], used: Math.hypot(d[0], d[1]) });
+    while (hist.length && hist[0].t < this.st - 0.35) hist.shift();
+    const movedReal = hist.reduce((a, h) => a + h.used, 0);
+    // a pivot: your shoulders and hips swing well round (then you square back up to the screen, which isn't one)
+    // A punch turns you too (a cross or a hook swings the hips ~0.4-0.6 rad) but comes straight back: a pivot
+    // is the hips AND shoulders held round with no punch out, for a fifth of a second. Turning your shoulders
+    // and hips to your right (clockwise from above) swings you round him to your left, the way a real pivot
+    // off the lead foot does, and the other way to your right.
+    const yaw = (L.hipYaw ?? 0) * sx, syaw = (L.yaw ?? 0) * sx;
+    const punchOut = ['l', 'r'].some((k) => (L.ext?.[k] ?? 0) > 0.45 || (L.elbowUp?.[k] ?? 0) > 0.55);
+    let pivot = 0;
+    const turned = Math.abs(yaw) > 0.42 && Math.sign(syaw) === Math.sign(yaw) && Math.abs(syaw) > 0.45 && !punchOut;
+    if (!turned) this.turnSince = null;
+    else if (this.turnSince == null) this.turnSince = this.st;
+    if (this.pivotArmed !== false && turned && this.st - this.turnSince >= 0.2) { pivot = yaw > 0 ? 1 : -1; this.pivotArmed = false; }
+    else if (Math.abs(yaw) < 0.2) this.pivotArmed = true;
+    const mine = movedReal > 12 || pivot !== 0;
+    if (mine) {
+      // you move: any automatic move stops where it is, and you have the next ~0.6 s to yourself
+      if (f.autoUntil > this.st) { const at = { ...now }; sc.me.roots = [{ t0: -1e9, dur: 0, from: at, to: at }]; f.autoUntil = -1; }
+      f.userUntil = this.st + 0.6;
+    }
+    // move my ring position by what you did (every key of the track, so a move under way keeps going from there)
+    const moved = offsetRoot(now, d);
+    let dx = moved.x - now.x, dz = moved.z - now.z;
+    if (pivot) {
+      // round him off the lead foot, the way you turned (about 35 degrees at this range)
+      const r = Math.max(100, Math.hypot(now.x - bot.x, now.z - bot.z));
+      const p = f.around(now, bot, pivot, 0.6 * r, r);
+      sc.me.roots = [{ t0: -1e9, dur: 0, from: { ...now }, to: { ...now } }];
+      let rot = Math.atan2(bot.x - p.x, bot.z - p.z);
+      while (rot - now.rot > Math.PI) rot -= Math.PI * 2;
+      while (rot - now.rot < -Math.PI) rot += Math.PI * 2;
+      sc.me.moveRoot(this.st, 0.3, { x: p.x, z: p.z, rot }, { lift: 5, pivot: true });
+      this.pivotUntil = this.st + 0.3;
+      f.userUntil = this.st + 0.9;
+    } else if (dx || dz) {
+      for (const r of sc.me.roots) { r.from = { ...r.from, x: r.from.x + dx, z: r.from.z + dz }; r.to = { ...r.to, x: r.to.x + dx, z: r.to.z + dz }; }
+    }
+    // keep inside the ropes and never inside him; always facing him (you face the screen)
+    const at = sc.me.rootAt(this.st);
+    let p = { x: Math.max(-LIMIT, Math.min(LIMIT, at.x)), z: Math.max(-LIMIT, Math.min(LIMIT, at.z)) };
+    const ex = p.x - bot.x, ez = p.z - bot.z, dist = Math.hypot(ex, ez) || 1;
+    if (dist < 76) p = { x: bot.x + (ex * 76) / dist, z: bot.z + (ez * 76) / dist };
+    const fix = [p.x - at.x, p.z - at.z];
+    const lastR = sc.me.roots[sc.me.roots.length - 1];
+    const moving = lastR.t0 + lastR.dur > this.st;
+    if (!moving) {
+      let rot = Math.atan2(bot.x - p.x, bot.z - p.z);
+      while (rot - at.rot > Math.PI) rot -= Math.PI * 2;
+      while (rot - at.rot < -Math.PI) rot += Math.PI * 2;
+      const hold = { x: p.x, z: p.z, rot };
+      sc.me.roots = [{ t0: -1e9, dur: 0, from: hold, to: hold }];
+    } else if (fix[0] || fix[1]) {
+      for (const r of sc.me.roots) { r.from = { ...r.from, x: r.from.x + fix[0], z: r.from.z + fix[1] }; r.to = { ...r.to, x: r.to.x + fix[0], z: r.to.z + fix[1] }; }
+    }
     // he keeps square to me: a turn when I have gone round him and he is not already stepping
     const bLast = sc.coach.roots[sc.coach.roots.length - 1];
     const want = Math.atan2(p.x - bot.x, p.z - bot.z);
@@ -225,8 +276,8 @@ export class SparPlayer extends Player {
     while (err > Math.PI) err -= Math.PI * 2;
     while (err < -Math.PI) err += Math.PI * 2;
     if (Math.abs(err) > 0.3 && bLast.t0 + bLast.dur < this.st) sc.coach.moveRoot(this.st + 0.12, 0.3, { rot: bot.rot + err }, { lift: 3, pivot: true });
-    // a real step from me while he is between actions: he answers it now (his footwork filler is dropped)
-    if (moved > 22 && f.busyUntil < this.st && this.nextRepT !== null && this.nextRepT > this.st + 0.5) {
+    // a real step or pivot from me while he is between actions: he answers it now (his footwork filler is dropped)
+    if (mine && (movedReal > 22 || pivot) && f.busyUntil < this.st && this.nextRepT !== null && this.nextRepT > this.st + 0.5) {
       const react = 0.42 - 0.2 * (this.tier.ringIQ ?? 0.5);
       const t0 = this.st + react;
       sc.coach.roots = sc.coach.roots.filter((r, i) => i === 0 || r.t0 <= this.st);
