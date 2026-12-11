@@ -431,7 +431,7 @@ export function speakCombo(punches) {
   }).join(', ');
 }
 
-const DEF_CALL = {
+export const DEF_CALL = {
   'slip left': 'SLIP LEFT', 'slip right': 'SLIP RIGHT', roll: 'ROLL', 'roll left': 'ROLL', 'roll right': 'ROLL',
   pull: 'PULL', catch: 'CATCH', parry: 'PARRY', block: 'BLOCK', 'shoulder roll': 'SHOULDER ROLL', elbow: 'ELBOW',
   shell: 'SHELL UP', dip: 'DIP', 'lean right': 'LEAN', 'lean left': 'LEAN', forearm: 'FOREARM',
@@ -441,7 +441,7 @@ const DEF_CALL = {
 };
 export function defenceCall(d) { return DEF_CALL[d] || String(d).toUpperCase(); }
 
-const MOVE_CALL = {
+export const MOVE_CALL = {
   'step back': 'STEP BACK', 'step in': 'STEP IN', 'pivot left': 'PIVOT', 'pivot right': 'PIVOT RIGHT', 'pivot 90': 'PIVOT 90',
   'l-step': 'L-STEP', 'l-step right': 'L-STEP RIGHT', 'side-step left': 'SIDE-STEP LEFT', 'side-step right': 'SIDE-STEP RIGHT',
   'step off left': 'STEP OFF 45', 'step off right': 'STEP OFF 45 RIGHT', 'switch step': 'SWITCH', 'bounce in': 'BOUNCE IN',
@@ -450,7 +450,7 @@ const MOVE_CALL = {
 };
 export function moveCall(m) { return MOVE_CALL[m] || String(m).toUpperCase(); }
 
-const FEINT_CALL = { '1': 'FEINT 1', '2': 'FEINT 2', '3': 'FEINT 3', '1b': 'FEINT BODY', '2b': 'FEINT BODY', shoulder: 'SHOULDER FEINT', hand: 'HAND FEINT', foot: 'STOMP FEINT', level: 'LEVEL FEINT', head: 'HEAD FEINT', draw: 'SHOW IT', switch: 'SWITCH FEINT' };
+export const FEINT_CALL = { '1': 'FEINT 1', '2': 'FEINT 2', '3': 'FEINT 3', '1b': 'FEINT BODY', '2b': 'FEINT BODY', shoulder: 'SHOULDER FEINT', hand: 'HAND FEINT', foot: 'STOMP FEINT', level: 'LEVEL FEINT', head: 'HEAD FEINT', draw: 'SHOW IT', switch: 'SWITCH FEINT' };
 export function feintCall(f) { return FEINT_CALL[f] || 'FEINT'; }
 
 // Human-readable summary of a beat list, e.g. "1-2 · ROLL · 2"

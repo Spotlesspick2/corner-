@@ -1,9 +1,9 @@
-// Coach voice: Web Speech API (speechSynthesis). Each coach has his own accent (coach.voice.lang),
-// and the device's best matching man's voice is used unless one is chosen in Settings.
-// Every spoken line is also published as a subtitle. Without a voice, CORNER falls back
-// to big text plus beeps.
-import { play } from './audio.js';
-
+// Coach voice. Every coach line is pre-recorded with an open-source neural voice (tools/voice) and
+// played through Web Audio, which works on iPhones where the browser's own speech engine stays
+// silent. Combo calls are built from single call words ("One!" "Two!" "Slip!") in time with the pads.
+// Lines with no clip (a combo you typed yourself) fall back to the device's speech engine.
+// Every spoken line is also published as a subtitle, and the coach's mouth follows the clip.
+import { play, initAudio, audioCtx, voiceOut } from './audio.js';
 const state = {
   voices: [],
   voice: null,
@@ -16,12 +16,138 @@ const state = {
   lastSpoke: 0,
   supported: typeof globalThis.speechSynthesis !== 'undefined',
   unlocked: false,
+  clips: true,
 };
 
-export function voiceSupported() { return state.supported; }
+// ---------- recorded clips ----------
+const VOICE_BASE = new URL('../../assets/voice/', import.meta.url);
+export const keyOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export function fnv(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+const packs = new Map(); // coach id -> { index, ready: Promise, buf: Map(hash -> Promise<AudioBuffer>) }
+const COACH_IDS = new Set(['eli', 'askar', 'ramon', 'mack', 'ilyas']);
+const packId = (coach) => (coach && COACH_IDS.has(coach.id) ? coach.id : 'eli');
+function pack(id) {
+  let p = packs.get(id);
+  if (p) return p;
+  p = { index: null, buf: new Map() };
+  p.ready = fetch(new URL(id + '/index.json', VOICE_BASE)).then((r) => (r.ok ? r.json() : null)).then((j) => { p.index = j; return j; }).catch(() => null);
+  packs.set(id, p);
+  return p;
+}
+function decode(ac, ab) {
+  return new Promise((res, rej) => { const r = ac.decodeAudioData(ab, res, rej); if (r && r.then) r.then(res, rej); });
+}
+function bufferOf(p, id, h) {
+  let b = p.buf.get(h);
+  if (!b) {
+    b = fetch(new URL(`${id}/${h}.mp3`, VOICE_BASE)).then((r) => { if (!r.ok) throw new Error('clip'); return r.arrayBuffer(); })
+      .then((ab) => decode(initAudio(), ab));
+    b.catch(() => p.buf.delete(h));
+    p.buf.set(h, b);
+  }
+  return b;
+}
+// the clips that say a line: one per sentence, or one per call word for a combo
+function planOf(p, text, kind) {
+  if (!p.index) return null;
+  const has = (t) => { const h = fnv(keyOf(t)); return p.index[h] ? h : null; };
+  if (kind === 'combo') {
+    const hs = String(text).split(/,\s*/).map(has);
+    return hs.every(Boolean) ? { hs, gap: 0.03 } : null;
+  }
+  const whole = has(text);
+  if (whole) return { hs: [whole], gap: 0 };
+  const parts = String(text).split(/(?<=[.!?])\s+/).filter(Boolean);
+  const hs = parts.map(has);
+  return hs.every(Boolean) ? { hs, gap: 0.12 } : null;
+}
+// load a coach's clip list and his call words before a session starts
+export function preloadVoice(coach, texts = []) {
+  const id = packId(coach), p = pack(id);
+  return p.ready.then(() => {
+    if (!p.index) return;
+    for (const t of texts) { const pl = planOf(p, t.text || t, t.kind); if (pl) pl.hs.forEach((h) => bufferOf(p, id, h)); }
+  });
+}
+export function prefetchLine(text, coach, kind) {
+  const id = packId(coach), p = pack(id);
+  if (!p.index) return;
+  const pl = planOf(p, text, kind);
+  if (pl) pl.hs.forEach((h) => bufferOf(p, id, h));
+}
+const playing = []; // {src, t0, dur, env, coach}
+let busyUntil = 0;
+function stopClips() {
+  for (const x of playing) { try { x.src.stop(); } catch (e) { /* */ } }
+  playing.length = 0;
+  busyUntil = 0;
+}
+// how open the speaking coach's mouth is right now (0..1), for lip-sync
+export function mouthLevel(coachId) {
+  const ac = audioCtx();
+  if (!ac) return 0;
+  const t = ac.currentTime;
+  for (const x of playing) {
+    if (coachId && x.coach !== coachId) continue;
+    const u = (t - x.t0) * x.rate;
+    if (u < 0 || u > x.dur) continue;
+    const i = Math.min(x.env.length - 1, Math.floor(u * 25));
+    const v = parseInt(x.env[i], 36) / 35;
+    return Number.isFinite(v) ? v : 0;
+  }
+  if (state.speaking && Date.now() - state.lastSpoke < 8000) return 0.25 + 0.25 * Math.sin(Date.now() / 70); // device voice: a rough flap
+  return 0;
+}
+async function playClips(text, opts, coach) {
+  const id = packId(coach), p = pack(id);
+  if (!p.index) await Promise.race([p.ready, new Promise((r) => setTimeout(r, 1500))]);
+  const pl = planOf(p, text, opts.kind);
+  if (!pl) return false;
+  const ac = initAudio();
+  if (!ac) return false;
+  const priority = opts.priority || 'info';
+  if (priority === 'cue' && (busyUntil > ac.currentTime + 0.05 || state.speaking)) return true;
+  const asked = ac.currentTime;
+  let bufs;
+  try { bufs = await Promise.all(pl.hs.map((h) => bufferOf(p, id, h))); } catch (e) { return false; }
+  // a call that arrives too late is skipped rather than said out of time
+  if (priority === 'call' && ac.currentTime - asked > 0.7) return true;
+  if (priority === 'call') stopClips();
+  if (ac.state !== 'running') ac.resume().catch(() => {});
+  const rate = Math.max(0.85, Math.min(1.2, state.rate * (opts.rateMul || 1)));
+  let t = Math.max(ac.currentTime + 0.02, priority === 'call' ? 0 : busyUntil);
+  const out = voiceOut();
+  out.gain.value = state.volume;
+  let last = null;
+  bufs.forEach((b, i) => {
+    const src = ac.createBufferSource();
+    src.buffer = b; src.playbackRate.value = rate;
+    src.connect(out);
+    src.start(t);
+    const dur = b.duration;
+    const x = { src, t0: t, dur, rate, env: p.index[pl.hs[i]][1] || '', coach: id };
+    playing.push(x);
+    src.onended = () => { const k = playing.indexOf(x); if (k >= 0) playing.splice(k, 1); };
+    t += dur / rate + pl.gap;
+    last = src;
+  });
+  busyUntil = t;
+  if (opts.onend && last) { const prev = last.onended; last.onended = (e) => { if (prev) prev(e); opts.onend(); }; }
+  return true;
+}
+
+export function voiceSupported() { return state.supported || !!(globalThis.AudioContext || globalThis.webkitAudioContext); }
 export function listVoices() { return state.voices; }
 export function onSubtitle(cb) { state.subtitleCb = cb; }
-export function isSpeaking() { return state.supported && (state.speaking || globalThis.speechSynthesis.speaking); }
+export function isSpeaking() {
+  const ac = audioCtx();
+  if (ac && busyUntil > ac.currentTime) return true;
+  return state.supported && (state.speaking || globalThis.speechSynthesis.speaking);
+}
 
 // Apple's novelty voices (bells, whispers, cartoon characters) never coach
 const NOVELTY = /\b(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Kathy|Princess|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley|Deranged|Hysterical)\b/i;
@@ -101,6 +227,7 @@ export function unlockVoice() {
 export function voiceUnlocked() { return state.unlocked; }
 
 export function stopSpeech() {
+  stopClips();
   if (state.supported) { try { globalThis.speechSynthesis.cancel(); } catch (e) { /* */ } }
   state.speaking = false;
 }
@@ -111,6 +238,22 @@ export function speak(text, opts = {}) {
   const priority = opts.priority || 'info';
   const coach = opts.coach;
   if (state.subtitleCb && opts.subtitle !== false) state.subtitleCb(opts.display || text, coach, priority);
+  if (!state.enabled) return false;
+  // the coach's own recorded voice; the device's speech engine only for lines with no clip
+  if (state.clips && !state.preferURI && (globalThis.AudioContext || globalThis.webkitAudioContext)) {
+    const id = packId(coach), p = pack(id);
+    if (!p.index || planOf(p, text, opts.kind)) {
+      state.lastSpoke = Date.now();
+      playClips(text, opts, coach).then((ok) => { if (!ok) speakDevice(text, opts); }).catch(() => speakDevice(text, opts));
+      return true;
+    }
+  }
+  return speakDevice(text, opts);
+}
+
+function speakDevice(text, opts = {}) {
+  const priority = opts.priority || 'info';
+  const coach = opts.coach;
   // no voice list yet (some phones fill it late): the browser's default voice still speaks
   const canSpeak = state.enabled && state.supported;
   if (!canSpeak) {

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Render every coach line to small MP3 clips with an open-source neural voice (Kokoro-82M, Apache 2.0,
+run through kokoro-onnx, MIT). Phones play the clips through Web Audio, which works where the
+browser's own speech engine is silent (iPhone Safari).
+
+  pip install kokoro-onnx soundfile
+  model files (Apache 2.0): https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
+      kokoro-v1.0.onnx + voices-v1.0.bin  ->  pass their folder with --models
+  node tools/voice/collect.mjs            (writes tools/voice/corpus.json)
+  python3 tools/voice/render.py --models DIR [--coach eli] [--only short]
+
+Clips are keyed by an FNV-1a hash of the normalised line (the same key js/core/voice.js computes),
+so re-running only renders lines that are new. Output: assets/voice/<coach>/<hash>.mp3 plus
+assets/voice/<coach>/index.json  {hash: [milliseconds, mouth envelope at 25 fps]}.
+"""
+import argparse, json, os, re, subprocess, sys, tempfile
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT = os.path.join(ROOT, 'assets', 'voice')
+
+# each coach's own voice: a blend of the model's stock voices, so none is a stock voice as-is
+COACH_VOICE = {
+    'eli': {'mix': {'am_fenrir': 0.7, 'am_onyx': 0.3}, 'speed': 1.04, 'lang': 'en-us', 'punchy': True},
+    'askar': {'mix': {'bm_george': 0.75, 'bm_lewis': 0.25}, 'speed': 0.94, 'lang': 'en-gb', 'punchy': False},
+    'ramon': {'mix': {'am_puck': 0.7, 'am_michael': 0.3}, 'speed': 1.1, 'lang': 'en-us', 'punchy': True},
+    'mack': {'mix': {'am_michael': 0.55, 'am_onyx': 0.45}, 'speed': 1.0, 'lang': 'en-us', 'punchy': True},
+    'ilyas': {'mix': {'bm_fable': 0.7, 'bm_daniel': 0.3}, 'speed': 0.92, 'lang': 'en-gb', 'punchy': False},
+}
+
+def key_of(text):
+    return re.sub(r'[^a-z0-9]+', ' ', text.lower()).strip()
+
+def fnv(s):
+    h = 0x811c9dc5
+    for b in s.encode('utf-8'):
+        h ^= b
+        h = (h * 0x01000193) & 0xffffffff
+    return '%08x' % h
+
+ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split()
+TENS = 'zero ten twenty thirty forty fifty sixty seventy eighty ninety'.split()
+def num(n):
+    n = int(n)
+    if n < 20: return ONES[n]
+    if n < 100: return TENS[n // 10] + ('' if n % 10 == 0 else '-' + ONES[n % 10])
+    return str(n)
+
+def tts_text(t):
+    t = t.replace('·', ',').replace('›', ',').replace('×', ' times ')
+    t = re.sub(r'\bVs\b\.?', 'Versus', t)
+    t = re.sub(r'\bL-step', 'L step', t)
+    t = re.sub(r'\s*\(([^)]*)\)', r', \1,', t)
+    t = re.sub(r'(\d+)b\b', lambda m: num(m.group(1)) + ' body', t)
+    t = re.sub(r'\d+', lambda m: num(m.group(0)), t)
+    t = re.sub(r',\s*,', ',', t)
+    t = re.sub(r',\s*([.!?])', r'\1', t)
+    return t.strip()
+
+def call_text(t, punchy):
+    """A single call word or two ('one', 'slip right'): said the way a pad man calls it."""
+    w = tts_text(t)
+    w = w[:1].upper() + w[1:]
+    return w + ('!' if punchy else '.')
+
+def trim(a, sr):
+    thr = max(0.012, float(np.abs(a).max()) * 0.04)
+    idx = np.where(np.abs(a) > thr)[0]
+    if not len(idx): return a
+    s = max(0, idx[0] - int(0.015 * sr)); e = min(len(a), idx[-1] + int(0.05 * sr))
+    out = a[s:e].copy()
+    f = int(0.006 * sr)
+    out[:f] *= np.linspace(0, 1, f); out[-f:] *= np.linspace(1, 0, f)
+    return out
+
+def envelope(a, sr, fps=25):
+    hop = sr // fps
+    n = max(1, len(a) // hop)
+    rms = np.array([np.sqrt(np.mean(a[i * hop:(i + 1) * hop] ** 2) + 1e-12) for i in range(n)])
+    ref = np.percentile(rms, 90) + 1e-6
+    lv = np.clip(rms / ref, 0, 1) ** 0.7
+    return ''.join(np.base_repr(int(round(x * 35)), 36).lower() for x in lv)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--models', required=True)
+    ap.add_argument('--coach', default='all')
+    ap.add_argument('--only', default='all', help='short: call words, patter, cues and stock lines first')
+    args = ap.parse_args()
+    from kokoro_onnx import Kokoro
+    k = Kokoro(os.path.join(args.models, 'kokoro-v1.0.onnx'), os.path.join(args.models, 'voices-v1.0.bin'))
+    corpus = json.load(open(os.path.join(ROOT, 'tools', 'voice', 'corpus.json')))
+    coaches = list(COACH_VOICE) if args.coach == 'all' else args.coach.split(',')
+    for cid in coaches:
+        cv = COACH_VOICE[cid]
+        style = sum(k.get_voice_style(v) * w for v, w in cv['mix'].items())
+        d = os.path.join(OUT, cid)
+        os.makedirs(d, exist_ok=True)
+        ip = os.path.join(d, 'index.json')
+        index = json.load(open(ip)) if os.path.exists(ip) else {}
+        jobs = []  # (key text, words to say)
+        for t in corpus['tokens'] + corpus['calls']:
+            jobs.append((t, call_text(t, cv['punchy'])))
+        sentences = []
+        for t in corpus['lines'] + (corpus['long'] if args.only != 'short' else []):
+            for s in re.split(r'(?<=[.!?])\s+', t.strip()):
+                if s: sentences.append(s)
+        if args.only == 'short':
+            sentences = [s for s in sentences if len(s.split()) <= 9]
+        for s in sentences: jobs.append((s, tts_text(s)))
+        seen, todo = set(), []
+        for kt, say in jobs:
+            h = fnv(key_of(kt))
+            if h in seen: continue
+            seen.add(h)
+            if h in index and os.path.exists(os.path.join(d, h + '.mp3')): continue
+            todo.append((h, say))
+        print(cid, len(todo), 'to render', flush=True)
+        tmp = tempfile.mkdtemp()
+        for i, (h, say) in enumerate(todo):
+            a, sr = k.create(say, voice=style, speed=cv['speed'], lang=cv['lang'])
+            a = trim(np.asarray(a, dtype=np.float32), sr)
+            peak = float(np.abs(a).max()) or 1.0
+            a = a * (0.89 / peak)
+            wav = os.path.join(tmp, 'c.wav')
+            import soundfile as sf
+            sf.write(wav, a, sr)
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', wav, '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '40k', os.path.join(d, h + '.mp3')], check=True)
+            index[h] = [int(round(len(a) / sr * 1000)), envelope(a, sr)]
+            if i % 40 == 0 or i == len(todo) - 1:
+                json.dump(index, open(ip, 'w'), separators=(',', ':'))
+                print(cid, i + 1, '/', len(todo), flush=True)
+        json.dump(index, open(ip, 'w'), separators=(',', ':'))
+
+if __name__ == '__main__':
+    main()

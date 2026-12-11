@@ -10,10 +10,13 @@ let volume = 0.85;
 
 export function audioCtx() { return ctx; }
 
+let voiceBus = null;
 export function initAudio() {
   if (ctx) return ctx;
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!AC) return null;
+  // a workout app: keep playing with the ring/silent switch on (Safari 17+)
+  try { if (globalThis.navigator && navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* */ }
   ctx = new AC({ latencyHint: 'interactive' });
   master = ctx.createGain();
   master.gain.value = volume;
@@ -36,6 +39,12 @@ export function unlockAudio() {
 }
 
 export function setVolume(v) { volume = v; if (master) master.gain.value = v; }
+// the coach's voice has its own volume, separate from the bell and effects
+export function voiceOut() {
+  if (!initAudio()) return null;
+  if (!voiceBus) { voiceBus = ctx.createGain(); voiceBus.connect(ctx.destination); }
+  return voiceBus;
+}
 export function now() { return ctx ? ctx.currentTime : 0; }
 
 function env(g, t, a, peak, d) {
@@ -68,7 +77,84 @@ function tone(t, freq, dur, type = 'sine', peak = 0.3, attack = 0.003, endFreq) 
   o.start(t); o.stop(t + attack + dur + 0.05);
 }
 
+// a small gym room: a synthesised impulse response (decaying noise), shared by the hit sounds
+let room = null, roomIn = null;
+function roomBus() {
+  if (roomIn) return roomIn;
+  const len = Math.floor(ctx.sampleRate * 0.45);
+  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) { const t = i / ctx.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 11) * (t < 0.012 ? t / 0.012 : 1); }
+  }
+  room = ctx.createConvolver(); room.buffer = ir;
+  roomIn = ctx.createGain(); roomIn.gain.value = 0.16;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800;
+  roomIn.connect(lp); lp.connect(room); room.connect(master);
+  return roomIn;
+}
+// noise burst into the dry mix and the room
+function burst(t, dur, type, freq, q, peak, attack, wet = true) {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = ctx.createGain();
+  src.connect(f); f.connect(g); g.connect(master);
+  if (wet) g.connect(roomBus());
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + attack + dur);
+  src.start(t, Math.random() * 0.8);
+  src.stop(t + attack + dur + 0.05);
+  return f;
+}
+function thump(t, f0, f1, dur, peak) {
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = ctx.createGain();
+  o.connect(g); g.connect(master); g.connect(roomBus());
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+const POWER = { 1: 0.72, 2: 1, 3: 0.92, 4: 0.97, 5: 0.82, 6: 0.88 };
+
 const SOUNDS = {
+  // A punch landing on a focus mitt: the crack of leather, the slap of the face, a low thud from the
+  // padding behind it and the gym answering. Every hit is a little different, like real pads.
+  pad(t, o = {}) {
+    const k = String(o.punch || '1');
+    const body = k.endsWith('b'), hook = k[0] === '3' || k[0] === '4', upper = k[0] === '5' || k[0] === '6';
+    const pw = 0.7 * (POWER[k[0]] || 0.85) * (0.9 + Math.random() * 0.2) * (o.power ?? 1);
+    const v = 0.92 + Math.random() * 0.16;
+    burst(t, 0.006, 'highpass', 2600 * v, 0.7, 0.9 * pw, 0.0008);                       // crack
+    burst(t, (hook ? 0.07 : 0.05) * v, 'bandpass', (body ? 900 : hook ? 1250 : 1550) * v, 1.1, 0.75 * pw, 0.001); // slap
+    burst(t + 0.002, 0.03, 'lowpass', 520, 0.8, 0.45 * pw, 0.002, false);               // leather body
+    thump(t, (body ? 120 : upper ? 150 : 175) * v, 55, body ? 0.11 : 0.08, 0.5 * pw);   // padding
+  },
+  // the boxer's sharp breath out through the teeth as the punch lands: very quiet, never in the way
+  exhale(t, o = {}) {
+    const lv = (o.level ?? 1) * (0.8 + Math.random() * 0.4);
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 3600 + Math.random() * 1200; hp.Q.value = 0.9;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000;
+    const g = ctx.createGain();
+    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(master);
+    const peak = 0.045 * lv, dur = 0.07 + Math.random() * 0.04;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(peak * 0.5, t + 0.012 + dur * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.012 + dur);
+    src.start(t, Math.random() * 0.8); src.stop(t + dur + 0.06);
+  },
+  // a glove or mitt landing on me (a block, or a punch I did not avoid): duller, closer
+  hitMe(t, o = {}) {
+    const pw = 0.6 * (o.power ?? 1) * (0.9 + Math.random() * 0.2);
+    burst(t, 0.012, 'bandpass', 1800, 0.8, 0.5 * pw, 0.001);
+    burst(t, 0.09, 'lowpass', 700, 0.7, 0.9 * pw, 0.002);
+    thump(t, 110, 45, 0.14, 0.75 * pw);
+  },
   // Boxing bell: inharmonic partials, long ring.
   bell(t, o = {}) {
     const rings = o.rings || 1;

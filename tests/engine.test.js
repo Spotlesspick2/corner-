@@ -29,7 +29,7 @@ test('incoming punches give the boxer the configured reaction time', () => {
     const sc = createScene({ guard: 'high' });
     scheduleRep(sc, l.alts[0], 1, { reaction });
     const call = sc.calls.find((c) => c.kind === 'def');
-    const thud = sc.sounds.find((s) => s.name === 'thud');
+    const thud = sc.sounds.find((s) => s.name === 'hitMe');
     assert.ok(call && thud);
     assert.ok(Math.abs(thud.t - call.t0 - reaction) < 1e-6, `reaction ${reaction}`);
   }

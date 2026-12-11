@@ -1,0 +1,49 @@
+// Collects every line CORNER can speak, so the coach voices can be rendered ahead of time.
+// Writes tools/voice/corpus.json: { tokens: [...combo words], lines: [...sentences], long: [...] }.
+import { writeFileSync } from 'node:fs';
+import { lessons } from '../../js/content/library.js';
+import { createScene, scheduleRep } from '../../js/engine/choreo.js';
+import { formSteps, stepSpeech } from '../../js/content/form.js';
+import * as L from '../../js/content/library.js';
+import { CUES, TIME_CALLS, CORNER_SHOUTS } from '../../data/cues.js';
+import { COACHES } from '../../data/coaches.js';
+import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL } from '../../js/core/notation.js';
+
+const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set();
+const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
+const both = (t, set) => { add(t, set); add(mirrorText(t), set); };
+for (const l of lessons()) {
+  for (const beats of l.alts) {
+    const sc = createScene({ guard: l.guard });
+    scheduleRep(sc, beats, 0.5, { pace: l.pace, reaction: 0.6, arrows: true });
+    for (const s of sc.speech) {
+      if (s.kind === 'combo') for (const w of s.text.split(/,\s*/)) both(w, tokens);
+      else if (s.kind === 'call') both(s.text, calls);
+      else both(s.text);
+    }
+    for (const st of formSteps(sc.marks, l.guard, { stanceT: 0.5 })) both(stepSpeech(st, 2), long);
+  }
+  add(`${l.name}. Slow motion.`); add(`${l.name}. Watch it at full speed, then in slow motion.`);
+  add(`${l.name}. Perfect form. Full speed first, then step by step.`);
+  add(`${l.name}. Hands up.`);
+  try {
+    const sc = L.keyPoints ? L.keyPoints(l) : null;
+    if (sc) for (const x of [...(sc.key || []), `Common mistake: ${sc.mistake}`, `The cue: ${sc.cue}`, `Why it works: ${sc.why}`]) both(x, long);
+  } catch (e) { /* */ }
+}
+for (const m of [DEF_CALL, MOVE_CALL, FEINT_CALL]) for (const v of Object.values(m)) both(v.toLowerCase(), calls);
+for (const pool of Object.values(CUES)) for (const c of pool) both(c);
+for (const t of Object.values(TIME_CALLS)) add(t);
+for (const t of Object.values(CORNER_SHOUTS)) add(t);
+for (const c of Object.values(COACHES)) for (const p of c.patter || []) add(p);
+for (const t of ['Your turn. Hands up.', 'Get set.', 'Box!', 'Time! Good work.', 'Fast now. Fight speed.', 'Mixed. Anything can come. Stay calm, eyes open.',
+  'How automatic was it? Rate it from one to five.', 'Key points.', 'Rest.', 'One long slow breath. Drop the shoulders.', 'Ten seconds. Get ready.',
+  'Slow motion. Watch the feet, the hips and the hands, and how they come back to guard.', 'Time! Workout done. Drink some water.', 'Time. Rest. Long slow breath.',
+  'Hands up. Chin down. Make him miss, make him pay.', 'Last round. ' + TIME_CALLS.last]) add(t);
+for (let r = 1; r <= 12; r++) { add(`Round ${r}.`); add(`${r} rounds. Get ready.`); }
+const out = { tokens: [...tokens].sort(), calls: [...calls].sort(), lines: [...lines].sort(), long: [...long].sort() };
+writeFileSync(new URL('./corpus.json', import.meta.url), JSON.stringify(out, null, 1));
+const words = (a) => a.reduce((n, t) => n + t.split(/\s+/).length, 0);
+console.log('tokens', out.tokens.length, 'lines', out.lines.length, words(out.lines), 'words; long', out.long.length, words(out.long), 'words');
+console.log(out.tokens.join(' | '));
+console.log(out.calls.join(' | '));

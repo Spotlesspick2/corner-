@@ -63,7 +63,7 @@ export class FormStudio {
   // ---------- build ----------
   build() {
     const beats = this.alts[this.altIdx] || [];
-    this.sc = createScene({ guard: this.guard, myBounce: 1.2 });
+    this.sc = createScene({ guard: this.guard, myBounce: 1.2, catchLead: (this.s || S.settings()).catchHand !== 'rear' });
     const t0 = 1.15;
     this.end = scheduleRep(this.sc, beats, t0, { pace: this.pace, reaction: 0.62, arrows: true, speakCombos: false, labelsOff: true }) + 0.7;
     this.steps = formSteps(this.sc.marks, this.guard, { stanceT: 0.5 });
@@ -399,7 +399,7 @@ export class FormStudio {
   render(dt) {
     const v = this.view;
     if (!v || !this.sc) return;
-    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor || ME_STYLE.gloves };
+    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor || ME_STYLE.gloves, gloveModel: this.s.gloveModel };
     if (v.use3d && !v.gate(v.stage.stylesFor({ coachStyle: this.coach.style, meStyle }))) return;
     v.resize();
     v.clear2();

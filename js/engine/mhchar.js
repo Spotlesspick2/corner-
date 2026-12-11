@@ -621,14 +621,14 @@ export function buildMH(style, ctx) {
   const LM = { mouthW: 2.4, lipTop: -3.4, noseBot: -2.4 };
   const P3v = (v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
   {
-    let n = 0, top = -1e9, w = 0, nb0 = 1e9;
+    let n = 0, top = -1e9, bot = 1e9, w = 0, nb0 = 1e9;
     for (let v = 0; v < nV; v++) {
       if (headW[v] < 0.5) continue;
-      if (Mk[v * 5] > 0.5) { const q = hl(P3v(v)); n++; top = Math.max(top, q[1]); }
+      if (Mk[v * 5] > 0.5) { const q = hl(P3v(v)); n++; top = Math.max(top, q[1]); bot = Math.min(bot, q[1]); }
       if (Mk[v * 5] > 0.15) w = Math.max(w, Math.abs(hl(P3v(v))[0]));
       if (Mk[v * 5 + 2] > 0.3) nb0 = Math.min(nb0, hl(P3v(v))[1]);
     }
-    if (n > 20) { LM.mouthW = Math.max(2.0, Math.min(3.0, w)); LM.lipTop = top; }
+    if (n > 20) { LM.mouthW = Math.max(2.0, Math.min(3.0, w)); LM.lipTop = top; LM.lipBot = bot; }
     LM.noseBot = nb0 < 1e8 && nb0 > LM.lipTop + 0.6 ? nb0 : LM.lipTop + 1.5;
     if (tt) tt.lm = [LM.mouthW, LM.lipTop, LM.noseBot].map((x) => +x.toFixed(2));
   }
@@ -931,7 +931,60 @@ export function buildMH(style, ctx) {
   const mk = (tri) => ({ pos, nrm, col, si, sw, idx: new Uint32Array(tri) });
   const out = {};
   out.body = mk(bodyTri);
-  out.head = { ...mk(headTri), hair: hairMask, local: false };
+  out.head = { ...mk(headTri), hair: hairMask, local: false, jaw: jawOpen() };
+  // Mouth: the lower jaw, lower lip and chin turn about the jaw hinge (just in front of the ear),
+  // the upper lip stays. Stored as the offset at full open (about 9 degrees); speech scales it.
+  function jawOpen() {
+    const D = new Float32Array(nV * 3);
+    // the lip line: down the middle of the face, the dip in the profile between the upper lip and the lower lip
+    const band = new Map();
+    const B = 0.15;
+    for (let v = 0; v < nV; v++) {
+      if (headW[v] < 0.6) continue;
+      const q = hl(P3v(v));
+      if (Math.abs(q[0]) > 0.35 || q[1] > LM.noseBot + 0.5 || q[1] < LM.noseBot - 5) continue;
+      const k = Math.round(q[1] / B);
+      band.set(k, Math.max(band.get(k) ?? -1e9, q[2]));
+    }
+    const ks = [...band.keys()].sort((x, y) => y - x);
+    let slit = LM.lipTop - 0.8;
+    if (ks.length > 8) {
+      let pk = 0;
+      for (let i = 0; i < ks.length; i++) if (ks[i] * B < LM.noseBot - 0.3 && ks[i] * B > LM.noseBot - 3 && band.get(ks[i]) > band.get(ks[pk])) pk = i;
+      for (let i = pk + 1; i < ks.length - 1; i++) {
+        if (ks[i] * B < ks[pk] * B - 2.5) break;
+        if (band.get(ks[i]) <= band.get(ks[i - 1]) && band.get(ks[i]) < band.get(ks[i + 1])) { slit = ks[i] * B; break; }
+      }
+    }
+    const frontAt = (y) => band.get(Math.round(y / B)) ?? -1e9;
+    if (tt) tt.slit = +slit.toFixed(2);
+    // nothing the neck mesh shares may move, or the seam would open
+    const bodyV = new Uint8Array(nV);
+    for (let i = 0; i < bodyTri.length; i++) bodyV[bodyTri[i]] = 1;
+    const piv = [0, -0.6, 0.9], a = 0.16, ca = Math.cos(a), sa = Math.sin(a);
+    const mouthIn = lin('#3a1414');
+    for (let v = 0; v < nV; v++) {
+      if (bodyV[v] || headW[v] < 0.35) continue;
+      const q = hl(P3v(v));
+      // inside the mouth: dark, so an open mouth reads as a mouth
+      if (Math.abs(q[0]) < LM.mouthW + 0.2 && q[1] < slit + 1.8 && q[1] > slit - 2.2 && q[2] < frontAt(q[1]) - 0.9 && q[2] > frontAt(q[1]) - 5) {
+        const t = sstep(0.9, 1.6, frontAt(q[1]) - q[2]);
+        col[v * 3] += (mouthIn[0] - col[v * 3]) * t; col[v * 3 + 1] += (mouthIn[1] - col[v * 3 + 1]) * t; col[v * 3 + 2] += (mouthIn[2] - col[v * 3 + 2]) * t;
+      }
+      // below the lip line, in front of the hinge, fading out down the throat and toward the ears
+      const ax = Math.abs(q[0]);
+      const wy = sstep(slit + 0.06, slit - 0.22, q[1] + Math.max(0, ax - LM.mouthW) * 0.35);
+      const wz = sstep(-0.2, 2.2, q[2]);
+      const wn = sstep(0.35, 0.85, headW[v]);
+      const wgt = wy * wz * wn;
+      if (wgt <= 0) continue;
+      const y = q[1] - piv[1], z = q[2] - piv[2];
+      const ny = y * ca + z * sa, nz = -y * sa + z * ca; // chin goes down and back
+      D[v * 3 + 1] = (ny - y) * wgt;
+      D[v * 3 + 2] = (nz - z) * wgt;
+    }
+    return D;
+  }
   Object.assign(out, { shorts: kit.shorts, top: kit.top, boots: kit.boots, hairSk: kit.hair, headgearSk: kit.headgear });
   // eyes in head-bone space (the eye group rides the head frame)
   const hf = BFc.head;

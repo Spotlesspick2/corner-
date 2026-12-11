@@ -5,6 +5,7 @@ import { localJoints, toWorld, v, mittNormal, GLOVE_REACH, MITT_FACE, PAD_GIVE }
 import {
   guardPose, presentPose, presentInfo, punchPose, defencePose, feintPose, attackPose, coachWindPose,
   coachReaction, COACH_SHELL, isHook, isUpper, isBody, GUARD_POSES,
+  DEF_OPTS,
 } from './poses.js';
 import { speakCombo, defenceCall, moveCall, feintCall, simName } from '../core/notation.js';
 
@@ -61,6 +62,7 @@ export function jointsAt(track, t) {
 }
 
 export function createScene(opts = {}) {
+  if (opts.catchLead !== undefined) DEF_OPTS.catchLead = !!opts.catchLead;
   const myGuard = opts.guard || 'high';
   const me = new Track(guardPose(myGuard), { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.8, phase: 0.27, bounceHz: opts.bounceHz || 1.9 });
   const coachBase = opts.coachBase || 'holder';
@@ -257,7 +259,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       me.add({ t0: tLand - rise, rise, hold: 0.05, fall: 0.2, pose: pp.pose, arc: pp.arc, tag: 'punch', strike: myHand + 'h', meta: { punch: b.punch } });
       padImpact(sc, info.hand, pw.n, tLand, b.punch);
       sc.fp.push({ kind: 'punch', hand: myHand, coachHand: info.hand, punch: b.punch, t0: tLand - rise, rise, hold: 0.04, fall: 0.18 });
-      sound(sc, tLand, 'pop', { body: isBody(b.punch) });
+      sound(sc, tLand, 'pad', { punch: b.punch });
+      sound(sc, tLand - 0.07, 'exhale', {});
       // the call for the whole combo of this step
       if (firstOfCombo && b.step !== stepCallIdx) {
         stepCallIdx = b.step;
@@ -286,6 +289,11 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       if (chained) {
         tImpact = lastImpact + Math.max(0.3, pc.gap + 0.05);
         tStart = Math.max(lastStart + 0.12, tImpact - reaction * 0.75);
+      } else if (b.short && prev && prev.type === 'move' && sc.lastMove && sc.lastMove.i === i - 1) {
+        // he fires back the moment my combo ends: the punch is already on its way while I step out,
+        // and it falls short just as I land out of range
+        tStart = sc.lastMove.t0 - 0.04;
+        tImpact = Math.max(tStart + 0.3, sc.lastMove.t0 + sc.lastMove.dur * 0.85);
       } else {
         tStart = t;
         tImpact = tStart + reaction;
@@ -345,8 +353,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           const arc = dp.arc ? (sc.switched ? mirrorPartial(dp.arc) : dp.arc) : null;
           const rise = d.startsWith('roll') ? 0.26 : 0.18;
           me.add({ t0: tImpact - rise, rise, hold: 0.12, fall: 0.22, pose, arc, ease: 'smooth', tag: 'defence', meta: { defence: d, punch: b.punch } });
-          sc.fp.push({ kind: 'def', defence: d, punch: b.punch, attackHand: ap.hand, tImpact, t0: tImpact - rise, rise, hold: 0.12, fall: 0.22 });
-          if (['block', 'catch', 'elbow', 'forearm', 'shell', 'parry'].includes(d)) sound(sc, tImpact, 'thud');
+          sc.fp.push({ kind: 'def', defence: d, punch: b.punch, attackHand: ap.hand, catchHand: DEF_OPTS.catchLead ? 'l' : 'r', tImpact, t0: tImpact - rise, rise, hold: 0.12, fall: 0.22 });
+          if (['block', 'catch', 'elbow', 'forearm', 'shell', 'parry'].includes(d)) sound(sc, tImpact, 'hitMe', { power: d === 'parry' ? 0.35 : d === 'catch' ? 0.5 : 0.65 });
           else if (d === 'shoulder roll') sound(sc, tImpact, 'graze');
           if (arrows) {
             if (/slip|roll|pull|dip|lean/.test(d)) sc.arrows.push({ kind: 'head', actor: 'me', joint: 'head', a: tImpact - rise, b: tImpact, t0: tImpact - rise - 0.05, t1: tImpact + 0.6, label: 'HEAD' });
@@ -374,7 +382,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         padImpact(sc, freeHand, pws.n, tImpact, b.mine);
         const myHand = ['1', '3', '5'].includes(b.mine[0]) ? 'l' : 'r';
         sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, hold: 0.04, fall: 0.18 });
-        sound(sc, tImpact + 0.01, 'pop');
+        sound(sc, tImpact + 0.01, 'pad', { punch: b.mine });
+        sound(sc, tImpact - 0.06, 'exhale', {});
         lastLand = tImpact;
       }
       sc.marks.push({ i, t: tImpact, kind: b.type === 'sim' ? 'sim' : 'def', punch: b.punch, defence: d || null, mine: b.mine || null, step: b.step, t0: tStart, attackHand: ap.hand, switched: !!sc.switched });
@@ -420,6 +429,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       }
       const to = myMoveTarget(sc, b.move, me.rootAt(t), t);
       me.moveRoot(t, dur, to);
+      sc.lastMove = { i, t0: t, dur };
       sc.marks.push({ i, t: t + dur * 0.8, kind: 'move', move: b.move, step: b.step, t0: t, switched: !!sc.switched });
       if (!b.withPunch && !labelsOff) addCall(sc, t - 0.05, t + dur + 0.25, moveCall(b.move), 'move');
       if (!b.withPunch) say(sc, t - 0.1, moveCall(b.move).toLowerCase(), 'call');

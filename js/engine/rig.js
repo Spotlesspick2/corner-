@@ -74,7 +74,11 @@ export function mittNormal(orient, side, J, rootRot) {
     return v.norm(v.add(out, v.mul(fwd, 0.55)));
   }
   if (orient === 2) return v.norm([fwd[0] * 0.45, -1, fwd[2] * 0.45]);
-  return fwd;
+  // straights: the face turns a little toward the side the punch comes from (the right mitt toward
+  // the boxer's lead hand, the left toward his rear hand), so the knuckles land flush on the angle
+  const left = v.norm([J.lSh[0] - J.rSh[0], 0, J.lSh[2] - J.rSh[2]]);
+  const out = side === 'r' ? v.mul(left, -1) : left;
+  return v.norm(v.add(fwd, v.mul(out, 0.2)));
 }
 
 export function localJoints(p, scale = 1) {

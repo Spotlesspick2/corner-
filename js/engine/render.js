@@ -233,7 +233,7 @@ function gloveTargetForDef(item, vp, cam, cJ, side) {
   const d = item.defence, p = String(item.punch);
   const X = (x) => vp.x + x * vp.w, Y = (y) => vp.y + y * vp.h;
   if (d === 'catch' && (p[0] === '1' || p[0] === '2' || p[0] === '5' || p[0] === '6')) {
-    if (side !== 'r') return null;
+    if (side !== ((p[0] === '1' || p[0] === '2') && item.catchHand === 'l' ? 'l' : 'r')) return null;
     const hp = cam.project(item.attackHand === 'lh' ? cJ.lHand : cJ.rHand);
     if (!hp) return [X(0.55), Y(0.6), 1.35];
     return [clamp(hp.x, vp.x + vp.w * 0.3, vp.x + vp.w * 0.75), clamp(hp.y, vp.y + vp.h * 0.35, vp.y + vp.h * 0.8), 1.35];

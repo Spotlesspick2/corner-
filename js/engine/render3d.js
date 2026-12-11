@@ -778,7 +778,7 @@ export class Stage3D {
 
   // the characters a view needs (for prepare / ready)
   stylesFor(o) {
-    return [o.coachStyle, o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves }].filter(Boolean);
+    return [o.coachStyle, o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves, gloveModel: o.gloveModel || 'pro' }].filter(Boolean);
   }
   ready(styles) { return this.low || this.classic || stylesReady(styles); }
   prepare(styles, onProgress) {
@@ -855,6 +855,7 @@ export class Stage3D {
   renderFP(sc, t, o = {}) {
     const mirror = !!o.mirror;
     const coach = this.person('coach', o.coachStyle);
+    if (coach.setMouth) coach.setMouth(o.mouth || 0);
     coach.setVisible(true);
     const cs = sc.coach.poseAt(t);
     let cJ = toWorld(localJoints(cs.pose), cs.root);
@@ -867,7 +868,7 @@ export class Stage3D {
     const rawC = cJ;
     const aspect = this.w / this.h;
     if (real) {
-      const me = this.person('me', o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves });
+      const me = this.person('me', o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves, gloveModel: o.gloveModel || 'pro' });
       me.setVisible(true);
       me.setHeadVisible(false);
       if (this.myArms) this.myArms.group.visible = false;
@@ -928,6 +929,7 @@ export class Stage3D {
   renderSide(sc, t, o = {}) {
     const mirror = !!o.mirror;
     const coach = this.person('coach', o.coachStyle);
+    if (coach.setMouth) coach.setMouth(o.mouth || 0);
     const me = this.person('me', o.meStyle);
     coach.setVisible(true); me.setVisible(true);
     if (me.setHeadVisible) me.setHeadVisible(true);
@@ -976,6 +978,7 @@ export class Stage3D {
   renderCam(sc, t, o = {}) {
     const mirror = !!o.mirror;
     const coach = this.person('coach', o.coachStyle);
+    if (coach.setMouth) coach.setMouth(o.mouth || 0);
     const me = this.person('me', o.meStyle);
     me.setVisible(true);
     if (me.setHeadVisible) me.setHeadVisible(true);
@@ -1161,7 +1164,7 @@ const ARM_GUARD = {
 function armDefTarget(it, side) {
   const d = it.defence, p = String(it.punch);
   const body = p.endsWith('b');
-  if (d === 'catch' && (p[0] === '1' || p[0] === '2')) return side === 'r' ? [3, -6, 48] : null;
+  if (d === 'catch' && (p[0] === '1' || p[0] === '2') && !body) return it.catchHand === 'l' ? (side === 'l' ? [-2, -5, 47] : null) : (side === 'r' ? [3, -6, 48] : null);
   if (d === 'parry') return p[0] === '2' ? (side === 'l' ? [6, -8, 50] : null) : (side === 'r' ? [-6, -8, 50] : null);
   if (d === 'shell') return side === 'l' ? [-8, -2, 44] : [8, -2, 44];
   if (d === 'forearm' || ((d === 'block' || d === 'catch') && (p[0] === '5' || p[0] === '6'))) return side === 'l' ? [-7, -18, 48] : [7, -18, 48];

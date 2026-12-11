@@ -8,6 +8,7 @@ import * as THREE from '../../vendor/three.min.js';
 import { ik2, BONES, mittNormal } from './rig.js';
 import { buildMH } from './mhchar.js';
 import { baseReady } from './mhbase.js';
+import { GLOVE_MODELS } from '../../data/gloves.js';
 import {
   V, cone, ell, sphere, rbox, mirrorPrim, field, mesh, sampler, primDist, fbm3, noise3, rotX, rotY, rotZ, rmul, smin, smax, refine, bump,
 } from './sdf.js';
@@ -295,6 +296,27 @@ function paint(pos, nrm, fn) {
     col[v * 3] = c[0]; col[v * 3 + 1] = c[1]; col[v * 3 + 2] = c[2];
   }
   return col;
+}
+
+// subdivide only where the paint changes sharply (seams, piping, panel edges), so the edges stay crisp
+// without a dense mesh everywhere; returns the refined mesh with its colours painted
+function paintCrisp(m, f, fn, passes = 1, thr = 0.1) {
+  for (let pass = 0; pass < passes; pass++) {
+    const col = paint(m.pos, m.nrm, fn);
+    const want = new Uint8Array(m.pos.length / 3);
+    const I = m.idx;
+    let any = 0;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      let d = 0;
+      for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(col[a + k] - col[b + k]), Math.abs(col[b + k] - col[c + k]), Math.abs(col[a + k] - col[c + k]));
+      if (d > thr) { want[I[t]] = want[I[t + 1]] = want[I[t + 2]] = 1; any = 1; }
+    }
+    if (!any) break;
+    m = { ...m, ...refine(m, f, null, { want }) };
+  }
+  m.col = paint(m.pos, m.nrm, fn);
+  return m;
 }
 
 // ambient occlusion from the sculpt itself: march along the normal and see how close other surfaces are
@@ -969,56 +991,108 @@ export function buildHumanData(style) {
 
 // ---------- gloves and mitts (rigid, built once per colour) ----------
 const KIT = new Map();
-export function gloveData(color, side, amateur = true) {
-  const key = 'g' + color + side + amateur;
+export { GLOVE_MODELS };
+export const gloveModelOf = (style) => (style.gloveModel && GLOVE_MODELS[style.gloveModel] ? style.gloveModel : style.headgear || style.amateur ? 'comp' : 'pro');
+export function gloveData(color, side, model = 'comp') {
+  if (model === true) model = 'comp'; else if (model === false || !GLOVE_MODELS[model]) model = 'pro';
+  const key = 'g' + color + side + model;
   if (KIT.has(key)) return KIT.get(key);
+  const G = GLOVE_MODELS[model];
+  const [fx, fy, fz] = G.fist;
+  const top = 4.4 + fy;                       // end of the knuckles
   const P = [];
   // glove-local: y toward the knuckles, z = back of the hand, x = thumb side (left glove)
-  P.push(rbox([0, 3.4, 0.5], [3.1, 4.4, 2.8], 2.6));
-  P.push({ ...ell([0, 4.0, 1.5], [5.45, 6.6, 4.9]), k: 2.2 });             // padded back of the hand
-  P.push({ ...ell([0, 7.4, 0.1], [5.55, 3.1, 5.4]), k: 1.8 });            // knuckle roll (striking surface)
-  P.push({ ...ell([0, 5.8, -3.9], [4.6, 3.1, 2.6]), k: 1.3 });             // curled fingers on the palm side
-  P.push({ ...ell([0, 2.6, -8.3], [4.0, 4.6, 2.5]), op: 'sub', k: 1.6 });  // palm hollow
-  P.push({ ...cone([4.85, -0.9, -2.2], [5.45, 4.7, -2.9], 2.1, 1.9), k: 0.55 }); // thumb along the side
-  P.push({ ...ell([4.8, 6.1, -2.1], [1.95, 1.9, 1.95]), k: 1.1 });         // thumb tip stitched to the fist
-  P.push({ ...cone([3.55, -0.5, -0.4], [3.75, 4.2, -0.8], 0.35, 0.35), op: 'sub', k: 0.6 }); // crease beside the thumb
-  P.push({ ...cone([0, -1.0, 0.3], [0, -12.0, 0.05], 4.6, 4.45), k: 2.6 }); // cuff
-  P.push({ ...cone([0, -4.4, 0.3], [0, -9.5, 0.15], 4.9, 4.85), k: 0.25 }); // wrist strap
-  P.push({ ...cone([0, -10.6, 0], [0, -13.2, 0], 3.5, 3.75), op: 'sub', k: 0.5 }); // cuff opening
-  const f = field(P);
-  const m = mesh(f, [-9, -13.2, -9], [9, 11.5, 9], 0.26);
+  // fist: one smooth egg, a domed back, a rounded knuckle front and the curled fingers under it
+  P.push({ ...ell([0, 4.6, 0.5], [fx, fy - 0.2, fz]) });
+  P.push({ ...ell([0, 3.8, 2.0], [fx - 0.3, fy - 0.6, G.back]), k: 2.6 });                    // padded back of the hand
+  P.push({ ...ell([0, top - 3.9, -0.4], [fx + 0.4, 3.9, fz - 0.2]), k: 2.6 });              // knuckle roll: a broad, flat-ish striking surface
+  P.push({ ...ell([0, top - 5.8, -3.5 - (fz - 5.3) * 0.6], [fx - 0.8, 3.5, 2.8]), k: 2.0 }); // curled fingers on the palm side
+  P.push({ ...ell([0, 1.9, -2.3 - fz], [fx - 1.5, 4.4, 2.6]), op: 'sub', k: 1.6 });          // palm hollow
+  // thumb: a padded tube lying flush along the palm-side edge, joined to the fist along its length
+  const tx = fx - 1.25, tr = G.thumb;
+  P.push({ ...cone([tx, -1.4, -2.1], [tx + 0.1, top - 6.4, -2.9], tr, tr - 0.15), k: 1.15 });
+  P.push({ ...ell([tx - 0.05, top - 5.6, -2.75], [tr - 0.2, tr - 0.3, tr - 0.2]), k: 1.1 });
+  // cuff (a pre-curved one on sparring gloves), wrist strap, opening
+  const cz = G.curve, cE = G.cuffEnd;
+  P.push({ ...cone([0, -1.0, 0.3], [0, cE - 1.2, 0.3 + cz], G.cuffR, G.cuffR - 0.15), k: 2.6 });
+  if (G.strap) P.push({ ...cone([0, G.strap[0], 0.3 + cz * 0.2], [0, G.strap[1], 0.3 + cz * 0.75], G.cuffR + 0.3, G.cuffR + 0.25), k: 0.25 });
+  P.push({ ...cone([0, cE + 1.4, cz], [0, cE - 2.2, cz], 3.5, 3.75), op: 'sub', k: 0.5 });
+  const fp = field(P);
+  // the cuff ends on a plane (tilted on some sparring gloves: longer on the palm side)
+  const f = (x, y, z) => smax(fp(x, y, z), (cE + G.tilt * z) - y, 0.5);
+  const m0 = mesh(f, [-9.5, cE - 0.6, -9.5], [9.5, top + 1.0, 9.5], 0.4);
   const base = lin(color);
   const white = lin('#f2f0ea');
   const lum = 0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2];
-  const piping = lum < 0.05 ? lin('#3a3a3c') : scl3(base, 0.55);
-  m.col = paint(m.pos, m.nrm, (p) => {
+  const accent = lum > 0.5 ? lin('#2a2c33') : lin('#e9e7e2');
+  const piping = G.trim === 'accent' ? accent : lum < 0.05 ? lin('#3a3a3c') : scl3(base, lum > 0.5 ? 0.86 : 0.78);
+  const stitch = lum > 0.5 ? 0.88 : 0.84;
+  const tY = top - 5.2;                      // scoring area starts here
+  // every panel edge is a signed distance (positive inside) blended over ~one triangle, so edges
+  // come out clean instead of zig-zagging along the mesh
+  const W = 0.16;
+  const ins = (d, w = W) => sstep(-w, w, d);
+  const line = (d, half, w = W * 0.7) => ins(half - Math.abs(d), w);
+  const lace = lin('#f4f1ea'), eyelet = lin('#7d7d7a');
+  const gm = paintCrisp(m0, f, (p) => {
     const [x, y, z] = p;
     const n1 = noise3(x * 0.9, y * 0.9, z * 0.9), n2 = noise3(x * 3.1 + 7, y * 3.1, z * 3.1);
     let c = scl3(base, 1 + (n1 - 0.5) * 0.06 + (n2 - 0.5) * 0.03);
-    // palm panel a touch darker; the grip bar inside is darker still
-    if (z < -2.2 && y > -1) c = scl3(c, 0.86);
-    // side seam piping between the back panel and the palm panel
+    // palm panel a touch darker
+    c = scl3(c, 1 - (lum > 0.5 ? 0.07 : 0.14) * sstep(-1.7, -2.7, z) * sstep(-1.6, -0.6, y));
+    // side seam piping between the back panel and the palm panel, lock stitching either side
+    const sideOK = ins(Math.abs(x) - 2.2, 0.4) * ins(y + 1.5, 0.4);
     const seamZ = -1.4 + 0.12 * y;
-    const sd = Math.abs(z - seamZ);
-    if (sd < 0.2 && y > -1.5 && Math.abs(x) > 2.2) c = mix3(c, piping, 0.7);
-    // lock stitching either side of the piping
-    else if (sd > 0.3 && sd < 0.46 && y > -1.5 && Math.abs(x) > 2.2 && (((y * 2.6) % 1) + 1) % 1 < 0.55) c = scl3(c, 0.72);
+    const pw = G.trim === 'accent' ? 0.21 : 0.13;
+    c = mix3(c, piping, line(z - seamZ, pw) * sideOK * (G.trim === 'accent' ? 0.92 : 0.6));
+    const dash = ins(0.2 - Math.abs((((y * 2.6) % 1) + 1) % 1 - 0.3), 0.08);
+    c = scl3(c, 1 - (1 - stitch) * line(Math.abs(z - seamZ) - pw - 0.17, 0.06, 0.05) * dash * sideOK);
     // knuckle wear: slightly lighter, scuffed leather on the striking surface
-    if (y > 6.5 && z > -1.5) c = mix3(c, scl3(c, 1.12), sstep(0.45, 0.8, noise3(x * 1.7, y * 1.7, z * 1.7)) * 0.6);
-    // amateur target area (white knuckles)
-    if (amateur && y > 6.6 && z > -1.2) c = mix3(c, white, 0.92);
-    // wrist strap: same leather, a stitched edge and a white patch on the back
-    if (y < -4.4 && y > -9.6) {
-      c = scl3(c, 0.93);
-      if (Math.abs(y + 4.55) < 0.22 || Math.abs(y + 9.45) < 0.22) c = scl3(c, 0.62);
-      if (z > 2.4 && Math.abs(x) < 2.3 && y < -5.3 && y > -8.7) c = white;
-      if (z > 2.4 && Math.abs(x) < 2.3 && y < -6.6 && y > -7.4) c = base;
+    c = mix3(c, scl3(c, lum > 0.5 ? 0.94 : 1.12), sstep(0.45, 0.8, noise3(x * 1.7, y * 1.7, z * 1.7)) * 0.6 * ins(y - tY, 0.5) * ins(z + 1.5, 0.5));
+    // white scoring area over the knuckles (competition gloves), with a stitched edge
+    if (G.target) {
+      const slim = model === 'slim';
+      const dT = Math.min(y - (slim ? tY - 1.2 + 0.25 * Math.abs(x) : tY), z - (slim ? -2.0 : -1.2));
+      c = scl3(c, 1 - 0.3 * line(dT + 0.3, 0.12));
+      c = mix3(c, scl3(white, 0.97 + (n2 - 0.5) * 0.04), 0.94 * ins(dT));
     }
-    // white cuff trim
-    if (y < -10.0) c = white;
-    if (y < -10.0 && y > -10.4) c = scl3(white, 0.7);
+    // closure
+    if (G.strap) {
+      const [s0, s1] = G.strap;
+      const inS = ins(Math.min(s0 - y, y - s1));
+      c = scl3(c, 1 - 0.07 * inS);
+      const edges = Math.max(line(y - s0 + 0.2, 0.17), line(y - s1 - 0.2, 0.17));
+      c = mix3(c, G.trim === 'accent' ? accent : scl3(c, 0.62), edges);
+      // hook-and-loop: a faintly textured panel stitched round its edge on the back of the wrist
+      const hx = 2.3, hy = (s0 - s1) / 2 - 1.1, cy = (s0 + s1) / 2;
+      const dR = Math.min(hx - Math.abs(x), hy - Math.abs(y - cy)) ;
+      const back = ins(z - 2.4, 0.4);
+      c = scl3(c, 1 - back * (0.3 * line(dR - 0.15, 0.12) + ins(dR - 0.3) * (0.1 + (noise3(x * 6, y * 6, z * 6) - 0.5) * 0.08)));
+    }
+    if (G.trim === 'band') c = mix3(c, white, 0.95 * ins(Math.min(-5.6 - y, y + 7.0)));   // one plain contrast band
+    if (G.trim === 'lace') {
+      // lace-up front on the palm side of the cuff: an open slit, eyelets and crossed laces
+      const zone = ins(-1.0 - z, 0.4) * ins(Math.min(-1.6 - y, y - cE - 1.2), 0.2);
+      if (zone > 0) {
+        const sp = 2.5, u = (y + 1.6) / sp, fr = u - Math.floor(u);
+        const x1 = -1.8 + 3.6 * fr, x2 = 1.8 - 3.6 * fr;
+        let q = mix3(c, scl3(c, 0.5), ins(1.15 - Math.abs(x), 0.12));
+        const eDist = Math.hypot(Math.abs(x) - 2.05, (fr - (fr > 0.5 ? 1 : 0)) * sp);
+        q = mix3(q, eyelet, ins(0.4 - eDist, 0.1));
+        const dl = Math.min(Math.abs(x - x1), Math.abs(x - x2));
+        const lm = line(dl, 0.36, 0.1) * ins(1.85 - Math.abs(x), 0.1);
+        q = mix3(q, scl3(lace, 0.9 + 0.1 * Math.cos(dl * 4.3)), lm);
+        c = mix3(c, q, zone);
+      }
+    }
+    // cuff edge trim
+    const dE = y - (cE + G.tilt * z);
+    const trimC = G.trim === 'accent' ? accent : G.trim === 'lace' ? scl3(c, 0.85) : white;
+    c = mix3(c, trimC, ins(1.6 - dE));
+    c = scl3(c, 1 - 0.3 * line(dE - 1.8, 0.15));
     return c;
   });
+  const m = { pos: gm.pos, nrm: gm.nrm, idx: gm.idx, col: gm.col };
   applyAO(m.col, bakeAO(m.pos, m.nrm, () => f, [0.25, 0.6, 1.1, 1.8], 0.9, 0.4), false);
   if (side === 'r') mirrorMesh(m);
   KIT.set(key, m);
@@ -1098,8 +1172,8 @@ export function mittData(color) {
   return out;
 }
 // ---------- background building hooks (see loader.js / buildWorker.js) ----------
-// A build job is (kind, args): 'human' [style] | 'glove' [colour, side, amateur] | 'mitt' [colour].
-export const buildKey = (kind, args) => (kind === 'human' ? 'h' + JSON.stringify(args[0]) : kind === 'glove' ? 'g' + args[0] + args[1] + (args[2] ?? true) : 'm' + args[0]);
+// A build job is (kind, args): 'human' [style] | 'glove' [colour, side, model] | 'mitt' [colour].
+export const buildKey = (kind, args) => (kind === 'human' ? 'h' + JSON.stringify(args[0]) : kind === 'glove' ? 'g' + args[0] + args[1] + (args[2] ?? 'comp') : 'm' + args[0]);
 const keyIn = (kind, args) => (kind === 'human' ? JSON.stringify(args[0]) : buildKey(kind, args));
 export function isBuilt(kind, args) { return (kind === 'human' ? CACHE : KIT).has(keyIn(kind, args)); }
 export function seedBuilt(kind, args, data) { (kind === 'human' ? CACHE : KIT).set(keyIn(kind, args), data); }
@@ -1110,7 +1184,7 @@ export function jobsFor(style) {
   if (!style) return [];
   const jobs = [['human', [style]]];
   if (style.mitts) jobs.push(['mitt', [style.mittColor || '#1d1d1f']]);
-  else if (style.gloves) for (const s of ['l', 'r']) jobs.push(['glove', [style.gloves, s, !!style.headgear || !!style.amateur]]);
+  else if (style.gloves) for (const s of ['l', 'r']) jobs.push(['glove', [style.gloves, s, gloveModelOf(style)]]);
   return jobs;
 }
 
@@ -1127,6 +1201,7 @@ export function toGeometry(m, skinned) {
   if (m.col) g.setAttribute('color', new THREE.BufferAttribute(m.col, 3));
   if (m.hair) g.setAttribute('hair', new THREE.BufferAttribute(m.hair, 1));
   if (m.band) g.setAttribute('band', new THREE.BufferAttribute(m.band, 1));
+  if (m.jaw) g.setAttribute('jaw', new THREE.BufferAttribute(m.jaw, 3));
   if (skinned) {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(m.si, 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(m.sw, 4));
@@ -1194,6 +1269,23 @@ function withBand(base, hex, band) {
   if (BANDED.size > 64) BANDED.delete(BANDED.keys().next().value);
   return m;
 }
+// A head material of its own with a moving jaw: 'jaw' holds each vertex's offset at full open and
+// m.userData.jaw.value (0..1) opens the mouth, so each character's mouth moves on its own.
+export function withJaw(base) {
+  const m = cloneMat(base);
+  const pre = base.onBeforeCompile, preKey = base.customProgramCacheKey ? base.customProgramCacheKey.call(base) : '';
+  const u = { value: 0 };
+  m.userData = { ...base.userData, jaw: u };
+  m.onBeforeCompile = (sh, r) => {
+    if (pre) pre.call(m, sh, r);
+    sh.uniforms.uJaw = u;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 jaw;\nuniform float uJaw;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += jaw * uJaw;');
+  };
+  m.customProgramCacheKey = () => preKey + '|jaw';
+  return m;
+}
 export function physMat(kind, opts = {}) {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: opts.rough ?? 0.6, metalness: 0,
@@ -1210,6 +1302,10 @@ export function physMat(kind, opts = {}) {
   const specAA = opts.specAA ?? 0;
   if (opts.spec !== undefined) m.specularIntensity = opts.spec;
   const hairAttr = !!opts.hairAttr;
+  // skin: fine colour mottling drawn per pixel (vertex paint is too coarse for it) and a training
+  // sweat sheen on the upper body; m.userData.sweat.value (0..1) sets how much
+  const skinDetail = !!opts.skin;
+  m.userData.sweat = { value: opts.sweat ?? 0.35 };
   if (opts.ior) m.ior = opts.ior;
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
@@ -1252,12 +1348,38 @@ export function physMat(kind, opts = {}) {
           normal = bumpN( - vViewPosition, normal, hh, faceDirection );
         }`);
     }
+    if (skinDetail) {
+      sh.uniforms.uSweat = m.userData.sweat;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uSweat;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          // mottling at three scales, each fading out before it would shimmer
+          float f1 = 1.0 - smoothstep(0.3, 1.0, length(fwidth(vRest * 7.0)));
+          float f2 = 1.0 - smoothstep(0.3, 0.9, length(fwidth(vRest * 22.0)));
+          float mt = (vnoise(vRest * 2.2) - 0.5) * 0.08 + (vnoise(vRest * 7.0 + 3.0) - 0.5) * 0.06 * f1 + (vnoise(vRest * 22.0) - 0.5) * 0.05 * f2;
+          float sk = 1.0 - vHair;
+          diffuseColor.rgb *= 1.0 + mt * sk;
+          // patches a touch redder or more olive, as real skin is
+          float rd = vnoise(vRest * 0.9 + 5.0) - 0.45;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.07, 0.95, 0.93), clamp(rd, -0.4, 0.5) * 0.6 * sk);
+        }`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        {
+          // sweat: wet patches and beads on the face, chest, shoulders and arms
+          float sw = uSweat * smoothstep(95.0, 150.0, vRest.y) * (1.0 - 0.8 * vHair);
+          float pat = smoothstep(0.42, 0.8, vnoise(vRest * 0.8 + 11.0));
+          float fd = 1.0 - smoothstep(0.3, 0.9, length(fwidth(vRest * 5.0)));
+          float beads = smoothstep(0.7, 0.85, vnoise(vRest * 5.0 + 2.0)) * fd;
+          roughnessFactor = mix(roughnessFactor, 0.18, clamp(sw * (0.3 + 0.5 * pat + 0.5 * beads), 0.0, 0.85));
+        }`);
+    }
     if (rvar > 0) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp( roughnessFactor * ( 1.0 + ${rvar.toFixed(3)} * ( vnoise( vRest * ${rfreq.toFixed(3)} ) * 1.3 + vnoise( vRest * ${(rfreq * 3.1).toFixed(3)} ) * 0.7 - 1.0 ) * 2.0 ), 0.08, 1.0 );`);
     }
   };
-  m.customProgramCacheKey = () => `${kind}|${specAA}|${wrap}|${bumpScale}|${freq}|${stretch.join(',')}|${fineAmp}|${fineFreq}|${rvar}|${rfreq}|${hairAttr}`;
+  m.customProgramCacheKey = () => `${kind}|${specAA}|${wrap}|${bumpScale}|${freq}|${stretch.join(',')}|${fineAmp}|${fineFreq}|${rvar}|${rfreq}|${hairAttr}|${skinDetail}`;
   return m;
 }
 
@@ -1271,7 +1393,7 @@ function mats(low) {
     return MATS[k];
   }
   MATS[k] = {
-    skin: physMat('skin', { hairAttr: true, rough: 0.5, wrap: 0.55, bump: 0.01, freq: 1.3, fine: 0.007, fineFreq: 9, specAA: 0.16, rvar: 0.18, rfreq: 0.35, ior: 1.4, spec: 0.75, sheen: 0.12, sheenRough: 0.6, sheenColor: '#d9a08a' }),
+    skin: physMat('skin', { hairAttr: true, skin: true, sweat: 0.35, rough: 0.5, wrap: 0.55, bump: 0.01, freq: 1.3, fine: 0.007, fineFreq: 9, specAA: 0.16, rvar: 0.18, rfreq: 0.35, ior: 1.4, spec: 0.75, sheen: 0.12, sheenRough: 0.6, sheenColor: '#d9a08a' }),
     cloth: physMat('cloth', { rough: 0.9, sheen: 0.5, sheenRough: 0.6, sheenColor: '#777777', bump: 0.04, freq: 3.5 }),
     satin: physMat('satin', { rough: 0.42, sheen: 0.8, sheenRough: 0.35, sheenColor: '#888888', bump: 0.008, freq: 1.5 }),
     boot: physMat('boot', { rough: 0.45, coat: 0.3, bump: 0.02, freq: 3 }),
@@ -1434,7 +1556,8 @@ export class Human {
     // head: skinned neck, rigid face; the sculpted head is head-local so shift it into bind space
     const hg = toGeometry(data.head, true);
     if (data.head.local !== false) hg.translate(...BJ.head);
-    this.parts.head = new THREE.SkinnedMesh(hg, M.skin);
+    this.headMat = data.head.jaw ? withJaw(M.skin) : M.skin;
+    this.parts.head = new THREE.SkinnedMesh(hg, this.headMat);
     this.parts.head.bind(this.skeleton, new THREE.Matrix4());
     this.parts.head.frustumCulled = false;
     this.parts.head.castShadow = shadow; this.parts.head.receiveShadow = shadow;
@@ -1503,7 +1626,7 @@ if (!data.eye.mh) {
         const face = rigid(md.face, faceMat, hgp);
         Object.assign(h, { body, face, faceMat, mitt: true });
       } else if (style.gloves) {
-        rigid(gloveData(style.gloves, s, !!style.headgear || !!style.amateur), M.leather, hgp);
+        rigid(gloveData(style.gloves, s, gloveModelOf(style)), M.leather, hgp);
       }
       this.hands[s] = h;
     }
@@ -1512,6 +1635,11 @@ if (!data.eye.mh) {
   }
 
   setVisible(v) { this.group.visible = v; }
+  // mouth open 0..1 while talking (eased, so it moves like a jaw rather than flickering)
+  setMouth(v) {
+    const u = this.headMat && this.headMat.userData && this.headMat.userData.jaw;
+    if (u) u.value += (Math.max(0, Math.min(1, v)) - u.value) * (v > u.value ? 0.6 : 0.35);
+  }
   setOpacity(a) {
     if (this._opacity === a) return;
     this._opacity = a;

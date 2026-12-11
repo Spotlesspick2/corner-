@@ -6,7 +6,7 @@ export const DEFAULT_SETTINGS = {
   subtitles: true, display: 'auto', // auto | phone | tv | audio
   southpaw: false, level: 3, pace: 'medium', reaction: 0.6, fireBack: 0.3, labelsOff: false,
   cuesOn: true, cueMin: 15, cueMax: 40, lowPower: false, roundLen: 120, restLen: 60, bpm: 120,
-  gloveColor: '#c41e2a', coachSwap: {}, cornerCalls: true, sparTier: 'national',
+  gloveColor: '#1f4fbf', gloveModel: 'pro', catchHand: 'lead', coachSwap: {}, cornerCalls: true, sparTier: 'national',
   sessionLength: 'compact', tvSuggested: false,
   schedule: { club: [1, 3, 5], gym: { 2: 'lower', 4: 'upper', 6: 'speed' }, run: [3], rest: [0], spar: [5] },
   fightCamp: { on: false, start: null },
@@ -36,6 +36,8 @@ export function load() {
   if (ls) { try { raw = JSON.parse(ls.getItem(KEY) || 'null'); } catch (e) { raw = null; } }
   mem.settings = { ...clone(DEFAULT_SETTINGS), ...(raw && raw.settings) };
   mem.settings.schedule = { ...clone(DEFAULT_SETTINGS.schedule), ...((raw && raw.settings && raw.settings.schedule) || {}) };
+  // glove styles arrived later: the old red default becomes the blue sparring glove
+  if (raw && raw.settings && !raw.settings.gloveModel && raw.settings.gloveColor === '#c41e2a') mem.settings.gloveColor = DEFAULT_SETTINGS.gloveColor;
   mem.progress = { ...clone(DEFAULT_PROGRESS), ...(raw && raw.progress) };
   return mem;
 }

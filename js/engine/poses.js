@@ -16,7 +16,8 @@ export const GUARD_POSES = {
   // Cuban: relaxed, hands a little lower, more upright, ready to move.
   cuban: P({ yaw: 0.62, lean: 0.03, head: [0, -2, 2], lh: [10, 133, 42], rh: [-7, 142, 29], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
   // Mitt holder: square-ish, mitts up in front of the chest, ready to present.
-  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [14, 136, 34], rh: [-15, 136, 32], lElb: 0.2, rElb: 0.2 }),
+  // a pad man's ready position: mitts up by his own face, close together, elbows soft
+  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [11.5, 145, 29], rh: [-12, 145, 28], lElb: 0.2, rElb: 0.2 }),
   neutral: P({ yaw: 0.15, hipYaw: 0.15, lean: 0.02, hip: [0, 93, 0], head: [0, 0, 0], lh: [20, 96, 10], rh: [-20, 96, 10], lf: [10, 0, 6], rf: [-10, 0, -6], lfa: 0.1, rfa: 0.1, lElb: 0.1, rElb: 0.1 }),
 };
 
@@ -28,10 +29,12 @@ export function guardPose(name) { return GUARD_POSES[name] || GUARD_POSES.high; 
 // the side the hook comes from), 2 facing down for uppercuts. Hooks and uppercuts are shorter punches,
 // so the holder brings those mitts in closer.
 const PRESENT = {
-  '1': ['rh', [-8, 150, 36], 0], '2': ['lh', [8, 150, 40], 0],
+  // straights land on the centre line (his nose), so the boxer's jab travels in from the left and the
+  // cross comes across from the right, as they do on a real opponent
+  '1': ['rh', [0, 151, 38], 0], '2': ['lh', [0.5, 150, 42], 0],
   '3': ['rh', [-13, 151, 50], 1], '4': ['lh', [13, 151, 45], 1],
   '5': ['rh', [-6, 130, 50], 2], '6': ['lh', [6, 130, 54], 2],
-  '1b': ['rh', [-9, 113, 36], 0], '2b': ['lh', [9, 113, 40], 0],
+  '1b': ['rh', [-3, 113, 37], 0], '2b': ['lh', [2, 113, 41], 0],
   '3b': ['rh', [-15, 111, 47], 1], '4b': ['lh', [15, 111, 42], 1],
   '5b': ['rh', [-6, 114, 48], 2], '6b': ['lh', [6, 114, 52], 2],
 };
@@ -116,6 +119,9 @@ export function punchPose(g, punch, target) {
 }
 
 // --- MY defences ---
+// catchLead: catch his straight shots with the lead hand (how many coaches teach it, and the default);
+// off: the rear-hand catch. Set from Settings before a scene is built.
+export const DEF_OPTS = { catchLead: true };
 export function defencePose(g, d, punch) {
   const shiftHands = (dx, dy, dz = 0) => ({ lh: add3(g.lh, [dx, dy, dz]), rh: add3(g.rh, [dx, dy, dz]) });
   const p = String(punch || '1');
@@ -143,7 +149,9 @@ export function defencePose(g, d, punch) {
     case 'catch':
       if (p[0] === '3') return defencePose(g, 'block', punch);
       if (p[0] === '5' || p[0] === '6') return { pose: { rh: [-2, 136, 33], rRoll: 1.3, head: add3(g.head, [0, -3, -2]) } };
-      // rear palm meets the jab a hand's length in front of the face
+      // lead catch: the lead palm comes across in front of the face and stops it early
+      if (DEF_OPTS.catchLead && !p.endsWith('b')) return { pose: { lh: [-3, 149, 47], lElb: 0, lRoll: 0.9 } };
+      // rear catch: the rear palm meets it a hand's length in front of the face
       return { pose: { rh: [-3, 148, 40], rElb: 0, rRoll: 0.9 } };
     case 'parry':
       if (p[0] === '2') return { pose: { lh: [-4, 147, 42], lElb: 0, lRoll: 0.9 }, arc: { lh: [0, 0, 6] } };

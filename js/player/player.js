@@ -11,7 +11,7 @@ import { createScene, scheduleRep, pruneScene, currentCall, PACES, fwdOf } from 
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
-import { speak, stopSpeech, onSubtitle, speakLines } from '../core/voice.js';
+import { speak, stopSpeech, onSubtitle, speakLines, preloadVoice, prefetchLine, mouthLevel } from '../core/voice.js';
 import { CueEngine } from '../core/cues.js';
 import { makeTimeline, stateAt, events as timelineEvents } from '../core/timer.js';
 import { View } from './view.js';
@@ -91,7 +91,7 @@ export class Player {
       else this.startSession(this.lessonTimeline());
     };
     if (this.view && this.view.use3d) {
-      const styles = [...this.view.stage.stylesFor({ coachStyle: this.coach.style, meStyle: { ...ME_STYLE, gloves: this.s.gloveColor } }), ...this.view.stage.stylesFor({ coachStyle: this.coach.style, gloveColor: this.s.gloveColor })];
+      const styles = [...this.view.stage.stylesFor({ coachStyle: this.coach.style, meStyle: { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel } }), ...this.view.stage.stylesFor({ coachStyle: this.coach.style, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel })];
       if (this.view.stage.ready(styles)) go();
       else {
         this.loading = 0;
@@ -184,9 +184,10 @@ export class Player {
     }
   }
   render() {
-    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor };
-    if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.coach.style, meStyle, mirror: this.mirror, arrows: this.arrowsOn });
-    else this.view.fp(this.sc, this.st, { coachStyle: this.coach.style, gloveColor: this.s.gloveColor, mirror: this.mirror, labelsOff: this.labelsOff });
+    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
+    const mouth = mouthLevel(this.coach && this.coach.id);
+    if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.coach.style, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
+    else this.view.fp(this.sc, this.st, { coachStyle: this.coach.style, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth });
   }
   dispatch() {
     const sc = this.sc;
@@ -196,6 +197,8 @@ export class Player {
       for (const s of sc.sounds) if (s.t > a && s.t <= b) play(s.name, s, audioNow() + Math.max(0, (s.t - this.st) / this.speed));
       this.lastSound = b;
     }
+    // fetch the coach's next few seconds of lines ahead of time, so every call lands on time
+    for (const sp of sc.speech) if (!sp.pf && sp.t > this.st - 0.1 && sp.t <= this.st + 5) { sp.pf = 1; prefetchLine(sp.text, this.coach, sp.kind); }
     const a2 = this.lastSpeech ?? -1;
     if (!this.paused && this.speed >= 1) {
       for (const sp of sc.speech) {
@@ -222,7 +225,8 @@ export class Player {
   }
 
   newScene(guard) {
-    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high') });
+    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchLead: this.s.catchHand !== 'rear' });
+    preloadVoice(this.coach, ['one', 'two', 'three', 'four', 'five', 'six', 'one body', 'two body', 'three body', 'four body', 'slip right', 'slip left', 'roll', 'catch', 'block', 'step back', 'pivot'].map((text) => ({ text, kind: 'combo' })));
     this.st = 0; this.lastSound = -1; this.lastSpeech = -1; this.pruneAt = 0;
   }
 

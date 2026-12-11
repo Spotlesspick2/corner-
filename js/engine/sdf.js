@@ -356,8 +356,8 @@ export function fbm3(x, y, z, oct = 3) {
 export function refine(m, f, inRegion, opts = {}) {
   const P = Array.from(m.pos), Nn = Array.from(m.nrm), I = m.idx;
   const nv0 = P.length / 3;
-  const want = new Uint8Array(nv0);
-  for (let v = 0; v < nv0; v++) want[v] = inRegion(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]) ? 1 : 0;
+  let want = opts.want;
+  if (!want) { want = new Uint8Array(nv0); for (let v = 0; v < nv0; v++) want[v] = inRegion(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]) ? 1 : 0; }
   const mid = new Map();
   const key = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a);
   const split = (a, b) => want[a] || want[b];

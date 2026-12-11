@@ -7,6 +7,7 @@ import { COACHES } from '../../data/coaches.js';
 // the coach whose voice the Settings test plays: the one swapped in for every drill, else the head coach
 const coachForTest = () => COACHES[(S.settings().coachSwap || {}).all] || COACHES.eli;
 import { mirrorText } from '../core/notation.js';
+import { GLOVE_MODELS } from '../../data/gloves.js';
 import { listVoices, configureVoice, speak } from '../core/voice.js';
 import { setVolume } from '../core/audio.js';
 import { comboToNotation, looksLikeCombo } from '../content/combo.js';
@@ -411,7 +412,7 @@ export function viewSettings() {
   el.append(h('h2', null, 'Voice & sound'));
   el.append(toggle('voiceOn', 'Coach voice', 'If off (or no voice on this device): big text and beeps'));
   const voices = listVoices();
-  const vSel = h('select', { 'aria-label': 'Voice' }, h('option', { value: '' }, "Each coach's own voice (automatic)"), voices.map((v) => h('option', { value: v.voiceURI, selected: s.voiceURI === v.voiceURI }, `${v.name} (${v.lang})`)));
+  const vSel = h('select', { 'aria-label': 'Voice' }, h('option', { value: '' }, "Each coach's own recorded voice (recommended)"), voices.map((v) => h('option', { value: v.voiceURI, selected: s.voiceURI === v.voiceURI }, `Device voice: ${v.name} (${v.lang})`)));
   vSel.onchange = () => set('voiceURI', vSel.value);
   el.append(h('div', { class: 'field' }, h('label', null, 'Voice', h('small', null, voices.length ? `${voices.length} voices on this device` : 'No voices found yet')), vSel));
   el.append(range('voiceVolume', 'Voice volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'));
@@ -428,7 +429,13 @@ export function viewSettings() {
   el.append(toggle('lowPower', 'Low-power graphics', 'Flat 2D figures, fewer effects: smoother on older phones'));
   const gc = h('input', { type: 'color', value: s.gloveColor, 'aria-label': 'Glove colour', style: { width: '64px', height: '40px', border: 0, background: 'none' } });
   gc.oninput = () => set('gloveColor', gc.value);
+  const gm = h('select', { 'aria-label': 'Glove style' }, Object.entries(GLOVE_MODELS).map(([k, g]) => h('option', { value: k, selected: (s.gloveModel || 'pro') === k }, g.name)));
+  // picking a style puts on that style's usual colour; the colour can still be changed after
+  gm.onchange = () => { set('gloveModel', gm.value); set('gloveColor', GLOVE_MODELS[gm.value].color); gc.value = GLOVE_MODELS[gm.value].color; };
+  el.append(h('div', { class: 'field' }, h('label', null, 'My gloves', h('small', null, 'Generic styles: no makers\' names or logos')), gm));
   el.append(h('div', { class: 'field' }, h('label', null, 'My glove colour'), gc));
+  el.append(h('h2', null, 'Technique'));
+  el.append(select('catchHand', 'Catch the jab and the straight right with', [['lead', 'My lead hand'], ['rear', 'My rear hand']]));
   el.append(h('h2', null, 'Back up progress'));
   const code = h('textarea', { class: 'code', readonly: true, 'aria-label': 'Backup code' });
   el.append(h('div', { class: 'info' }, h('p', null, 'Your progress lives on this device only. Copy this code somewhere safe; paste it on any device to restore.'),
