@@ -964,7 +964,11 @@ export class Stage3D {
             if (!P[k] || !ms.pose[k]) continue;
             const b = k === leadK ? B.lead : B.rear;
             const out = Math.max(0, Math.min(1, (P[k][2] - ms.pose[k][2]) / 35));
-            P[k] = [P[k][0] + b[0] * sx * (1 - out), P[k][1] + b[1] * (1 - out), P[k][2]];
+            // gloves raised above my normal guard (a high block, a catch at the temple) come up as they are:
+            // the lower, wider view guard is only for the resting guard
+            const up = Math.max(0, Math.min(1, (P[k][1] - (ms.pose[k][1] - b[1])) / 9));
+            const w = (1 - out) * (1 - up);
+            P[k] = [P[k][0] + b[0] * sx * w, P[k][1] + b[1] * w, P[k][2]];
           }
           lp.pose = P;
         }

@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MoveAnalyser, SessionScore } from '../js/track/moves.js';
-import { puppetPose } from '../js/track/puppet.js';
+import { puppetPose, PoseSmoother } from '../js/track/puppet.js';
 import { guardPose } from '../js/engine/poses.js';
+import { SimBoxer, evaluate } from './capsim.js';
 
 // A boxer facing the camera in guard. Image coords 0..1 (x grows to the boxer's left), world metres.
 function body({ nose = [0.5, 0.3], lw = null, rw = null, lwW = null, rwW = null, scale = 1 } = {}) {
@@ -26,39 +27,70 @@ function body({ nose = [0.5, 0.3], lw = null, rw = null, lwW = null, rwW = null,
 }
 function run(an, t0, n, fn) { for (let i = 0; i < n; i++) { const t = t0 + i / 30; an.push(t, ...fn(i, t)); } return t0 + n / 30; }
 
-test('calibrates on a still guard, then sees a jab with the lead hand', () => {
-  const an = new MoveAnalyser({ aspect: 1 });
-  let t = run(an, 0, 20, () => body());
-  assert.ok(an.ready);
-  // jab: lead (left) wrist shoots towards the camera and the arm straightens
-  t = run(an, t, 6, (i) => { const k = Math.min(1, (i + 1) / 3); return body({ lw: [0.55, 0.36], lwW: { x: 0.12, y: -0.52, z: -0.25 - 0.4 * k } }); });
-  t = run(an, t, 8, () => body());
-  const r = an.takePunch('1', t - 0.4, 1, 1);
-  assert.ok(r.thrown, 'jab detected');
-  assert.ok(r.handOk && r.kindOk, JSON.stringify({ kind: r.p && r.p.kind, hand: r.p && r.p.hand }));
+// The capture simulator (tests/capsim.js): a 3D boxer in front of a phone camera with the tracker's own
+// errors (jitter, shallow depth, blur on fast fists, the nose hidden by the gloves, swaps, dropped frames).
+const sim = (o, T = 40, parts) => new SimBoxer({ seed: 7, ...o }).script(T, parts);
+const runSim = (s, o = {}) => evaluate(() => new MoveAnalyser({ aspect: 0.75, southpaw: !!s.southpaw, ...o }), s);
+
+test('high guard (nose behind the gloves): calibrates, sees the punches, the right hand and the kind', () => {
+  const r = runSim(sim({ guard: 'high' }));
+  assert.ok(r.ready, 'calibrated');
+  assert.ok(r.recall >= 0.85, 'recall ' + r.recall);
+  assert.ok(r.hand >= 0.9, 'hand ' + r.hand);
+  assert.ok(r.kind >= 0.75, 'kind ' + r.kind);
+  assert.ok(r.falseAlarms <= 4, 'false punches ' + r.falseAlarms);
+  assert.ok(r.latency < 0.15, 'strike latency ' + r.latency);
 });
 
-test('a rear hook is a hook with the rear hand', () => {
-  const an = new MoveAnalyser({ aspect: 1 });
-  let t = run(an, 0, 20, () => body());
-  // rear (right) hand swings across to the boxer's left in the image, elbow bent
-  t = run(an, t, 6, (i) => { const k = Math.min(1, (i + 1) / 3); return body({ rw: [0.45 + 0.2 * k, 0.36], rwW: { x: -0.1 + 0.25 * k, y: -0.56, z: -0.2 - 0.12 * k } }); });
-  t = run(an, t, 8, () => body());
-  const r = an.takePunch('4', t - 0.4, 1, 1);
-  assert.ok(r.thrown && r.handOk && r.kindOk, JSON.stringify(r.p));
+test('Philly shell and southpaw read as well', () => {
+  const p = runSim(sim({ guard: 'philly' }));
+  assert.ok(p.ready && p.recall >= 0.85 && p.hand >= 0.9 && p.falseAlarms <= 4, JSON.stringify(p));
+  const sp = runSim(sim({ guard: 'high', southpaw: true }));
+  assert.ok(sp.ready && sp.recall >= 0.78 && sp.hand >= 0.9, JSON.stringify(sp));
 });
 
-test('a slip counts as a defence; standing still with hands low gets you hit', () => {
-  const an = new MoveAnalyser({ aspect: 1 });
-  let t = run(an, 0, 20, () => body());
-  t = run(an, t, 10, (i) => body({ nose: [0.5 - 0.012 * Math.min(i, 6), 0.3] }));
-  const d = an.defended(t - 0.05, '1');
-  assert.ok(d.seen && d.ok && d.how === 'head', JSON.stringify(d));
-  const an2 = new MoveAnalyser({ aspect: 1 });
-  let t2 = run(an2, 0, 20, () => body());
-  t2 = run(an2, t2, 20, () => body({ lw: [0.6, 0.7], rw: [0.4, 0.7] }));
-  const d2 = an2.defended(t2 - 0.05, '3');
-  assert.ok(d2.seen && !d2.ok, JSON.stringify(d2));
+test('no phantom punches while slipping, rolling and stepping', () => {
+  const r = runSim(sim({ guard: 'high' }, 60, { punches: false }));
+  assert.ok(r.falseAlarms <= 4, 'false punches in a minute: ' + r.falseAlarms);
+});
+
+test('blocking, catching and covering up are not punches, and the mirrored gloves stay home', () => {
+  for (const guard of ['high', 'philly']) {
+    const s = sim({ guard }, 45, { punches: false, steps: false, defs: ['block', 'catch', 'cover'] });
+    const r = runSim(s);
+    assert.ok(r.ready);
+    assert.ok(r.falseAlarms <= 3, `${guard}: false punches while blocking in 45 s: ${r.falseAlarms}`);
+    assert.ok(r.phantom < 0.03, `${guard}: glove shown far out while home ${r.phantom}`);
+  }
+});
+
+test('the mirror eases at the screen rate: calm when still, a punch still arrives in a few frames', () => {
+  const sm = new PoseSmoother();
+  const pose = (z, y = 140) => ({ pose: { lh: [10, y, z], rh: [-10, 140, 20], yaw: 0 }, root: [0, 0] });
+  let out = sm.f(pose(20), 0);
+  // a camera wobble of 1.5 cm every other frame barely shows
+  let maxWob = 0;
+  for (let i = 1; i <= 30; i++) { out = sm.f(pose(20, 140 + (i % 2 ? 1.5 : -1.5)), i / 60); maxWob = Math.max(maxWob, Math.abs(out.pose.lh[1] - 140)); }
+  assert.ok(maxWob < 0.9, `wobble shown ${maxWob}`);
+  // a 45 cm punch: most of the way there within 3 frames (50 ms) at 60 fps
+  for (let i = 31; i <= 33; i++) out = sm.f(pose(65), i / 60);
+  assert.ok(out.pose.lh[2] > 55, `punch only reached ${out.pose.lh[2]}`);
+});
+
+test('slips, rolls, ducks and pulls count as head movement; a still guard does not', () => {
+  const r = runSim(sim({ guard: 'high' }, 60, { punches: false }));
+  assert.ok(r.head >= 0.6, 'head movement seen ' + r.head);
+  assert.ok(r.headFalse <= 0.05, 'phantom head movement ' + r.headFalse);
+});
+
+test('steps move me; standing still with the hands down gets me hit', () => {
+  const r = runSim(sim({ guard: 'high' }, 60));
+  assert.ok(r.steps >= 0.6, 'steps followed ' + r.steps);
+  const s = new SimBoxer({ seed: 3 }); s.dropAt = 3; s.T = 6;
+  const an = new MoveAnalyser({ aspect: 0.75 });
+  let d = null;
+  for (const fr of s.frames(6)) { if (fr.lm) an.push(fr.t, fr.lm, fr.wl); if (fr.t > 5.5 && !d) d = an.defended(fr.t, '3'); }
+  assert.ok(an.ready && d.seen && !d.ok, JSON.stringify(d));
 });
 
 test('score out of 100 with tips', () => {

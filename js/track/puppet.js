@@ -47,7 +47,9 @@ export function puppetPose(guard, live, { southpaw = false } = {}) {
     // guard depth stays his and a punch reaches as far as mine did
     const x = shM[0] + h[0] * sx * k;
     const y = shM[1] + h[1] * k;
-    const fwdP = Math.max(live.handZ[side] || 0, (live.ext[side] || 0) * 46) * k;
+    // forward/back from the guard as measured (a dead zone keeps a breathing guard still; covering up pulls
+    // the gloves back to the face). Never a guess from how straight the arm looks: that flickers.
+    const fwdP = (live.fwd ? live.fwd[side] || 0 : Math.max(live.handZ[side] || 0, (live.ext[side] || 0) * 46)) * k;
     const z = g[2] + (shM[2] - g0[2]) + fwdP;
     return [x, y, z];
   };
@@ -68,4 +70,43 @@ export function offsetRoot(root, off) {
   if (!off) return root;
   const c = Math.cos(root.rot), s = Math.sin(root.rot);
   return { ...root, x: root.x + off[0] * c + off[1] * s, z: root.z - off[0] * s + off[1] * c };
+}
+
+// Smooths the puppet at the screen's frame rate. The camera sends a new body 15-30 times a second and the
+// screen draws 60: without this the boxer moves in little steps. Each part eases toward its latest target
+// with a time constant that shrinks as the gap grows, so a still guard is calm and a punch still arrives
+// within a frame or two.
+const VEC = ['lh', 'rh', 'hip', 'lf', 'rf'];
+const SCAL = ['yaw', 'hipYaw', 'tilt', 'lean', 'lElb', 'rElb', 'lRoll', 'rRoll'];
+export class PoseSmoother {
+  constructor({ tau = 0.06, gap = 8 } = {}) { Object.assign(this, { tau, gap }); this.p = null; this.root = null; this.t = null; }
+  reset() { this.p = null; this.root = null; this.t = null; }
+  f(r, t) {
+    if (!r) return r;
+    if (!this.p || this.t === null || t - this.t > 0.5 || t <= this.t) {
+      this.p = { ...r.pose }; this.root = r.root ? r.root.slice() : null; this.t = t;
+      return r;
+    }
+    const dt = t - this.t; this.t = t;
+    const ease = (d) => 1 - Math.exp(-dt / (this.tau / (1 + d / this.gap)));
+    const out = { ...r.pose };
+    for (const k of VEC) {
+      const a = this.p[k], b = r.pose[k];
+      if (!a || !b) continue;
+      const e = ease(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+      out[k] = [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e];
+    }
+    for (const k of SCAL) {
+      const a = this.p[k], b = r.pose[k];
+      if (typeof a !== 'number' || typeof b !== 'number') continue;
+      out[k] = a + (b - a) * ease(Math.abs(b - a) * 40); // 0.1 rad counts like 4 cm
+    }
+    let root = r.root;
+    if (root && this.root) {
+      const e = ease(Math.hypot(root[0] - this.root[0], root[1] - this.root[1]) * 0.5);
+      root = [this.root[0] + (root[0] - this.root[0]) * e, this.root[1] + (root[1] - this.root[1]) * e];
+    }
+    this.p = out; this.root = root ? root.slice() : null;
+    return { ...r, pose: out, root };
+  }
 }

@@ -11,7 +11,7 @@ import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
 import { RHYTHMS } from '../engine/poses.js';
 import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit, coachCircle } from '../engine/choreo.js';
 import { SessionScore } from '../track/moves.js';
-import { puppetPose, offsetRoot } from '../track/puppet.js';
+import { puppetPose, offsetRoot, PoseSmoother } from '../track/puppet.js';
 import { Follower, angDiff } from '../track/follow.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
@@ -420,8 +420,11 @@ export class Player {
     this.score = new SessionScore();
     this.livePose = (pose) => {
       const an = this.tracker && this.tracker.analyser;
-      const r = an && an.ready ? puppetPose(pose, an.liveBody(), { southpaw: this.mirror }) : null;
+      let r = an && an.ready ? puppetPose(pose, an.liveBody(), { southpaw: this.mirror }) : null;
       if (r && this.pinMe) r.root = [0, 0]; // sparring: my steps are already in the ring position
+      // eased at the screen's frame rate: the camera's 15-30 bodies a second become smooth movement
+      if (r) r = (this.poseSm || (this.poseSm = new PoseSmoother())).f(r, performance.now() / 1000);
+      else if (this.poseSm) this.poseSm.reset();
       return r;
     };
     try {
