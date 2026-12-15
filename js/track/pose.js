@@ -21,6 +21,24 @@ async function loadModel() {
   return modelPromise;
 }
 
+// The pose worker: resolves once its model is loaded, or rejects (no module workers, no ImageBitmap from
+// video, or the model would not start there), and then the tracker runs on the main thread as before.
+function startWorker() {
+  if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') return Promise.reject(new Error('no worker'));
+  return new Promise((resolve, reject) => {
+    let w;
+    try { w = new Worker(new URL('./poseworker.js', import.meta.url), { type: 'module' }); } catch (e) { reject(e); return; }
+    const fail = (e) => { clearTimeout(tm); try { w.terminate(); } catch (x) { /* */ } reject(e instanceof Error ? e : new Error('pose worker failed')); };
+    const tm = setTimeout(() => fail(new Error('pose worker timed out')), 60000);
+    w.onerror = (e) => { e.preventDefault && e.preventDefault(); fail(new Error(e.message || 'pose worker error')); };
+    w.onmessage = (e) => {
+      if (e.data.type === 'ready') { clearTimeout(tm); w.onerror = null; resolve(w); }
+      else if (e.data.type === 'error') fail(new Error(e.data.message));
+    };
+    w.postMessage({ type: 'init' });
+  });
+}
+
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [0, 11], [0, 12], [23, 25], [25, 27], [24, 26], [26, 28]];
 
 export class PoseTracker {
@@ -38,7 +56,7 @@ export class PoseTracker {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser cannot use the camera.');
     this.onStatus('Starting the camera…');
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } });
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, max: 60 } } });
     } catch (e) {
       throw new Error(e && e.name === 'NotAllowedError' ? 'Camera permission was refused. Allow the camera for this site in your browser settings to use tracking.' : 'The camera could not be started.');
     }
@@ -58,7 +76,10 @@ export class PoseTracker {
     this.box.append(video, this.canvas, this.dot);
     if (previewParent) previewParent.append(this.box);
     this.onStatus('Loading the tracker (first time only: about 20 MB)…');
-    this.model = await loadModel();
+    // off the main thread where the phone can (the drawing never waits for the tracker), else on it
+    this.worker = this.noWorker ? null : await startWorker().catch(() => null);
+    if (this.worker) this.worker.onmessage = (e) => this.onWorker(e.data);
+    else this.model = await loadModel();
     await new Promise((r) => { if (video.readyState >= 2) r(); else video.onloadeddata = () => r(); });
     const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
     this.box.style.aspectRatio = String(aspect); // phone held sideways (the TV set-up): a wide picture
@@ -71,10 +92,45 @@ export class PoseTracker {
 
   now() { return performance.now() / 1000; }
 
+  // a pose back from the worker, for the frame captured at d.ts
+  onWorker(d) {
+    if (d.type === 'model') { this.modelFile = d.file; return; }
+    if (d.type === 'blank') {
+      // this browser can't pass camera frames to a worker: run the tracker here instead
+      try { this.worker.terminate(); } catch (e) { /* */ }
+      this.worker = null; this.inflight = false;
+      loadModel().then((m) => { this.model = m; }).catch(() => this.onStatus('The tracker could not start on this phone.'));
+      return;
+    }
+    if (d.type !== 'pose') return;
+    this.inflight = false;
+    if (!this.running) return;
+    this.ms = this.ms ? this.ms * 0.9 + d.ms * 0.1 : d.ms;
+    this.last = d.lm || null;
+    if (d.lm && d.wl) this.analyser.push(d.ts / 1000, d.lm, d.wl);
+    this.draw(d.lm);
+    this.pump(); // a newer frame may already be waiting
+  }
+
+  // Send the newest camera frame to the worker, only when the last one is back: no queue, so no lag builds up.
+  pump() {
+    const v = this.video;
+    if (this.inflight && performance.now() - this.sentAt > 1500) this.inflight = false; // a lost reply
+    if (this.inflight || !this.running || v.readyState < 2 || v.currentTime === this.lastVideoT) return;
+    this.lastVideoT = v.currentTime;
+    this.inflight = true;
+    const ts = this.sentAt = performance.now();
+    createImageBitmap(v).then((bitmap) => {
+      if (!this.running || !this.worker) { bitmap.close(); this.inflight = false; return; }
+      this.worker.postMessage({ type: 'frame', bitmap, ts }, [bitmap]);
+    }).catch(() => { this.inflight = false; });
+  }
+
   loop() {
     if (!this.running) return;
     const v = this.video;
-    if (v.readyState >= 2 && v.currentTime !== this.lastVideoT) {
+    if (this.worker) this.pump();
+    else if (this.model && v.readyState >= 2 && v.currentTime !== this.lastVideoT) {
       this.lastVideoT = v.currentTime;
       const tMs = performance.now();
       try {
@@ -111,6 +167,7 @@ export class PoseTracker {
 
   stop() {
     this.running = false;
+    if (this.worker) { try { this.worker.postMessage({ type: 'close' }); } catch (e) { /* */ } this.worker = null; }
     if (this.stream) for (const tr of this.stream.getTracks()) tr.stop();
     this.stream = null;
     if (this.box) this.box.remove();
