@@ -34,3 +34,22 @@ test('incoming punches give the boxer the configured reaction time', () => {
     assert.ok(Math.abs(thud.t - call.t0 - reaction) < 1e-6, `reaction ${reaction}`);
   }
 });
+
+test('pads: straight body shots cross over like the head straights; body hooks and uppercuts stay on their side', async () => {
+  const { presentInfo } = await import('../js/engine/poses.js');
+  assert.equal(presentInfo('1b').hand, presentInfo('1').hand);
+  assert.equal(presentInfo('2b').hand, presentInfo('2').hand);
+  assert.notEqual(presentInfo('3b').hand, presentInfo('3').hand);
+  assert.notEqual(presentInfo('4b').hand, presentInfo('4').hand);
+  assert.equal(presentInfo('5b').hand, presentInfo('3b').hand);
+});
+
+test('catch hand Auto follows the guard: long guard lead, Philly rear, high guard both', async () => {
+  const { catchLeadFor } = await import('../js/engine/poses.js');
+  assert.equal(catchLeadFor('auto', 'long'), true);
+  assert.equal(catchLeadFor('auto', 'philly'), false);
+  const hi = Array.from({ length: 20 }, (_, i) => catchLeadFor('auto', 'high', i));
+  assert.ok(hi.includes(true) && hi.includes(false));
+  assert.equal(catchLeadFor('rear', 'long'), false);
+  assert.equal(catchLeadFor('lead', 'philly'), true);
+});

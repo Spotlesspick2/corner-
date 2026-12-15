@@ -26,7 +26,7 @@ export const STYLES = [
 ];
 
 export const GUARDS = {
-  high: 'High guard', philly: 'Philly shell', peekaboo: 'Peek-a-boo', long: 'Long guard', crossarm: 'Cross-arm', cuban: 'Cuban (hands low)',
+  high: 'High guard', philly: 'Philly shell', peekaboo: 'Peek-a-boo', long: 'Long guard', cuban: 'Cuban (hands low)',
 };
 
 export const LEVELS = { 1: 'Level 1', 2: 'Level 2', 3: 'Level 3', 4: 'Level 4' };
@@ -37,8 +37,14 @@ export const MODULES = [
   { id: 'today', title: 'Today', icon: 'today', coach: 'eli', view: 'today', blurb: 'A session built from your week: club nights, gym days and rest days.' },
   { id: 'auto', title: 'Auto Coach', icon: 'rounds', coach: 'eli', view: 'auto', blurb: 'Pick a style and the coach runs the pads: random drills from that style, 3-minute rounds, 1-minute rest you can skip.' },
   {
-    id: 'library', title: 'Drill Library', icon: 'library', coach: 'eli', view: 'library', blurb: 'Every pad drill by style: Philly shell, high guard, Soviet-Kazakh, Cuban, inside work and counters.',
+    id: 'library', title: 'Drill Library', icon: 'library', coach: 'eli', view: 'library', blurb: 'Every pad drill, easiest first: start with the basics, then by style: Philly shell, high guard, Soviet-Kazakh, Cuban, inside work and counters.',
     units: [
+      // beginners start here: the jab, then the 1-2, building up one punch at a time, then the first defences
+      { id: 'basics', title: 'Start here: the basics', coach: 'askar', sections: [
+        { title: '1 · Punches: the jab first, then build up', match: { school: 'course', units: ['basics'], base: true } },
+        { title: '2 · First defences', match: { units: ['tq-def-high', 'tq-head', 'tq-def-philly'], level: 1 } },
+        { title: '3 · Defend and fire back', match: { school: 'course', level: 2, base: true } },
+      ] },
       { id: 'philly', title: 'Philly shell', coach: 'eli', info: 'philly', sections: [
         { title: 'Signature drills', match: { school: 'philly', base: true } },
         { title: 'Combos, counters and counter-jabs from the shell', match: [{ school: 'course', guard: 'philly' }, { school: 'counterjab', guard: 'philly' }] },
@@ -91,8 +97,8 @@ export const MODULES = [
     ],
   },
   {
-    id: 'guards', title: 'Guard Academies', icon: 'guards', coach: 'askar', blurb: 'High guard and Philly shell in depth, plus peek-a-boo, long guard and cross-arm.',
-    units: ['high', 'philly', 'peekaboo', 'long', 'crossarm'].map((g) => ({
+    id: 'guards', title: 'Guard Academies', icon: 'guards', coach: 'askar', blurb: 'High guard and Philly shell in depth, plus peek-a-boo and the long guard.',
+    units: ['high', 'philly', 'peekaboo', 'long'].map((g) => ({
       id: g, title: GUARDS[g], coach: g === 'philly' ? 'eli' : g === 'peekaboo' ? 'mack' : 'askar', info: 'guard-' + g,
       sections: [
         { title: '1 · The guard', info: 'guard-' + g, match: { guard: g, units: ['basics', 'shoulder-roll'], base: true } },
@@ -161,7 +167,6 @@ export const INFO = {
   'guard-philly': { title: 'Philly shell: stance cues', text: ['Lead shoulder high covering the chin, lead arm across the stomach, rear glove on the cheek.', 'Catch jabs with the rear hand. Shoulder roll the cross and fire back the 2. Pull counter. Check hook as they rush in. Lead uppercut from the low hand. Jab to the body from the shell. Pivot off the ropes.', 'Works best against straight punchers at mid-range, and when you are relaxed.'] },
   'guard-peekaboo': { title: 'Peek-a-boo: stance cues', text: ['Gloves high on the cheeks, elbows in, crouched, head always moving. Drills arrive in phase 2.'] },
   'guard-long': { title: 'Long guard: stance cues', text: ['Lead hand extended to measure, paw and frame; rear hand on the chin. Drills arrive in phase 2.'] },
-  'guard-crossarm': { title: 'Cross-arm: stance cues', text: ['Forearms stacked against straight punches; counter with rising uppercuts and hooks. Drills arrive in phase 2.'] },
   'weak-philly': { title: 'Weaknesses of the Philly shell', text: ['Jabs to the body under the lead arm: drop the lead elbow onto the punch and answer with the 2.', 'Volume: do not stay in the shell under a flurry; pivot off and reset.', 'Feints: he shows the 2 to make you roll, then hooks. Roll only the real punch; keep the rear glove high.', 'Lead hooks when the rear hand drops: the rear glove must come straight back to the cheek after every 2.'] },
   'weak-high': { title: 'Weaknesses of the high guard', text: ['Uppercuts through the middle: bring the forearms together and turn.', 'Body shots when the elbows lift: keep the elbows on the ribs.', 'Getting stuck behind the guard: block AND return, then move.'] },
 };

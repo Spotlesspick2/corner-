@@ -77,7 +77,8 @@ export function mittNormal(orient, side, J, rootRot) {
   const inward = side === 'l' ? v.mul(left, -1) : left; // across his own body
   if (orient === 1) return v.norm(v.add(inward, v.mul(fwd, 0.55)));
   if (orient === 3) return v.norm(v.add(v.mul(inward, -1), v.mul(fwd, 0.55)));
-  return v.norm(v.add(fwd, v.mul(inward, orient === 4 ? -0.3 : 0.3)));
+  // straights (head or body) face a little across, toward the hand they come from
+  return v.norm(v.add(fwd, v.mul(inward, 0.3)));
 }
 
 export function localJoints(p, scale = 1) {

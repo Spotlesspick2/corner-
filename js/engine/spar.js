@@ -905,7 +905,7 @@ export class Fight {
     else if (isUpper(p)) add = { head: [0, 4, -3], lean: -0.06 };
     else add = { head: [0, 1, -5], lean: -0.05 };
     this.sc.me.add({ t0: t, rise: 0.05, hold: 0.03, fall: 0.4, fallEase: 'spring', add, tag: 'impact' });
-    this.sc.sounds.push({ t, name: 'hitMe', power: isBody(p) ? 0.8 : 1 });
+    this.sc.sounds.push({ t, name: 'taken', body: isBody(p), punch: p });
   }
   tallyHis(p, zone, landed, def) {
     const kind = PUNCH_KIND(p);
@@ -1146,7 +1146,7 @@ export class Fight {
       else if (isUpper(q)) add = { head: [0, 5, -4], lean: -0.1 };
       else add = { head: [0, 1, -7], lean: -0.07 };
       bot.add({ t0: t, rise: 0.05, hold: 0.03, fall: 0.38, fallEase: 'spring', add: this.frame(add), tag: 'impact' });
-      this.sc.sounds.push({ t, name: 'thud', power: isBody(p) ? 0.8 : 1 });
+      this.sc.sounds.push({ t, name: 'land', body: isBody(q), punch: q });
       return;
     }
     const d = out.def;
@@ -1174,7 +1174,7 @@ export class Fight {
     const dp = defencePose(this.botG, name, q);
     const rise = name.startsWith('roll') ? 0.24 : name === 'pull' ? 0.2 : 0.16;
     bot.add({ t0: t - rise + 0.02, rise, hold: 0.12, fall: 0.24, pose: this.frame(dp.pose), arc: dp.arc ? this.frame(dp.arc) : null, ease: 'smooth', tag: 'defence' });
-    if (out.hand) this.sc.sounds.push({ t, name: 'hitMe', power: 0.4 });
+    if (out.hand) this.sc.sounds.push({ t, name: 'blocked', punch: q });
     else this.sc.sounds.push({ t, name: 'whoosh' });
   }
   tallyMine(p, out, t) {

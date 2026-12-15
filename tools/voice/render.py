@@ -11,7 +11,13 @@ browser's own speech engine is silent (iPhone Safari).
 
 Clips are keyed by an FNV-1a hash of the normalised line (the same key js/core/voice.js computes),
 so re-running only renders lines that are new. Output: assets/voice/<coach>/<hash>.mp3 plus
-assets/voice/<coach>/index.json  {hash: [milliseconds, mouth envelope at 25 fps]}.
+assets/voice/<coach>/index.json  {hash: [milliseconds, mouth envelope at 25 fps, mouth shapes]}.
+
+Mouth shapes: the model's own duration predictor says when every sound is spoken (its output is exposed
+by a copy of the model with one extra graph output, made once next to the original as kokoro-dur.onnx),
+and each sound becomes a mouth shape class plus its length, so the coach's lips close on m/b/p, tuck on
+f/v, round on oo/w and spread on ee in time with the clip. --visemes adds them to clips already rendered
+(the model is deterministic, so the same line comes out sample for sample the same and the length is checked).
 """
 import argparse, json, os, re, subprocess, sys, tempfile
 import numpy as np
@@ -92,9 +98,14 @@ def gym(a, sr, g, seed):
     rng = np.random.default_rng(seed)
     # cut the rumble, lift the presence (a raised voice lives around 2-4 kHz)
     b = np.copy(a)
-    hp = np.zeros_like(b); prev_x = prev_y = 0.0; k = np.exp(-2 * np.pi * 110 / sr)
-    for i in range(len(b)):
-        prev_y = k * (prev_y + b[i] - prev_x); prev_x = b[i]; hp[i] = prev_y
+    k = np.exp(-2 * np.pi * 110 / sr)
+    try:
+        from scipy.signal import lfilter
+        hp = lfilter([k, -k], [1.0, -k], b.astype(np.float64)).astype(b.dtype)
+    except ImportError:
+        hp = np.zeros_like(b); prev_x = prev_y = 0.0
+        for i in range(len(b)):
+            prev_y = k * (prev_y + b[i] - prev_x); prev_x = b[i]; hp[i] = prev_y
     hi = hp - np.concatenate([[0.0], hp[:-1]]) * 0.82
     b = hp + g.get('presence', 0.2) * hi
     # (optional) grit: soft saturation
@@ -116,11 +127,15 @@ def gym(a, sr, g, seed):
     out = dry + g.get('room', 0.12) * wet * (np.abs(dry).max() / (np.abs(wet).max() + 1e-9))
     return out.astype(np.float32)
 
-def trim(a, sr):
+def trim(a, sr, at=None):
+    """Cut the silence either side; `at` (a list) gets the number of samples cut from the front."""
     thr = max(0.012, float(np.abs(a).max()) * 0.04)
     idx = np.where(np.abs(a) > thr)[0]
-    if not len(idx): return a
+    if not len(idx):
+        if at is not None: at.append(0)
+        return a
     s = max(0, idx[0] - int(0.015 * sr)); e = min(len(a), idx[-1] + int(0.05 * sr))
+    if at is not None: at.append(s)
     out = a[s:e].copy()
     f = int(0.006 * sr)
     out[:f] *= np.linspace(0, 1, f); out[-f:] *= np.linspace(1, 0, f)
@@ -134,15 +149,81 @@ def envelope(a, sr, fps=25):
     lv = np.clip(rms / ref, 0, 1) ** 0.7
     return ''.join(np.base_repr(int(round(x * 35)), 36).lower() for x in lv)
 
+# ---- mouth shapes ----
+# One letter per shape class: P lips shut (p b m), F lip to teeth (f v), T tongue at the teeth (th),
+# D tip of the tongue (t d n l), S teeth together (s z), C lips pushed out (sh ch j zh), K back of the
+# mouth (k g ng h), R (r), W tight round (w), Y (y), A wide open (ah, a, u in cup), E (eh, the schwa),
+# I spread (ee, ih), O round open (aw, oh), U round (oo), _ a pause.
+VIS = {}
+for chars, c in (('pbmɱ', 'P'), ('fv', 'F'), ('θð', 'T'), ('tdnlɾɫɬʔ', 'D'), ('sz', 'S'), ('ʃʒʧʤ', 'C'),
+                 ('kgŋhxɡç', 'K'), ('ɹrɚɝɜ', 'R'), ('wʍ', 'W'), ('j', 'Y'), ('ɑaæʌɒɐɶ', 'A'), ('ɛeəᵻɘœø', 'E'),
+                 ('iɪy', 'I'), ('ɔo', 'O'), ('uʊɯ', 'U'), (',.!?;:—…', '_')):
+    for ch in chars: VIS[ch] = c
+
+def visemes(spoken, shift, total):
+    """[(phoneme, start s, end s)] from the model -> 'Ab' pairs: shape class + length in 10 ms (base 36).
+    `shift` seconds are cut from the front of the clip, `total` is its length in seconds."""
+    segs = []  # [class, start, end]
+    carry = None  # a stress mark's time belongs to the sound after it
+    for t in spoken:
+        ph, a, b = t.phoneme, t.start - shift, t.end - shift
+        if ph in 'ˈˌ':
+            carry = a if carry is None else carry
+            continue
+        if ph in 'ː\u0329' and segs:  # length mark, syllabic mark: the sound before goes on
+            segs[-1][2] = b
+            continue
+        c = VIS.get(ph, ' ' if ph == ' ' else None)
+        if c is None:
+            if segs: segs[-1][2] = b
+            continue
+        if carry is not None: a = carry; carry = None
+        segs.append([c, a, b])
+    out, t = [], 0.0
+    def put(c, dur):
+        n = int(round(dur * 100))
+        while n > 0:
+            m = min(35, n)
+            out.append(c + np.base_repr(m, 36).lower())
+            n -= m
+    for c, a, b in segs:
+        a = max(a, 0.0); b = min(b, total)
+        if b <= t: continue
+        if a > t + 0.005: put('_', a - t)
+        a = max(a, t)
+        put(' ' if c == ' ' else c, b - a)
+        t = b
+    if total - t > 0.005: put('_', total - t)
+    return ''.join(out).replace(' ', '-')
+
+def timed_model(models):
+    """kokoro-v1.0.onnx with the per-sound durations as a second output ('duration'), made once."""
+    src, dst = os.path.join(models, 'kokoro-v1.0.onnx'), os.path.join(models, 'kokoro-dur.onnx')
+    if not os.path.exists(dst):
+        import onnx
+        from onnx import helper, TensorProto
+        m = onnx.load(src)
+        clip = next(n for n in m.graph.node if n.op_type == 'Clip' and n.name.startswith('/encoder/'))
+        m.graph.node.append(helper.make_node('Identity', [clip.output[0]], ['duration'], name='duration_out'))
+        m.graph.output.append(helper.make_tensor_value_info('duration', TensorProto.FLOAT, None))
+        onnx.save(m, dst)
+    return dst
+
+def speak(k, say, st, sp, lang):
+    """The model's audio for a line plus when each sound is spoken (same audio as k.create)."""
+    voice, _, batches = k._prepare(say, st, sp, lang, False, 0.25, 0.1)
+    return k._create_batches(batches, voice, sp, True)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--models', required=True)
     ap.add_argument('--coach', default='all')
     ap.add_argument('--out', default=OUT)
     ap.add_argument('--only', default='all', help='short: call words, patter, cues and stock lines first')
+    ap.add_argument('--visemes', action='store_true', help='add mouth shapes to clips rendered before they existed')
     args = ap.parse_args()
     from kokoro_onnx import Kokoro
-    k = Kokoro(os.path.join(args.models, 'kokoro-v1.0.onnx'), os.path.join(args.models, 'voices-v1.0.bin'))
+    k = Kokoro(timed_model(args.models), os.path.join(args.models, 'voices-v1.0.bin'))
     corpus = json.load(open(os.path.join(ROOT, 'tools', 'voice', 'corpus.json')))
     coaches = list(COACH_VOICE) if args.coach == 'all' else args.coach.split(',')
     import soundfile as sf
@@ -177,26 +258,40 @@ def main():
             takes = [(h, style, cv['speed'])]
             if short and style2 is not None: takes.append((h + '-2', style2, cv['speed'] * 1.045))
             for hk, st, sp in takes:
-                if hk in index and os.path.exists(os.path.join(d, hk + '.mp3')): continue
+                have = hk in index and os.path.exists(os.path.join(d, hk + '.mp3'))
+                if have and not (args.visemes and len(index[hk]) < 3): continue
                 todo.append((hk, say, st, sp))
         print(cid, len(todo), 'to render', flush=True)
         tmp = tempfile.mkdtemp()
         g = cv.get('gym')
+        bad = 0
         for i, (h, say, st, sp) in enumerate(todo):
-            a, sr = k.create(say, voice=st, speed=sp, lang=cv['lang'])
-            a = trim(np.asarray(a, dtype=np.float32), sr)
-            if g: a = trim(gym(a, sr, g, int(h[:8], 16)), sr)
+            a, spoken = speak(k, say, st, sp, cv['lang'])
+            sr = 24000
+            cut = []
+            a = trim(np.asarray(a, dtype=np.float32), sr, cut)
+            if g: a = trim(gym(a, sr, g, int(h[:8], 16)), sr, cut)
+            ms = int(round(len(a) / sr * 1000))
+            vis = visemes(spoken, sum(cut) / sr, len(a) / sr)
+            if args.visemes and h in index:
+                if abs(index[h][0] - ms) > 2: bad += 1; print(cid, h, 'length changed', index[h][0], ms, flush=True); continue
+                index[h] = index[h][:2] + [vis]
+                if i % 100 == 0 or i == len(todo) - 1:
+                    json.dump(index, open(ip, 'w'), separators=(',', ':'))
+                    print(cid, i + 1, '/', len(todo), flush=True)
+                continue
             peak = float(np.abs(a).max()) or 1.0
             a = a * (0.89 / peak)
             wav = os.path.join(tmp, 'c.wav')
             sf.write(wav, a, sr)
             af = ['-af', 'asetrate=%d,aresample=24000,atempo=%.4f' % (int(sr * 2 ** (g['semis'] / 12)), 2 ** (-g['semis'] / 12))] if g and g.get('semis') else []
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', wav, *af, '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '40k', os.path.join(d, h + '.mp3')], check=True)
-            index[h] = [int(round(len(a) / sr * 1000)), envelope(a, sr)]
+            index[h] = [ms, envelope(a, sr), vis]
             if i % 40 == 0 or i == len(todo) - 1:
                 json.dump(index, open(ip, 'w'), separators=(',', ':'))
                 print(cid, i + 1, '/', len(todo), flush=True)
         json.dump(index, open(ip, 'w'), separators=(',', ':'))
+        if bad: print(cid, bad, 'clips did not match their length and kept no mouth shapes', flush=True)
 
 if __name__ == '__main__':
     main()

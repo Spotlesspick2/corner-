@@ -63,7 +63,7 @@ export class FormStudio {
   // ---------- build ----------
   build() {
     const beats = this.alts[this.altIdx] || [];
-    this.sc = createScene({ guard: this.guard, myBounce: 1.2, catchLead: (this.s || S.settings()).catchHand !== 'rear' });
+    this.sc = createScene({ guard: this.guard, myBounce: 1.2, catchHand: (this.s || S.settings()).catchHand || 'auto' });
     const t0 = 1.15;
     this.end = scheduleRep(this.sc, beats, t0, { pace: this.pace, reaction: 0.62, arrows: true, speakCombos: false, labelsOff: true }) + 0.7;
     this.steps = formSteps(this.sc.marks, this.guard, { stanceT: 0.5 });

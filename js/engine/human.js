@@ -1356,6 +1356,12 @@ export function toGeometry(m, skinned) {
   if (m.hair) g.setAttribute('hair', new THREE.BufferAttribute(m.hair, 1));
   if (m.band) g.setAttribute('band', new THREE.BufferAttribute(m.band, 1));
   if (m.jaw) g.setAttribute('jaw', new THREE.BufferAttribute(m.jaw, 3));
+  if (m.lips) {
+    g.setAttribute('lipR', new THREE.BufferAttribute(m.lips.rs, 4));
+    g.setAttribute('lipS', new THREE.BufferAttribute(m.lips.sp, 3));
+    g.setAttribute('lipT', new THREE.BufferAttribute(m.lips.tk, 3));
+  }
+  if (m.tip) g.setAttribute('tip', new THREE.BufferAttribute(m.tip, 3));
   if (skinned) {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(m.si, 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(m.sw, 4));
@@ -1454,21 +1460,40 @@ function withNearFade(base) {
   NEARED.set(base.uuid, m);
   return m;
 }
-// A head material of its own with a moving jaw: 'jaw' holds each vertex's offset at full open and
-// m.userData.jaw.value (0..1) opens the mouth, so each character's mouth moves on its own.
-export function withJaw(base) {
+// A head material of its own with a speaking mouth. The head's vertices carry each mouth shape at full
+// strength ('jaw', and with 'lips' the round/spread/tuck offsets plus the seal mask); the uniforms in U
+// (0..1) mix them, so each character's mouth moves on its own. The teeth and tongue ('parts') share U.
+export function mouthUniforms() {
+  return { uJaw: { value: 0 }, uRound: { value: 0 }, uSpread: { value: 0 }, uTuck: { value: 0 }, uSeal: { value: 0 }, uTip: { value: 0 } };
+}
+// the same mouth movement for the shadow pass, so a moving jaw casts its own shadow
+export function mouthDepthMat(U, kind) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.onBeforeCompile = (sh) => mouthShader(sh, U, kind);
+  m.customProgramCacheKey = () => 'mouth-depth-' + kind;
+  return m;
+}
+function mouthShader(sh, U, kind) {
+  Object.assign(sh.uniforms, U);
+  const decl = kind === 'lips'
+    ? 'attribute vec3 jaw;\nattribute vec4 lipR;\nattribute vec3 lipS;\nattribute vec3 lipT;\nuniform float uJaw, uRound, uSpread, uTuck, uSeal;'
+    : kind === 'parts' ? 'attribute vec3 jaw;\nattribute vec3 tip;\nuniform float uJaw, uTip;' : 'attribute vec3 jaw;\nuniform float uJaw;';
+  const move = kind === 'lips'
+    ? 'transformed += jaw * uJaw * (1.0 - uSeal * lipR.w) + lipR.xyz * uRound + lipS * uSpread + lipT * uTuck;'
+    : kind === 'parts' ? 'transformed += jaw * uJaw + tip * uTip;' : 'transformed += jaw * uJaw;';
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\n' + decl)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + move);
+}
+export function withJaw(base, U = mouthUniforms(), kind = 'head') {
   const m = cloneMat(base);
   const pre = base.onBeforeCompile, preKey = base.customProgramCacheKey ? base.customProgramCacheKey.call(base) : '';
-  const u = { value: 0 };
-  m.userData = { ...base.userData, jaw: u };
+  m.userData = { ...base.userData, jaw: U.uJaw, mouth: U };
   m.onBeforeCompile = (sh, r) => {
     if (pre) pre.call(m, sh, r);
-    sh.uniforms.uJaw = u;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 jaw;\nuniform float uJaw;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += jaw * uJaw;');
+    mouthShader(sh, U, kind);
   };
-  m.customProgramCacheKey = () => preKey + '|jaw';
+  m.customProgramCacheKey = () => preKey + '|mouth-' + kind;
   return m;
 }
 export function physMat(kind, opts = {}) {
@@ -1574,7 +1599,7 @@ function mats(low) {
   if (MATS[k]) return MATS[k];
   if (low) {
     const l = () => new THREE.MeshLambertMaterial({ vertexColors: true });
-    MATS[k] = { skin: l(), cloth: l(), satin: l(), boot: l(), hair: l(), hairCurly: l(), leather: l(), hg: l(), eye: null };
+    MATS[k] = { skin: l(), cloth: l(), satin: l(), boot: l(), hair: l(), hairCurly: l(), leather: l(), hg: l(), mouth: l(), eye: null };
     return MATS[k];
   }
   MATS[k] = {
@@ -1582,6 +1607,7 @@ function mats(low) {
     cloth: physMat('cloth', { rough: 0.9, sheen: 0.5, sheenRough: 0.6, sheenColor: '#777777', bump: 0.04, freq: 3.5 }),
     satin: physMat('satin', { rough: 0.42, sheen: 0.8, sheenRough: 0.35, sheenColor: '#888888', bump: 0.008, freq: 1.5 }),
     boot: physMat('boot', { rough: 0.45, coat: 0.3, bump: 0.02, freq: 3 }),
+    mouth: Object.assign(physMat('mouth', { rough: 0.45, coat: 0.12, coatRough: 0.35 }), { envMapIntensity: 0.06, specularIntensity: 0.25 }), // shut in by the lips: little sky reaches it
     hair: physMat('hair', { rough: 0.78, sheen: 0.3, sheenRough: 0.45, sheenColor: '#999999', bump: 0.2, freq: 4.0, stretch: [1, 0.25, 1], fine: 0.03, fineFreq: 16, specAA: 0.2, polygonOffset: true }),
     hairCurly: physMat('hairc', { rough: 0.85, sheen: 0.25, sheenRough: 0.5, sheenColor: '#999999', bump: 0.3, freq: 5.5, fine: 0.05, fineFreq: 14, specAA: 0.25, polygonOffset: true }),
     leather: physMat('leather', { rough: 0.5, coat: 0.16, coatRough: 0.42, bump: 0.008, freq: 2.2, fine: 0.018, fineFreq: 7, rvar: 0.38, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
@@ -1728,7 +1754,10 @@ export class Human {
       return mesh;
     };
     this.parts = {};
-    this.parts.body = skinned(data.body, M.skin);
+    this.mouthU = mouthUniforms();
+    // the neck shares the jaw's movement with the head, so the throat stretches as the mouth opens
+    this.parts.body = skinned(data.body, data.head && data.head.jaw ? withJaw(M.skin, this.mouthU, 'head') : M.skin);
+    if (data.head && data.head.jaw && !this.low) this.parts.body.customDepthMaterial = mouthDepthMat(this.mouthU, 'head');
     const tint = (base, hex, k) => { if (this.low) return base; const m = cloneMat(base); m.sheenColor = new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.25).multiplyScalar(k); return m; };
     const trimHex = style.trim || '#f2f2f2';
     const banded = (m, mat, band, hex) => (m.band ? withBand(mat, hex, band) : mat);
@@ -1741,12 +1770,21 @@ export class Human {
     // head: skinned neck, rigid face; the sculpted head is head-local so shift it into bind space
     const hg = toGeometry(data.head, true);
     if (data.head.local !== false) hg.translate(...BJ.head);
-    this.headMat = data.head.jaw ? withJaw(M.skin) : M.skin;
+    this.headMat = data.head.jaw ? withJaw(M.skin, this.mouthU, data.head.lips ? 'lips' : 'head') : M.skin;
     this.parts.head = new THREE.SkinnedMesh(hg, this.headMat);
     this.parts.head.bind(this.skeleton, new THREE.Matrix4());
     this.parts.head.frustumCulled = false;
     this.parts.head.castShadow = shadow; this.parts.head.receiveShadow = shadow;
+    if (data.head.jaw && !this.low) this.parts.head.customDepthMaterial = mouthDepthMat(this.mouthU, data.head.lips ? 'lips' : 'head');
     g.add(this.parts.head);
+    // teeth and tongue: inside the lips, the lower teeth and tongue ride the jaw
+    if (data.mouth && !this.low) {
+      this.parts.mouth = new THREE.SkinnedMesh(toGeometry(data.mouth, true), withJaw(M.mouth, this.mouthU, 'parts'));
+      this.parts.mouth.bind(this.skeleton, new THREE.Matrix4());
+      this.parts.mouth.frustumCulled = false;
+      this.parts.mouth.castShadow = false; this.parts.mouth.receiveShadow = shadow;
+      g.add(this.parts.mouth);
+    }
     // rigid head attachments
     const headGrp = new THREE.Group();
     headGrp.matrixAutoUpdate = false;
@@ -1825,9 +1863,23 @@ if (!data.eye.mh) {
 
   setVisible(v) { this.group.visible = v; }
   // mouth open 0..1 while talking (eased, so it moves like a jaw rather than flickering)
-  setMouth(v) {
-    const u = this.headMat && this.headMat.userData && this.headMat.userData.jaw;
-    if (u) u.value += (Math.max(0, Math.min(1, v)) - u.value) * (v > u.value ? 0.6 : 0.35);
+  setMouth(v) { this.setMouthShape({ jaw: v }); }
+  // a speech shape: { jaw, round, spread, tuck, seal, tip } each 0..1 (missing = 0). Lips and jaw are fast
+  // but not instant (about 25-40 ms to get most of the way), opening a touch quicker than closing.
+  setMouthShape(o, dt = 1 / 60) {
+    const U = this.mouthU;
+    if (!U) return;
+    const go = (u, v, tauUp, tauDown) => {
+      v = Math.max(0, Math.min(1, v || 0));
+      const tau = v > u.value ? tauUp : tauDown;
+      u.value += (v - u.value) * (1 - Math.exp(-dt / tau));
+    };
+    go(U.uJaw, o.jaw, 0.03, 0.045);
+    go(U.uRound, o.round, 0.04, 0.05);
+    go(U.uSpread, o.spread, 0.04, 0.05);
+    go(U.uTuck, o.tuck, 0.025, 0.04);
+    go(U.uSeal, o.seal, 0.02, 0.035);
+    go(U.uTip, o.tip, 0.025, 0.035);
   }
   setOpacity(a) {
     if (this._opacity === a) return;
@@ -1847,7 +1899,7 @@ if (!data.eye.mh) {
     this._nearFade = true;
     for (const k of ['body', 'top', 'shorts']) { const p = this.parts[k]; if (p) p.material = withNearFade(p.material); }
   }
-  setHeadVisible(v) { this.parts.head.visible = v; this.headGrp.visible = v; if (this.parts.hair) this.parts.hair.visible = v; if (this.parts.headgear) this.parts.headgear.visible = v; }
+  setHeadVisible(v) { this.parts.head.visible = v; if (this.parts.mouth) this.parts.mouth.visible = v; this.headGrp.visible = v; if (this.parts.hair) this.parts.hair.visible = v; if (this.parts.headgear) this.parts.headgear.visible = v; }
 
   _setMat(m, f) {
     const [X, Y, Z] = this._v;

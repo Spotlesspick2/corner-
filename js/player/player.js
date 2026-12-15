@@ -16,7 +16,7 @@ import { Follower, angDiff } from '../track/follow.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
-import { speak, stopSpeech, onSubtitle, speakLines, preloadVoice, prefetchLine, mouthLevel } from '../core/voice.js';
+import { speak, stopSpeech, onSubtitle, speakLines, preloadVoice, prefetchLine, mouthShape } from '../core/voice.js';
 import { CueEngine } from '../core/cues.js';
 import { makeTimeline, stateAt, events as timelineEvents } from '../core/timer.js';
 import { View } from './view.js';
@@ -202,17 +202,23 @@ export class Player {
   }
   render() {
     const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
-    const mouth = this.o.figure || this.figureSilent ? 0 : mouthLevel(this.coach && this.coach.id);
+    const mouth = this.o.figure || this.figureSilent ? 0 : mouthShape(this.coach && this.coach.id);
     if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
     else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null, coachShift: this.ghost && !this.pinMe ? this.coachFollow() : null });
   }
   dispatch() {
     const sc = this.sc;
     const look = (document.hidden || this.audioMode ? 1.6 : 0.15) * this.speed;
-    const a = this.lastSound ?? -1, b = this.st + look;
+    // every sound plays once: drills book theirs seconds ahead, but sparring decides a hit only a moment
+    // before it lands (or just after), so a sound added late still plays now instead of being skipped
+    const b = this.st + look;
     if (!this.paused) {
-      for (const s of sc.sounds) if (s.t > a && s.t <= b) play(s.name, s, audioNow() + Math.max(0, (s.t - this.st) / this.speed));
-      this.lastSound = b;
+      for (const s of sc.sounds) {
+        if (s.done || s.t > b) continue;
+        s.done = true;
+        if (s.t < this.st - 0.3) continue; // long gone (a seek or a pause): stay quiet
+        play(s.name, s, audioNow() + Math.max(0, (s.t - this.st) / this.speed));
+      }
     }
     // fetch the coach's next few seconds of lines ahead of time, so every call lands on time
     for (const sp of sc.speech) if (!sp.pf && sp.t > this.st - 0.1 && sp.t <= this.st + 5) { sp.pf = 1; prefetchLine(sp.text, this.coach, sp.kind); }
@@ -242,7 +248,7 @@ export class Player {
   }
 
   newScene(guard) {
-    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchLead: this.s.catchHand !== 'rear', coachBase: this.o.defence ? 'high' : undefined,
+    this.sc = createScene({ guard: guard || (this.lesson ? this.lesson.guard : 'high'), catchHand: this.s.catchHand || 'auto', coachBase: this.o.defence ? 'high' : undefined,
       coachRhythm: this.o.defence ? RHYTHMS.standard : this.coach && this.coach.school === 'cuban' ? RHYTHMS.cubanHolder : RHYTHMS.holder });
     preloadVoice(this.coach, ['one', 'two', 'three', 'four', 'five', 'six', 'one body', 'two body', 'three body', 'four body', 'slip right', 'slip left', 'roll', 'catch', 'block', 'step back', 'pivot'].map((text) => ({ text, kind: 'combo' })));
     this.st = 0; this.lastSound = -1; this.lastSpeech = -1; this.pruneAt = 0;
@@ -566,7 +572,7 @@ export class Player {
   // a subtle "you got hit": a red edge, a jolt of the view, a dull thud
   gotHit(punch) {
     this.hits = (this.hits || 0) + 1;
-    play('hitMe', { power: 1 }, audioNow());
+    play('taken', { punch, body: String(punch).endsWith('b') }, audioNow());
     const body = String(punch).endsWith('b');
     this.flashEl.className = 'flash hitfx' + (body ? ' body' : '');
     void this.flashEl.offsetWidth;
@@ -691,7 +697,15 @@ export class Player {
     if (this.o.auto && segEndSt - this.nextRepT < 30) pace = 'fast'; // last thirty seconds: pick it up
     const spd = this.s.padSpeed || 1;
     const reaction = Math.max(0.3, (this.s.reaction * (pace === 'fast' ? 0.85 : 1)) / spd);
-    const opts = { pace, speed: spd, ghost: !!this.ghost, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode };
+    // how often he says the combo: every time, only the first time, or now and then (Settings)
+    const key = l.id + '|' + beats.map((b) => b.punch || b.defence || b.move || '').join(',');
+    this.callN = this.callN || new Map();
+    const nSaid = this.callN.get(key) || 0;
+    this.callN.set(key, nSaid + 1);
+    const cc = this.s.comboCall || 'every';
+    const speakThisRep = this.audioMode || cc === 'every' || nSaid === 0 || (cc === 'some' && (nSaid % 3 === 0 || this.rng.chance(0.15)));
+    const opts = { pace, speed: spd, ghost: !!this.ghost, reaction, labelsOff: this.labelsOff && !this.audioMode, speakCombos: !this.labelsOff || this.audioMode,
+      speakThisRep, noRed: this.s.padRed === false };
     if (seg.mix && l.id !== this.lastPickId && (this.labelsOff || this.audioMode)) { /* name not shown */ }
     if (seg.mix && this.lesson && l.id !== this.lesson.id) this.title(this.lesson.name, `Mixed: ${l.name}`);
     else if (seg.free) this.title(this.o.title || 'Free pads', this.labelsOff ? '' : l.name);

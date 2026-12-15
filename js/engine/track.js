@@ -106,8 +106,10 @@ export class Track {
   // Root move. to: {x,z,rot} absolute.
   moveRoot(t0, dur, to, opts = {}) {
     const from = this.rootAt(t0);
-    this.roots.push({ t0, dur, from, to: { ...from, ...to }, lift: opts.lift ?? 7, pivot: opts.pivot || null });
+    const r = { t0, dur, from, to: { ...from, ...to }, lift: opts.lift ?? 7, pivot: opts.pivot || null, quiet: !!opts.quiet };
+    this.roots.push(r);
     this.roots.sort((a, b) => a.t0 - b.t0);
+    if (this.onMove) this.onMove(r);
   }
 
   lastRoot() { return this.roots[this.roots.length - 1].to; }

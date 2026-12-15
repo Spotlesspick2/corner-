@@ -5,7 +5,7 @@ import { localJoints, toWorld, v, mittNormal, GLOVE_REACH, MITT_FACE, PAD_GIVE }
 import {
   guardPose, presentPose, presentInfo, punchPose, defencePose, feintPose, attackPose, coachWindPose,
   coachReaction, COACH_SHELL, isHook, isUpper, isBody, GUARD_POSES,
-  DEF_OPTS, RHYTHMS,
+  DEF_OPTS, RHYTHMS, catchLeadFor,
 } from './poses.js';
 import { speakCombo, defenceCall, moveCall, feintCall, simName } from '../core/notation.js';
 
@@ -62,17 +62,34 @@ export function jointsAt(track, t) {
 }
 
 export function createScene(opts = {}) {
-  if (opts.catchLead !== undefined) DEF_OPTS.catchLead = !!opts.catchLead;
   const myGuard = opts.guard || 'high';
+  if (opts.catchHand) DEF_OPTS.catchMode = opts.catchHand;
+  else if (opts.catchLead !== undefined) DEF_OPTS.catchMode = opts.catchLead ? 'lead' : 'rear';
+  DEF_OPTS.catchLead = catchLeadFor(DEF_OPTS.catchMode, myGuard, 0);
   const me = new Track(guardPose(myGuard), opts.myRoot || { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.6, phase: 0.27, bounceHz: opts.bounceHz || 1.25, rhythm: opts.myRhythm || null });
   const coachBase = opts.coachBase || 'holder';
   const coach = new Track(opts.coachPose || guardPose(coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 1.9, bounceHz: opts.bounceHz || 1.1, rhythm: opts.coachRhythm || (coachBase === 'holder' ? RHYTHMS.holder : null) });
-  return {
+  const sc = {
     me, coach, myGuard, coachBase,
     calls: [], speech: [], sounds: [], fp: [], arrows: [], floor: [], marks: [],
     switched: false,
     range: RANGE.pad,
   };
+  // footsteps on the canvas: every step, pivot and shuffle of either of us is heard (his a little quieter)
+  me.onMove = (r) => stepSounds(sc, r, 1);
+  coach.onMove = (r) => stepSounds(sc, r, 0.6);
+  return sc;
+}
+function stepSounds(sc, r, vol) {
+  if (r.quiet) return; // my own real steps on camera: the room already has those
+  const d = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z);
+  let turn = Math.abs((r.to.rot ?? 0) - (r.from.rot ?? 0)) % (2 * Math.PI);
+  if (turn > Math.PI) turn = 2 * Math.PI - turn;
+  if (d < 4 && turn < 0.15) return;
+  const lv = vol * Math.min(1, 0.35 + d / 60);
+  // the first foot lands about a third of the way through, the other one follows it in
+  sc.sounds.push({ t: r.t0 + r.dur * 0.38, name: 'step', level: lv, pivot: turn > 0.3 });
+  if (d > 12) sc.sounds.push({ t: r.t0 + r.dur * 0.9, name: 'step', level: lv * 0.7 });
 }
 
 function addCall(sc, t0, t1, text, kind) { sc.calls.push({ t0, t1, text, kind }); }
@@ -389,8 +406,11 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       coach.add({ t0: tStart, rise: windDur, hold: Math.max(0, tImpact - strike - tStart - windDur), fall: strike, pose: coachWindPose(b.punch), ease: 'smooth', tag: 'wind' });
       coach.add({ t0: tImpact - strike, rise: strike, hold: 0.06, fall: 0.24, pose: ap.pose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
       const side = ap.hand[0];
-      coach.addFx(tStart, tImpact + 0.08, side + 'Red', true);
-      coach.addFx(tStart, tImpact + 0.08, side + 'Glow', true);
+      // the red warning on his mitt can be switched off in Settings: then you read his shoulders and hands
+      if (!opts.noRed) {
+        coach.addFx(tStart, tImpact + 0.08, side + 'Red', true);
+        coach.addFx(tStart, tImpact + 0.08, side + 'Glow', true);
+      }
       coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Mitt', 0);
       sound(sc, tImpact - 0.11, 'whoosh');
       const d = b.defence;
@@ -414,6 +434,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
             followEnd = coachFollow(sc, tImpact - 0.26 + dur + delay, 0.42);
           }
         } else {
+          if (d === 'catch' || d === 'parry') { sc.nCatch = (sc.nCatch || 0) + 1; DEF_OPTS.catchLead = catchLeadFor(DEF_OPTS.catchMode, sc.myGuard, sc.nCatch); }
           const dp = defencePose(g, d, b.punch);
           const pose = sc.switched ? mirrorPartial(dp.pose) : dp.pose;
           const arc = dp.arc ? (sc.switched ? mirrorPartial(dp.arc) : dp.arc) : null;

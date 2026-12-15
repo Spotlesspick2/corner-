@@ -3,6 +3,7 @@
 // silent. Combo calls are built from single call words ("One!" "Two!" "Slip!") in time with the pads.
 // Lines with no clip (a combo you typed yourself) fall back to the device's speech engine.
 // Every spoken line is also published as a subtitle, and the coach's mouth follows the clip.
+import { parseVisemes, shapeAt } from './visemes.js';
 import { play, initAudio, audioCtx, voiceOut } from './audio.js';
 const state = {
   voices: [],
@@ -97,20 +98,31 @@ function stopClips() {
   busyUntil = 0;
 }
 // how open the speaking coach's mouth is right now (0..1), for lip-sync
-export function mouthLevel(coachId) {
+export function mouthLevel(coachId) { return mouthShape(coachId).jaw; }
+// the coach's mouth right now: { jaw, round, spread, tuck, seal, tip } (all 0 when silent). From the clip's
+// own sound track where it has one; the clip's loudness alone (jaw only) where it does not.
+const SHUT = { jaw: 0, round: 0, spread: 0, tuck: 0, seal: 0, tip: 0 };
+export function mouthShape(coachId) {
   const ac = audioCtx();
-  if (!ac) return 0;
-  const t = ac.currentTime;
+  if (!ac) return SHUT;
+  // what is heard now left the context this long ago; the lips lead the sound by a frame or two, as they do
+  const lat = (ac.outputLatency || 0) + (ac.baseLatency || 0);
+  const t = ac.currentTime - lat + 0.035;
   for (const x of playing) {
     if (coachId && x.coach !== coachId) continue;
     const u = (t - x.t0) * x.rate;
-    if (u < 0 || u > x.dur) continue;
-    const i = Math.min(x.env.length - 1, Math.floor(u * 25));
-    const v = parseInt(x.env[i], 36) / 35;
-    return Number.isFinite(v) ? v : 0;
+    if (u < -0.12 || u > x.dur + 0.12) continue;
+    const i = Math.max(0, Math.min(x.env.length - 1, Math.floor(u * 25)));
+    const lv = parseInt(x.env[i], 36) / 35;
+    const loud = Number.isFinite(lv) ? lv : 0;
+    if (x.vis) return shapeAt(x.vis, u, Math.max(loud, 0.35));
+    return { ...SHUT, jaw: u < 0 || u > x.dur ? 0 : loud };
   }
-  if (state.speaking && Date.now() - state.lastSpoke < 8000) return 0.25 + 0.25 * Math.sin(Date.now() / 70); // device voice: a rough flap
-  return 0;
+  if (state.speaking && Date.now() - state.lastSpoke < 8000) { // device voice: no track, a rough flap
+    const k = Date.now() / 70;
+    return { ...SHUT, jaw: 0.25 + 0.25 * Math.sin(k), spread: 0.2 + 0.2 * Math.sin(k * 0.37), round: 0.15 + 0.15 * Math.sin(k * 0.23 + 1) };
+  }
+  return SHUT;
 }
 async function playClips(text, opts, coach) {
   const id = packId(coach), p = pack(id);
@@ -139,7 +151,8 @@ async function playClips(text, opts, coach) {
     src.connect(out);
     src.start(t);
     const dur = b.duration;
-    const x = { src, t0: t, dur, rate, env: p.index[pl.hs[i]][1] || '', coach: coach && coach.id ? coach.id : id };
+    const ent = p.index[pl.hs[i]];
+    const x = { src, t0: t, dur, rate, env: ent[1] || '', vis: parseVisemes(ent[2]), coach: coach && coach.id ? coach.id : id };
     playing.push(x);
     src.onended = () => { const k = playing.indexOf(x); if (k >= 0) playing.splice(k, 1); };
     t += dur / rate + pl.gap;

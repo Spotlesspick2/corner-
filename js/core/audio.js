@@ -167,6 +167,40 @@ const SOUNDS = {
     burst(t, 0.09, 'lowpass', 700, 0.7, 0.9 * pw, 0.002);
     thump(t, 110, 45, 0.14, 0.75 * pw);
   },
+  // MY punch landing clean on him in sparring: 16 oz leather on a headguard or the ribs. Fuller and lower
+  // than a mitt (no hard mitt face), a smack and the thump of the padding; a body shot is a deep thud
+  land(t, o = {}) {
+    const k = String(o.punch || '2'), body = !!o.body || k.endsWith('b'), hook = k[0] === '3' || k[0] === '4';
+    const pw = (POWER[k[0]] || 0.85) * (0.88 + Math.random() * 0.24);
+    const v = 0.92 + Math.random() * 0.16;
+    burst(t, 0.004, 'highpass', 2600 * v, 0.7, 0.55 * pw, 0.0006);                                // leather contact
+    burst(t, (hook ? 0.08 : 0.06) * v, 'bandpass', (body ? 620 : 980) * v, 1.0, 0.95 * pw, 0.001); // smack
+    thump(t, (body ? 120 : 170) * v, body ? 48 : 60, body ? 0.16 : 0.11, 0.95 * pw);               // padding / torso
+    if (body) burst(t + 0.01, 0.09, 'lowpass', 380, 0.7, 0.35 * pw, 0.004, false);               // air out of him
+    burst(t + 0.004, 0.14, 'bandpass', 1600 * v, 0.6, 0.08 * pw, 0.004);                          // the room
+  },
+  // my punch caught on his gloves or arms: a dull leather pat, shorter and quieter
+  blocked(t, o = {}) {
+    const pw = (POWER[String(o.punch || '1')[0]] || 0.85) * (0.85 + Math.random() * 0.3);
+    burst(t, 0.035, 'bandpass', 1250, 1.1, 0.45 * pw, 0.001);
+    thump(t, 150, 80, 0.06, 0.35 * pw);
+  },
+  // HIS punch landing on me: close and heavy, heard through my own headguard (muffled, bassy); a body shot
+  // is a deep thud with my breath knocked out
+  taken(t, o = {}) {
+    const k = String(o.punch || '2'), body = !!o.body || k.endsWith('b');
+    const pw = (POWER[k[0]] || 0.85) * (0.9 + Math.random() * 0.2);
+    burst(t, 0.06, 'lowpass', body ? 420 : 900, 0.8, 1.0 * pw, 0.001, false);
+    thump(t, body ? 95 : 130, body ? 38 : 50, body ? 0.2 : 0.15, 1.1 * pw);
+    burst(t, 0.012, 'bandpass', 1500, 0.8, 0.3 * pw, 0.001);
+    if (body) {
+      const src = ctx.createBufferSource(); src.buffer = noiseBuf;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.7;
+      const g = ctx.createGain(); src.connect(f); f.connect(g); g.connect(master);
+      const t1 = t + 0.05; g.gain.setValueAtTime(0.0001, t1); g.gain.exponentialRampToValueAtTime(0.06 * pw, t1 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.22);
+      src.start(t1, Math.random() * 0.5); src.stop(t1 + 0.25);
+    }
+  },
   // Boxing bell: inharmonic partials, long ring.
   bell(t, o = {}) {
     const rings = o.rings || 1;
@@ -198,6 +232,21 @@ const SOUNDS = {
     noise(t, 0.08, 'lowpass', 600, 0.7, 0.8, 0.001);
     tone(t, 95, 0.09, 'sine', 0.55, 0.001, 50);
   },
+  // a boot landing on the canvas: a soft low thud through the padding and a short scuff of the sole;
+  // a pivot on the ball of the foot sometimes squeaks
+  step(t, o = {}) {
+    const lv = (o.level ?? 1) * (0.8 + Math.random() * 0.4);
+    burst(t, 0.05, 'lowpass', 260, 0.7, 0.22 * lv, 0.003, false);
+    thump(t, 95 + Math.random() * 25, 55, 0.07, 0.16 * lv);
+    burst(t + 0.006, 0.035 + Math.random() * 0.03, 'bandpass', 1400 + Math.random() * 900, 1.1, 0.06 * lv, 0.004);
+    if (o.pivot && Math.random() < 0.45) {
+      const ot = t + 0.02, osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(2300 + Math.random() * 600, ot); osc.frequency.linearRampToValueAtTime(2900 + Math.random() * 500, ot + 0.06);
+      osc.connect(g); g.connect(master);
+      g.gain.setValueAtTime(0.0001, ot); g.gain.exponentialRampToValueAtTime(0.025 * lv, ot + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, ot + 0.08);
+      osc.start(ot); osc.stop(ot + 0.1);
+    }
+  },
   graze(t) { noise(t, 0.09, 'highpass', 1800, 0.6, 0.35, 0.005); },
   feint(t) { noise(t, 0.04, 'bandpass', 1200, 2, 0.15, 0.002); },
   beep(t, o = {}) { tone(t, o.freq || 880, o.dur || 0.12, 'sine', 0.45, 0.004); },
@@ -219,6 +268,7 @@ export function play(name, opts = {}, when = 0) {
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
   const t = Math.max(ctx.currentTime + 0.005, when || ctx.currentTime + 0.005);
   try { SOUNDS[name](t, opts); } catch (e) { /* ignore */ }
+  const n = (globalThis.__corSnd = globalThis.__corSnd || {}); n[name] = (n[name] || 0) + 1; // a count for the self-tests
 }
 
 // Schedule a sound at an absolute AudioContext time.

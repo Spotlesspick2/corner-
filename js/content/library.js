@@ -16,7 +16,7 @@ import { parseSequence, splitAlternatives, beatTypesOf, PUNCH_NAMES, defenceCall
 export const DRILL_SOURCES = { philly, highguard, counterjab, course, technique, cuban, soviet, inside };
 
 const GUARD_SCHOOL = { high: 'highguard', philly: 'philly' };
-const GENERATED_COUNTER_GUARDS = ['high', 'philly', 'peekaboo', 'long', 'crossarm'];
+const GENERATED_COUNTER_GUARDS = ['high', 'philly', 'peekaboo', 'long'];
 
 // Pad lesson plan (seconds): MY TURN medium → fast → mixed, with short rests
 export const PAD_PLAN = { medium: 60, fast: 60, mixed: 75, rest: 20 };
@@ -193,6 +193,29 @@ export function matches(l, m, ctx = {}) {
 }
 export function select(m, ctx) { return lessons().filter((l) => matches(l, m, ctx)); }
 
+// How hard a drill is, so lists start with the basics and build up: the jab, then the 1-2, then longer
+// combinations, then defence, footwork and counters, then the fast and fire-back variants. Level first.
+export function difficulty(l) {
+  const a = (l.alts && l.alts[0]) || [];
+  let s = (l.level || 1) * 100;
+  for (const b of a) {
+    if (b.type === 'hit' || b.type === 'sim') s += 6 + (String(b.punch || b.mine || '').endsWith('b') ? 2 : 0) + (/[3-6]/.test(String(b.punch || b.mine || '')[0]) ? 2 : 0);
+    else if (b.type === 'incoming') s += 9;
+    else if (b.type === 'move') s += 5;
+    else if (b.type === 'feint') s += 7;
+    else s += 3;
+  }
+  if (l.alts && l.alts.length > 1) s += 4 * Math.min(4, l.alts.length - 1);
+  if (l.continuous) s += 10;
+  if (l.variant === 'fast') s += 25;
+  else if (l.variant === 'counter') s += 20;
+  else if (l.variant) s += 8;
+  return s;
+}
+export function easyFirst(list) {
+  return list.map((l, i) => [difficulty(l), i, l]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
+}
+
 export function module(id) { return MODULES.find((m) => m.id === id) || null; }
 export function unit(modId, unitId) { const m = module(modId); return m && m.units ? m.units.find((u) => u.id === unitId) || null : null; }
 export function unitLessons(u, ctx) {
@@ -223,7 +246,7 @@ const SYNONYMS = [[/\bcheck hook\b/, 'check hook'], [/\bshoulder ?roll\b/, 'shou
 export function search(q, filters = {}, ctx = {}) {
   const query = String(q || '').toLowerCase().replace(/[-–—]/g, ' ').trim();
   let pool = lessons().filter((l) => passFilters(l, filters, ctx));
-  if (!query) return pool;
+  if (!query) return easyFirst(pool);
   const phrase = SYNONYMS.find(([re]) => re.test(query));
   const tokens = query.split(/\s+/).filter(Boolean);
   const scored = [];

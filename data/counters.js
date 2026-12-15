@@ -8,7 +8,6 @@ export const GUARD_DEFENCES = {
   philly: ['shoulder roll', 'catch', 'pull', 'elbow', 'forearm', 'block', 'parry', 'roll', 'roll left', 'roll right', 'slip left', 'slip right', 'dip', 'lean right', 'shell', 'step back', 'pivot left', 'pivot right', 'l-step', 'roll out left', 'roll out right'],
   peekaboo: ['slip left', 'slip right', 'roll', 'roll left', 'roll right', 'block', 'catch', 'parry', 'elbow', 'forearm', 'dip', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'roll out left', 'roll out right'],
   long: ['parry', 'catch', 'pull', 'step back', 'slip left', 'slip right', 'block', 'elbow', 'forearm', 'pivot left', 'pivot right', 'side-step left', 'side-step right', 'l-step', 'step off left', 'step off right', 'shell'],
-  crossarm: ['block', 'shoulder roll', 'elbow', 'forearm', 'roll', 'roll left', 'roll right', 'pull', 'shell', 'catch', 'parry', 'step back', 'pivot left', 'roll out left', 'roll out right'],
   cuban: ['slip left', 'slip right', 'pull', 'step back', 'catch', 'parry', 'block', 'elbow', 'forearm', 'roll', 'roll left', 'roll right', 'pivot left', 'pivot right', 'l-step', 'l-step right', 'side-step left', 'side-step right', 'step off left', 'step off right', 'dip', 'roll out left', 'roll out right'],
   soviet: ['step back', 'catch', 'parry', 'block', 'elbow', 'forearm', 'pull', 'slip left', 'slip right', 'roll', 'shell', 'pivot left', 'pivot right', 'side-step left', 'side-step right', 'l-step', 'roll out left', 'roll out right'],
 };
@@ -86,18 +85,6 @@ export const COUNTERS = {
     '2b': [['elbow', ['3'], 'Elbow and hook.']],
     '3b': [['elbow', ['2'], 'Elbow and 2.']],
     '4b': [['elbow', ['3'], 'Elbow and hook.']],
-  },
-  crossarm: {
-    '1': [['block', ['2', '6'], 'Rear glove takes it; return the 2 or the uppercut.']],
-    '2': [['shoulder roll', ['2', '6-3'], 'Lead shoulder high; return the 2 or come up the middle.']],
-    '3': [['block', ['3', '6-3'], 'Rear glove takes the hook; return the hook.'], ['roll', ['3-2'], 'Roll under and fire.']],
-    '4': [['block', ['6-3', '2'], 'Lead arm takes it; uppercut through the middle.']],
-    '5': [['forearm', ['6-3'], 'Forearms close the middle.']],
-    '6': [['forearm', ['3-2'], 'Forearms close the middle.']],
-    '1b': [['elbow', ['2'], 'Forearm across the body takes it.']],
-    '2b': [['elbow', ['3'], 'Forearm across the body takes it.']],
-    '3b': [['elbow', ['2'], 'Rear elbow on the liver.']],
-    '4b': [['elbow', ['3'], 'Lead forearm takes it.']],
   },
   cuban: {
     '1': [['slip right', ['2-3', '3b-3'], 'Slip outside and rip back.'],
@@ -194,4 +181,4 @@ export function counterFor(guard, punch, pick = 0) {
 }
 
 // The textbook exit for each style after the combination
-export const EXIT_MOVE = { high: 'pivot left', philly: 'pivot left', peekaboo: 'pivot left', long: 'step back', crossarm: 'step back', cuban: 'l-step', soviet: 'step back' };
+export const EXIT_MOVE = { high: 'pivot left', philly: 'pivot left', peekaboo: 'pivot left', long: 'step back', cuban: 'l-step', soviet: 'step back' };

@@ -72,7 +72,7 @@ test('every lesson builds form steps with real joints and a camera', () => {
 });
 
 test('every guard has stance form points', () => {
-  for (const g of ['high', 'philly', 'peekaboo', 'long', 'crossarm', 'cuban', 'soviet']) assert.ok(GUARD_FORM[g].points.length >= 3, g);
+  for (const g of ['high', 'philly', 'peekaboo', 'long', 'cuban', 'soviet']) assert.ok(GUARD_FORM[g].points.length >= 3, g);
 });
 
 test('technique drills parse, have scripts and are placed in Perfect Form', () => {

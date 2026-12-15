@@ -43,11 +43,6 @@ export const CUES = {
     'Paw and frame, take his view away.',
     'Rear hand on the chin.',
   ],
-  crossarm: [
-    'Stack the forearms on straight punches.',
-    'Rear glove up: the hook is the weakness.',
-    'Counter up the middle with the uppercut.',
-  ],
   cuban: [
     'Keep the rhythm.',
     'Feint before you punch.',

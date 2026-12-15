@@ -6,8 +6,8 @@ export const DEFAULT_SETTINGS = {
   subtitles: true, display: 'auto', // auto | phone | tv | audio
   southpaw: false, level: 3, pace: 'medium', reaction: 0.6, fireBack: 0.3, labelsOff: false,
   cuesOn: true, cueMin: 15, cueMax: 40, lowPower: false, roundLen: 120, restLen: 60, bpm: 120, padSpeed: 1, trackMode: 'auto', trackBody: 'upper', tvMirror: false,
-  gloveColor: '#1f4fbf', gloveModel: 'pro', catchHand: 'lead', coachSwap: {}, cornerCalls: true, sparTier: 'national', sparPunches: [],
-  sessionLength: 'compact', tvSuggested: false,
+  gloveColor: '#1f4fbf', gloveModel: 'pro', catchHand: 'auto', coachSwap: {}, cornerCalls: true, sparTier: 'national', sparPunches: [],
+  sessionLength: 'compact', tvSuggested: false, age: '', padRed: true, comboCall: 'every', screen: 'phone', catchV: 2,
   schedule: { club: [1, 3, 5], gym: { 2: 'lower', 4: 'upper', 6: 'speed' }, run: [3], rest: [0], spar: [5] },
   fightCamp: { on: false, start: null },
   jumpBudget: 250, gymJumps: 140,
@@ -38,8 +38,37 @@ export function load() {
   mem.settings.schedule = { ...clone(DEFAULT_SETTINGS.schedule), ...((raw && raw.settings && raw.settings.schedule) || {}) };
   // glove styles arrived later: the old red default becomes the blue sparring glove
   if (raw && raw.settings && !raw.settings.gloveModel && raw.settings.gloveColor === '#c41e2a') mem.settings.gloveColor = DEFAULT_SETTINGS.gloveColor;
+  // the catch hand gained an Auto setting (by guard): the old default moves onto it once
+  if (raw && raw.settings && !raw.settings.catchV) { if (raw.settings.catchHand === 'lead') mem.settings.catchHand = 'auto'; mem.settings.catchV = 2; }
+  // the cross-arm guard was taken out of the course
+  for (const k of ['defGuard', 'sparGuard', 'guard']) if (mem.settings[k] === 'crossarm') mem.settings[k] = 'high';
   mem.progress = { ...clone(DEFAULT_PROGRESS), ...(raw && raw.progress) };
   return mem;
+}
+
+// Recommended settings for an age: slower feeds, longer reaction windows, fewer return shots and shorter
+// rounds for young children and older beginners; full speed and three-minute rounds for youth and senior
+// boxers (amateur rounds are shorter for schoolboys and juniors, three minutes from youth upward). Only a
+// starting point: every value can still be changed after.
+export function ageSettings(age) {
+  const a = Math.round(+age);
+  if (!a || a < 4 || a > 100) return null;
+  const r = (padSpeed, reaction, fireBack, roundLen, level, pace, sparTier) => ({ padSpeed, reaction, fireBack, roundLen, restLen: 60, level, pace, sparTier });
+  if (a <= 10) return r(0.5, 1.0, 0.1, 60, 1, 'slow', 'beginner');
+  if (a <= 12) return r(0.75, 0.85, 0.15, 90, 2, 'slow', 'beginner');
+  if (a <= 14) return r(0.75, 0.75, 0.2, 90, 2, 'medium', 'club');
+  if (a <= 16) return r(1, 0.68, 0.25, 120, 3, 'medium', 'club');
+  if (a <= 34) return r(1, 0.6, 0.3, 180, 3, 'medium', 'national');
+  if (a <= 49) return r(1, 0.68, 0.25, 120, 3, 'medium', 'club');
+  if (a <= 64) return r(0.75, 0.8, 0.15, 120, 2, 'medium', 'club');
+  return r(0.5, 1.0, 0.1, 90, 1, 'slow', 'beginner');
+}
+export function applyAge(age) {
+  const rec = ageSettings(age);
+  settings().age = rec ? Math.round(+age) : '';
+  if (rec) Object.assign(settings(), rec);
+  save();
+  return rec;
 }
 
 export function settings() { if (!mem.settings) load(); return mem.settings; }

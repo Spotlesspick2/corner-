@@ -389,7 +389,7 @@ export function viewUnit(modId, unitId) {
   for (const s of u.sections || []) {
     el.append(h('h2', null, s.title));
     if (s.info && s.info !== u.info) el.append(infoPanel(s.info));
-    const ls = L.select(s.match, c);
+    const ls = L.easyFirst(L.select(s.match, c));
     if (ls.length) el.append(cardList(ls, 24));
     else el.append(h('div', { class: 'section-empty' }, s.match && (s.match.needsWork || s.match.fav) ? 'Nothing here yet.' : 'More drills for this arrive in phase 2.'));
   }
@@ -622,11 +622,23 @@ export function viewSettings() {
   el.append(h('div', { class: 'field' }, h('label', null, 'Phone tracks me, TV shows the fight',
     h('small', null, 'Mirror the phone to the TV (iPhone: Control Centre › Screen Mirroring; Android: Cast or Smart View). Stand the phone sideways at waist height, 3 m back, screen toward you. Tap Start and walk to your spot: the round starts by itself when it sees you head to feet in your guard. Both gloves straight up over your head for a second pauses; do it again to carry on. Put the TV in Game mode for less lag.')), tvB));
   el.append(h('h2', null, 'Training'));
+  // age: one box that sets the recommended speed, reaction time, rounds and sparring level for that age
+  const ageIn = h('input', { type: 'number', min: 4, max: 100, inputmode: 'numeric', value: s.age || '', placeholder: 'Age', 'aria-label': 'Your age', style: { width: '84px' } });
+  const ageApply = () => {
+    const rec = S.applyAge(ageIn.value);
+    if (!rec) { toast('Type an age between 4 and 100.'); return; }
+    toast(`Set for age ${S.settings().age}: ${rec.padSpeed}x pads, ${rec.roundLen / 60} min rounds. Change anything below.`, 3500);
+    dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  ageIn.onchange = ageApply;
+  el.append(h('div', { class: 'field' }, h('label', null, 'My age', h('small', null, 'Sets the recommended pad speed, reaction time, round length and sparring level for your age. You can still change each one.')), ageIn));
   el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
   el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));
   el.append(range('reaction', 'Reaction time for incoming punches', 0.35, 1.2, 0.05, (v) => v.toFixed(2) + ' s'));
   el.append(range('fireBack', 'How often the coach fires back', 0, 0.8, 0.05, (v) => Math.round(v * 100) + '%'));
   el.append(toggle('labelsOff', 'Labels off', 'Hide calls and mitt numbers: read his body like real pads'));
+  el.append(select('comboCall', 'Coach calls the combo', [['every', 'Every time'], ['some', 'Every few times'], ['once', 'Once (first time only)']], 'After he has said it, read his pads'));
+  el.append(toggle('padRed', 'Red pad before he punches', 'Off: no warning colour, read his shoulders and hands'));
   el.append(select('padSpeed', 'Pad drill speed', [[0.5, '0.5x · slow feed'], [0.75, '0.75x'], [1, '1x (default)'], [1.25, '1.25x'], [1.5, '1.5x'], [2, '2x · fight-fast feed']], 'How fast the coach feeds the combinations. Also on the bar during pads.'));
   el.append(select('roundLen', 'Round length (timer & free pads)', [[60, '1 min'], [90, '1.5 min'], [120, '2 min'], [180, '3 min']]));
   el.append(select('restLen', 'Rest', [[30, '30 s'], [45, '45 s'], [60, '60 s']]));
@@ -676,7 +688,7 @@ export function viewSettings() {
   el.append(h('div', { class: 'field' }, h('label', null, 'My gloves', h('small', null, 'Generic styles: no makers\' names or logos')), gm));
   el.append(h('div', { class: 'field' }, h('label', null, 'My glove colour'), gc));
   el.append(h('h2', null, 'Technique'));
-  el.append(select('catchHand', 'Catch the jab and the straight right with', [['lead', 'My lead hand'], ['rear', 'My rear hand']]));
+  el.append(select('catchHand', 'Catch and parry the jab with', [['auto', 'Auto: by my guard (long: lead, Philly: rear, high: either)'], ['lead', 'My lead hand'], ['rear', 'My rear hand']]));
   el.append(h('h2', null, 'Back up progress'));
   const code = h('textarea', { class: 'code', readonly: true, 'aria-label': 'Backup code' });
   el.append(h('div', { class: 'info' }, h('p', null, 'Your progress lives on this device only. Copy this code somewhere safe; paste it on any device to restore.'),

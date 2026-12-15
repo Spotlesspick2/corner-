@@ -16,7 +16,6 @@ const HOME = {
   philly: { lead: 'Lead glove comes up by the face as the right hand goes', rear: 'Rear glove stays on the chin' },
   peekaboo: { lead: 'Lead glove high on the cheek', rear: 'Rear glove high on the cheek' },
   long: { lead: 'Lead glove back to the cheek', rear: 'Rear glove on the cheek' },
-  crossarm: { lead: 'Lead forearm back across the body', rear: 'Rear glove high on the temple' },
   cuban: { lead: 'Lead hand back to the chin', rear: 'Rear glove by the chin' },
   soviet: { lead: 'Lead hand back to the chin', rear: 'Rear glove on the chin' },
 };
@@ -62,15 +61,6 @@ export const GUARD_FORM = {
       ['Chin', 'Down behind the lead shoulder.'],
     ],
     markers: [['lHand', 'Lead arm long, measuring'], ['rHand', 'Rear glove on the cheek'], ['head', 'Chin down']],
-  },
-  crossarm: {
-    points: [
-      ['Lead arm', 'Forearm across the body, covering the stomach and ribs.'],
-      ['Rear hand', 'High on the temple, elbow covering the body.'],
-      ['Chin', 'Tucked into the lead shoulder.'],
-      ['Weight', 'Slightly forward, knees bent.'],
-    ],
-    markers: [['lHand', 'Lead forearm across the body'], ['rHand', 'Rear glove high on the temple'], ['head', 'Chin in the shoulder']],
   },
   cuban: {
     points: [

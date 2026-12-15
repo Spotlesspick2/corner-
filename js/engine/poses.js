@@ -17,8 +17,9 @@ export const GUARD_POSES = {
   // Peek-a-boo: gloves on the cheekbones (tops at the eyebrows), a hand's width apart, so the eyes look between
   // and over them; chin down but eyes up through the brows; elbows tight to the ribs, knees well bent.
   peekaboo: P({ yaw: 0.35, hipYaw: 0.45, lean: 0.24, hip: [-3, 86, 0], head: [0, -7, 4], lh: [9, 134, 34], rh: [-15, 134, 32], lElb: 0, rElb: 0, lRoll: 0.2, rRoll: 0.2 }),
-  long: P({ yaw: 0.72, lean: 0.07, hip: [-4, 90.5, 0], head: [0, -3, 2], lh: [6, 141.5, 62], rh: [-14, 140.5, 19], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
-  crossarm: P({ yaw: 0.78, lean: 0.12, hip: [-4, 90.5, 0], head: [0, -5, 2], lh: [0, 123.5, 34], rh: [-4, 146.5, 27], lElb: 0.35, rElb: 0.1, lRoll: 1.3, rRoll: 0.5 }),
+  // Long guard: lead arm out toward his face, rising from the shoulder to about nose height (measuring, taking his
+  // view away and ready to paw or parry), elbow soft; rear glove on the chin.
+  long: P({ yaw: 0.72, lean: 0.07, hip: [-4, 90.5, 0], head: [0, -3, 2], lh: [5, 148, 60], rh: [-14, 143, 19], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
   // Cuban: relaxed, hands a little lower, more upright, ready to move.
   cuban: P({ yaw: 0.62, lean: 0.03, hip: [-4, 91, 0], head: [0, -2, 2], lh: [12, 131, 38], rh: [-14, 140, 20], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
   // Mitt holder's ready position: mitts up in front of his shoulders at chin height, chest width apart
@@ -54,8 +55,9 @@ export const RHYTHMS = {
 //    land on the coach's LEFT mitt, on the boxer's right; the right hand's (2 cross, 4 rear hook,
 //    6 rear uppercut) on his RIGHT mitt, on the boxer's left. For the hooks he turns that mitt in across
 //    his face to meet the punch coming from the other side.
-//  - BODY shots stay on their own side: the left hand's body shots on his right mitt (boxer's left), held
-//    at his ribs, the right hand's on his left mitt.
+//  - straight shots to the BODY cross over exactly like the head straights (the body jab on his left mitt,
+//    the body cross on his right), held low at his stomach. Only the body HOOKS and UPPERCUTS stay on their
+//    own side: the left hand's on his right mitt (boxer's left) at his ribs, the right hand's on his left.
 // Positions are where the holder's HAND goes. orient: 0 straight, 1 head hook (turned in), 2 uppercut
 // (face down), 3 body hook (turned out at his ribs), 4 body straight. Hooks and uppercuts are shorter
 // punches, so the holder brings those mitts in closer.
@@ -67,7 +69,7 @@ const PRESENT = {
   // hooks: turned in, jaw height, close to the line, a little in front of his chin
   '3': ['lh', [4, 143, 40], 1], '4': ['rh', [-8, 143, 40], 1],
   '5': ['lh', [5, 131, 50], 2], '6': ['rh', [-5, 131, 53], 2],
-  '1b': ['rh', [-3, 113, 37], 4], '2b': ['lh', [3, 113, 41], 4],
+  '1b': ['lh', [6, 113, 38], 4], '2b': ['rh', [-8, 113, 41], 4],
   '3b': ['rh', [-15, 111, 47], 3], '4b': ['lh', [15, 111, 42], 3],
   '5b': ['rh', [-6, 114, 48], 2], '6b': ['lh', [6, 114, 52], 2],
 };
@@ -153,9 +155,18 @@ export function punchPose(g, punch, target) {
 }
 
 // --- MY defences ---
-// catchLead: catch his straight shots with the lead hand (how many coaches teach it, and the default);
-// off: the rear-hand catch. Set from Settings before a scene is built.
-export const DEF_OPTS = { catchLead: true };
+// catchLead: catch (and parry) his jab with the lead hand; off: the rear hand. catchMode comes from Settings:
+// 'lead', 'rear' or 'auto'. Auto follows the guard, the way it is taught: the long guard paws and parries
+// with the lead, the Philly shell and peek-a-boo catch with the rear, and the high guard uses either.
+export const DEF_OPTS = { catchLead: true, catchMode: 'auto' };
+export function catchLeadFor(mode, guard, i = 0) {
+  if (mode === 'lead') return true;
+  if (mode === 'rear') return false;
+  if (guard === 'long' || guard === 'cuban') return true;
+  if (guard === 'philly' || guard === 'peekaboo' || guard === 'soviet') return false;
+  // high guard: either hand, mixed the way a boxer mixes it (not a strict alternation)
+  return ((Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1 + 1) % 1 < 0.5;
+}
 // The guard rides with the face: after a slip or a roll the gloves are still either side of the chin and
 // cheekbones, wherever the head went (real boxers move the whole unit, so they still see the punches and
 // are still covered). Moves both gloves by most of the head's travel.
@@ -214,6 +225,8 @@ function defencePose0(g, d, punch) {
       // rear catch: the rear palm meets it a hand's length in front of the face
       return { pose: { rh: [-3, 148, 40], rElb: 0, rRoll: 0.9 } };
     case 'parry':
+      // lead-hand parry of the jab: the lead palm taps it across, a short slap from the guard
+      if (p[0] === '1' && DEF_OPTS.catchLead && !p.endsWith('b')) return { pose: { lh: [1, 147, 46], lElb: 0, lRoll: 0.9 }, arc: { lh: [0, 0, 5] } };
       if (p[0] === '2') return { pose: { lh: [-4, 147, 42], lElb: 0, lRoll: 0.9 }, arc: { lh: [0, 0, 6] } };
       return { pose: { rh: [5, 147, 40], rElb: 0, rRoll: 0.9 }, arc: { rh: [0, 0, 6] } };
     case 'block':

@@ -631,7 +631,7 @@ export function buildMH(style, ctx) {
     }
     if (n > 20) { LM.mouthW = Math.max(2.0, Math.min(3.0, w)); LM.lipTop = top; LM.lipBot = bot; }
     LM.noseBot = nb0 < 1e8 && nb0 > LM.lipTop + 0.6 ? nb0 : LM.lipTop + 1.5;
-    if (tt) tt.lm = [LM.mouthW, LM.lipTop, LM.noseBot].map((x) => +x.toFixed(2));
+    if (tt) { tt.lm = [LM.mouthW, LM.lipTop, LM.noseBot, LM.lipBot].map((x) => +(+x).toFixed(2)); tt.ho = HO; }
   }
   for (let v = 0; v < nV; v++) {
     const p = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
@@ -918,11 +918,21 @@ export function buildMH(style, ctx) {
   const mk = (tri) => ({ pos, nrm, col, si, sw, idx: new Uint32Array(tri) });
   const out = {};
   out.body = mk(bodyTri);
-  out.head = { ...mk(headTri), hair: hairMask, local: false, jaw: jawOpen() };
-  // Mouth: the lower jaw, lower lip and chin turn about the jaw hinge (just in front of the ear),
-  // the upper lip stays. Stored as the offset at full open (about 9 degrees); speech scales it.
-  function jawOpen() {
+  const rig = mouthRig();
+  out.head = { ...mk(headTri), hair: hairMask, local: false, jaw: rig.jaw, lips: rig.lips };
+  out.mouth = rig.parts;
+  out.body.jaw = rig.jaw;
+  // The mouth. Speech shapes are offsets at full strength, scaled by the speech track every frame:
+  //  jaw    the lower jaw, lower lip and chin turn about the hinge just in front of the ear (about 10 degrees)
+  //  round  lips pushed forward and drawn in at the corners (oo, w, o, sh)
+  //  spread corners pulled out and back, lips thinned over the teeth (ee, s)
+  //  tuck   the lower lip drawn up and back under the top teeth (f, v)
+  //  seal   how much of the jaw's drop the lower lip ignores, so the lips stay shut on m, b, p
+  // Inside the mouth is dark, with teeth on the jaw line and a tongue (their own small mesh, rig.parts).
+  function mouthRig() {
     const D = new Float32Array(nV * 3);
+    const RS = new Float32Array(nV * 4); // round.xyz + seal
+    const SP = new Float32Array(nV * 3), TK = new Float32Array(nV * 3);
     // the lip line: down the middle of the face, the dip in the profile between the upper lip and the lower lip
     const band = new Map();
     const B = 0.15;
@@ -937,46 +947,290 @@ export function buildMH(style, ctx) {
     let slit = LM.lipTop - 0.8;
     if (ks.length > 8) {
       let pk = 0;
-      for (let i = 0; i < ks.length; i++) if (ks[i] * B < LM.noseBot - 0.3 && ks[i] * B > LM.noseBot - 3 && band.get(ks[i]) > band.get(ks[pk])) pk = i;
+      // the upper lip's most forward point, just under the nose (a full lower lip can stand further forward
+      // than the upper lip, so the search stops well above it)
+      pk = -1;
+      for (let i = 0; i < ks.length; i++) if (ks[i] * B < LM.noseBot - 0.1 && ks[i] * B > LM.noseBot - 1.0 && (pk < 0 || band.get(ks[i]) > band.get(ks[pk]))) pk = i;
+      if (pk < 0) pk = 0;
       for (let i = pk + 1; i < ks.length - 1; i++) {
         if (ks[i] * B < ks[pk] * B - 2.5) break;
         if (band.get(ks[i]) <= band.get(ks[i - 1]) && band.get(ks[i]) < band.get(ks[i + 1])) { slit = ks[i] * B; break; }
       }
     }
-    const frontAt = (y) => band.get(Math.round(y / B)) ?? -1e9;
+    // refine: the lips meet just under the deepest point of the upper lip's curl, in the middle (on full lips
+    // the profile's notch is narrower than the bands above)
+    {
+      let best = null;
+      for (let v = 0; v < nV; v++) {
+        if (headW[v] < 0.6 || nrm[v * 3 + 2] < 0.1) continue;
+        const q = hl(P3v(v));
+        if (Math.abs(q[0]) > 0.3 || q[1] > slit + 0.25 || q[1] < slit - 0.35 || q[2] < 6) continue; // front of the face only
+        if (!best || q[2] < best[2]) best = q;
+      }
+      if (tt) tt.slitBest = best && best.map((x) => +x.toFixed(2));
+      if (best && best[2] > -1e8) slit = Math.min(slit + 0.1, Math.max(slit - 0.25, best[1] - 0.02));
+    }
     if (tt) tt.slit = +slit.toFixed(2);
-    // nothing the neck mesh shares may move, or the seam would open
-    const bodyV = new Uint8Array(nV);
-    for (let i = 0; i < bodyTri.length; i++) bodyV[bodyTri[i]] = 1;
-    const piv = [0, -0.6, 0.9], a = 0.18, ca = Math.cos(a), sa = Math.sin(a);
-    const mouthIn = lin('#3a1414');
+    const mw = LM.mouthW;
+    // the face's front surface around the mouth: the most forward skin that faces forward, on a 2 mm grid,
+    // so anything behind it is inside the mouth (however thin or full the lips are)
+    const G = 0.2, front = new Map(), gk = (i, j) => i * 4096 + j;
+    const inBox = (q) => Math.abs(q[0]) < mw + 2 && q[1] < slit + 2.6 && q[1] > slit - 3.4 && q[2] > 3.5;
     for (let v = 0; v < nV; v++) {
-      if (bodyV[v] || headW[v] < 0.35) continue;
+      if (nrm[v * 3 + 2] < 0.3) continue;
       const q = hl(P3v(v));
-      // inside the mouth: dark, so an open mouth reads as a mouth
-      if (Math.abs(q[0]) < LM.mouthW + 0.2 && q[1] < slit + 1.8 && q[1] > slit - 2.2 && q[2] < frontAt(q[1]) - 0.9 && q[2] > frontAt(q[1]) - 5) {
-        const t = sstep(0.9, 1.6, frontAt(q[1]) - q[2]);
-        col[v * 3] += (mouthIn[0] - col[v * 3]) * t; col[v * 3 + 1] += (mouthIn[1] - col[v * 3 + 1]) * t; col[v * 3 + 2] += (mouthIn[2] - col[v * 3 + 2]) * t;
+      if (!inBox(q)) continue;
+      const k = gk(Math.round(q[0] / G), Math.round(q[1] / G));
+      front.set(k, Math.max(front.get(k) ?? -1e9, q[2]));
+    }
+    // (only cells straight above and below count: on the side of the face, the cell nearer the middle is
+    // always further forward, and that would read the cheek as inside the mouth)
+    const frontAt = (x, y) => {
+      const i0 = Math.round(x / G), j0 = Math.round(y / G);
+      let m = -1e9;
+      for (let j = -1; j <= 1; j++) m = Math.max(m, front.get(gk(i0, j0 + j)) ?? -1e9);
+      return m;
+    };
+    // the neck carries the jaw's offsets too (the body mesh gets the same attribute), so the seam never opens
+    // which lip each vertex near the lip line belongs to, by the mesh itself: grow the upper lip and the
+    // lower lip out from either side at once; the lips are separate surfaces in the middle, so each keeps its
+    // own edge, and they meet halfway at the corners
+    const side = new Int8Array(nV);
+    {
+      const zone = new Uint8Array(nV);
+      let ring = [];
+      for (let v = 0; v < nV; v++) {
+        if (headW[v] < 0.35) continue;
+        const q = hl(P3v(v));
+        if (!inBox(q)) continue;
+        const dy = q[1] - slit, ax = Math.abs(q[0]);
+        const fz = frontAt(q[0], q[1]);
+        const dz = fz > -1e8 ? fz - q[2] : 9;
+        if (Math.abs(dy) > 1.0 || ax > mw + 0.4 || dz > 1.0) continue;
+        zone[v] = 1;
+        if (Math.abs(dy) > 0.55 && dz < 0.4) { side[v] = dy > 0 ? 1 : -1; ring.push(v); }
       }
-      // the lip seam: the rows either side of the slit stretch apart when the jaw drops, so shade them
-      // like the inside of the mouth (closed, they are the dark line where the lips meet)
-      const ax = Math.abs(q[0]);
-      if (ax < LM.mouthW + 0.1 && q[1] < slit + 0.18 && q[1] > slit - 0.2 && q[2] > frontAt(q[1]) - 1.2) {
-        const t = 0.85 * sstep(LM.mouthW + 0.1, LM.mouthW * 0.55, ax);
-        col[v * 3] += (mouthIn[0] - col[v * 3]) * t; col[v * 3 + 1] += (mouthIn[1] - col[v * 3 + 1]) * t; col[v * 3 + 2] += (mouthIn[2] - col[v * 3 + 2]) * t;
+      while (ring.length) {
+        const next = [];
+        for (const v of ring) for (let e = nb.start[v]; e < nb.start[v + 1]; e++) {
+          const w = nb.list[e];
+          if (zone[w] && !side[w]) { side[w] = side[v]; next.push(w); }
+        }
+        ring = next;
       }
-      // below the lip line, in front of the hinge, fading out down the throat and toward the ears
-      const wy = sstep(slit + 0.06, slit - 0.22, q[1] + Math.max(0, ax - LM.mouthW) * 0.35);
+    }
+    const piv = [0, -0.6, 0.9], a = 0.16, ca = Math.cos(a), sa = Math.sin(a);
+    const deep = lin('#140505');
+    const wet = mix3(scl3(lipC, 0.8), [0.2, 0.035, 0.04], 0.45);
+    const paint = (v, c, t) => { col[v * 3] += (c[0] - col[v * 3]) * t; col[v * 3 + 1] += (c[1] - col[v * 3 + 1]) * t; col[v * 3 + 2] += (c[2] - col[v * 3 + 2]) * t; };
+    const seamZ = new Map(); // where the lips meet, across the mouth: the teeth sit behind it
+    // the lip tissue either side of the slit: the teeth go just behind the deepest of it
+    for (let v = 0; v < nV; v++) {
+      const q = hl(P3v(v));
+      if (!inBox(q)) continue;
+      const ax = Math.abs(q[0]), dy = q[1] - slit, fz = frontAt(q[0], q[1]);
+      const dz = fz > -1e8 ? Math.max(0, fz - q[2]) : 0;
+      if (Math.abs(dy) < 0.35 && ax < mw * 0.9 && dz < 1.2 && fz > -1e8) {
+        const b = Math.round(ax / 0.3);
+        seamZ.set(b, Math.min(seamZ.get(b) ?? 1e9, q[2]));
+      }
+    }
+    const arch = fitArch([...seamZ].map(([b, z]) => [b * 0.3, z]));
+    for (let v = 0; v < nV; v++) {
+      const q = hl(P3v(v));
+      // (the inside of the mouth is partly skinned to the neck, so it is painted whatever its head weight)
+      if (headW[v] < 0.2 && !inBox(q)) continue;
+      if (!inBox(q)) { jawAt(v, q, sstep(slit + 0.06, slit - 0.22, q[1] + Math.max(0, Math.abs(q[0]) - mw) * 0.35), 1); continue; }
+      const ax = Math.abs(q[0]), sx = Math.sign(q[0]) || 1, dy = q[1] - slit;
+      const up = side[v] ? side[v] > 0 : dy > 0; // upper lip side?
+      const fz = frontAt(q[0], q[1]);
+      const dz = fz > -1e8 ? Math.max(0, fz - q[2]) : 0; // how far behind the front surface
+      // inside the mouth: wet lip just inside the lips, dark beyond
+      const inside = ax < mw + 0.6 && dy < 2.2 && dy > -2.8 && ((dz > 0.12 && nrm[v * 3 + 2] < 0.55) || (dz > 0.6 && dy < 1.6 && ax < mw + 0.25));
+      if (inside) {
+        paint(v, wet, sstep(0.1, 0.22, dz));
+        // dark only from the teeth back: a full lip's underside, in front of the teeth, stays wet lip
+        paint(v, deep, sstep(0.22, 0.6, dz) * sstep(arch.zf(q[0]) + 0.5, arch.zf(q[0]) - 0.05, q[2]));
+      }
+      // the lip seam: shut, the dark line where the lips meet
+      if (ax < mw + 0.1 && dy < 0.12 && dy > -0.14 && !inside) paint(v, wet, 0.55 * sstep(mw + 0.1, mw * 0.55, ax));
+      // how much of the lip this is: 1 on the lips, fading over the skin round them, less deep in the mouth
+      const wD = sstep(2.0, 0.9, dz);
+      const wUp = sstep(1.9, 0.25, dy), wLo = sstep(-2.0, -0.3, dy);
+      const wY = up ? sstep(1.9, 0.25, Math.max(dy, 0)) : sstep(-2.0, -0.3, Math.min(dy, 0));
+      const wX = sstep(mw + 1.8, mw * 0.75, ax);
+      const cn = Math.min(1.15, ax / mw); // 0 middle, 1 at the corners
+      const mid = sstep(mw * 0.95, 0, ax);
+      const nearSlit = sstep(1.1, 0, Math.abs(dy));
+      // round: corners in, lips forward, a little apart in the middle
+      RS[v * 4] = -sx * Math.min(ax, mw * 1.15) * 0.36 * wY * wX * wD;
+      RS[v * 4 + 1] = (up ? 0.1 : -0.12) * mid * nearSlit * wD;
+      RS[v * 4 + 2] = 0.6 * wY * sstep(mw + 1.2, mw * 0.2, ax) * wD * (0.6 + 0.4 * nearSlit);
+      // spread: corners out, back and up; the lips thin over the teeth
+      SP[v * 3] = sx * 0.34 * sstep(0.15 * mw, mw, ax) * wY * sstep(mw + 2.4, mw * 0.9, ax) * wD;
+      SP[v * 3 + 1] = (0.09 * cn * cn + (up ? 0.07 : -0.05) * mid * nearSlit) * wY * wD;
+      SP[v * 3 + 2] = -0.28 * cn * cn * wY * wX * wD;
+      const wy = side[v] ? (side[v] < 0 ? 1 : 0) : sstep(slit + 0.06, slit - 0.22, q[1] + Math.max(0, ax - mw) * 0.35);
+      const lowLip = wy * sstep(-1.6, -0.35, Math.min(dy, side[v] < 0 ? -0.35 : dy)) * sstep(mw + 0.6, mw * 0.5, ax) * wD;
+      // tuck: the lower lip up and back under the top teeth; the top lip lifts a little off them
+      TK[v * 3 + 1] = 0.3 * lowLip + (up ? 0.2 * mid * nearSlit * wD : 0);
+      TK[v * 3 + 2] = -0.62 * lowLip;
+      // seal: the lower lip stays shut while the jaw drops a little (stretching the skin under it)
+      RS[v * 4 + 3] = wy * sstep(-2.1, -0.6, Math.min(dy, side[v] < 0 ? -0.6 : dy)) * sstep(mw + 0.8, mw * 0.6, ax);
+      // near the corners the lower lip stretches rather than drops, so the mouth opens as a lens, not a box
+      const lens = 1 - (1 - sstep(mw * 1.05, mw * 0.4, ax)) * sstep(1.5, 0.15, -dy);
+      jawAt(v, q, wy, lens);
+      // a full upper lip hangs a little below the line in the middle: as the mouth opens it stretches up off
+      // the teeth (otherwise it hangs in front of them like a gap)
+      if (side[v] > 0 && dy < 0) D[v * 3 + 1] += (0.04 - dy) * 0.9 * sstep(mw * 0.9, mw * 0.2, ax);
+    }
+    // below the lip line, in front of the hinge, fading out down the throat and toward the ears
+    function jawAt(v, q, wy, lens) {
       const wz = sstep(-0.2, 2.2, q[2]);
-      const wn = sstep(0.35, 0.85, headW[v]);
-      const wgt = wy * wz * wn;
-      if (wgt <= 0) continue;
+      const wn = sstep(0.2, 0.85, headW[v]);
+      const wgt = wy * wz * wn * lens;
+      if (wgt <= 0) return;
       const y = q[1] - piv[1], z = q[2] - piv[2];
       const ny = y * ca - z * sa, nz = y * sa + z * ca; // chin goes down and back (z is forward, y up)
       D[v * 3 + 1] = (ny - y) * wgt;
       D[v * 3 + 2] = (nz - z) * wgt;
     }
-    return D;
+    const parts = mouthParts(slit, arch, piv, a, frontAt);
+    return { jaw: D, lips: { rs: RS, sp: SP, tk: TK }, parts };
+  }
+  // Teeth and tongue, fitted inside this face's lips. Head-bone skinned, in bind space like the head;
+  // 'jaw' moves the lower teeth and tongue with the jaw, 'tip' lifts the tongue tip (th, t, d, n, l).
+  // the lips' meeting line across the mouth, z = z0 - k x^2 (fitted); the front of the top teeth follows it
+  function fitArch(seam) {
+    let z0 = null, k = 0.22;
+    const pts = seam.filter(([x]) => x <= 1.8);
+    if (pts.length >= 4) {
+      let s1 = 0, sx2 = 0, sx4 = 0, sz = 0, sx2z = 0;
+      for (const [x, z] of pts) { s1++; sx2 += x * x; sx4 += x ** 4; sz += z; sx2z += x * x * z; }
+      const det = s1 * sx4 - sx2 * sx2;
+      if (Math.abs(det) > 1e-6) { z0 = (sz * sx4 - sx2 * sx2z) / det; k = -(s1 * sx2z - sx2 * sz) / det; }
+    }
+    if (z0 === null) z0 = band0() - 0.3;
+    k = Math.max(0.12, Math.min(0.36, k));
+    if (tt) tt.teeth = { z0: +z0.toFixed(2), k: +k.toFixed(3), n: seam.length };
+    return { z0, k, zf: (x) => z0 - 0.15 - k * x * x - 0.3 * Math.max(0, Math.abs(x) - 1.25) ** 2 }; // front of the top teeth
+    function band0() { let m = -1e9; for (let v = 0; v < nV; v++) { if (headW[v] < 0.6) continue; const q = hl(P3v(v)); if (Math.abs(q[0]) < 0.3 && Math.abs(q[1] - slit) < 0.5) m = Math.max(m, q[2]); } return m; }
+  }
+  // Teeth and tongue, fitted inside this face's lips (see fitArch).
+  function mouthParts(slit, fit, piv, a, skinZ) {
+    const zf = fit.zf;
+    const P = [], C = [], J = [], T = [], I = [];
+    const hb = BI('head');
+    const rot = (y, z, w) => { // the jaw's turn at full open, as an offset
+      const yy = y - piv[1], zz = z - piv[2];
+      return [((yy * Math.cos(a) - zz * Math.sin(a)) - yy) * w, ((yy * Math.sin(a) + zz * Math.cos(a)) - zz) * w];
+    };
+    const enamel = lin('#efe5cf'), gum = lin('#b8615e');
+    // tooth edges along the arch, centre outwards (cm of arch): incisors, lateral, canine, two premolars
+    const edgesU = [0, 0.86, 1.52, 2.3, 3.0, 3.66], edgesL = [0, 0.54, 1.12, 1.8, 2.5, 3.2];
+    const arcLen = (x) => { let s = 0; const n = 24; for (let i = 0; i < n; i++) { const x0 = (x * i) / n, x1 = (x * (i + 1)) / n; s += Math.hypot(x1 - x0, zf(x1) - zf(x0)); } return s; };
+    const toothAt = (s, edges) => { for (let i = 0; i < edges.length - 1; i++) if (s < edges[i + 1]) return [i, (s - edges[i]) / (edges[i + 1] - edges[i])]; return [edges.length - 1, 0.5]; };
+    // one arch: a front face from the biting edge up (or down) into the gum, the edge, and a back face
+    const arch = (upper) => {
+      const nx = 64, xMax = 2.35;
+      const yEdge0 = upper ? slit - 0.17 : slit + 0.05;
+      const zOff = upper ? 0 : -0.24;
+      const sgn = upper ? 1 : -1;
+      // rows: [height from the edge along the face (cm), depth back (cm), gum?]
+      const rows = [[0.0, 0.28, 0], [0.0, 0.1, 0], [0.04, 0.0, 0], [0.3, -0.02, 0], [0.75, 0.02, 0], [1.0, 0.08, 1], [1.45, 0.25, 1]];
+      const base = P.length / 3;
+      for (let r = 0; r < rows.length; r++) {
+        for (let i = 0; i <= nx; i++) {
+          const x = -xMax + (2 * xMax * i) / nx, ax = Math.abs(x);
+          const s = arcLen(ax);
+          const [ti, tu] = toothAt(s, upper ? edgesU : edgesL);
+          // the edge rises toward each tooth's corners; the canine comes to a point
+          const corner = Math.pow(Math.abs(tu * 2 - 1), 3);
+          const lift = (ti === 2 ? 0.02 + 0.12 * Math.abs(tu * 2 - 1) : 0.08 * corner) + 0.05 * ax * ax;
+          const [h, back, isGum] = rows[r];
+          const y = yEdge0 + sgn * (lift * (r <= 2 ? 1 : 1 - Math.min(1, h / 0.6)) + h) + (upper ? 0 : 0.02 * ax * ax);
+          // the face of the arch curves round; back rows sit behind it along the arch's normal
+          const z = zf(x) + zOff - back - (r === 0 ? 0.25 + 0.15 * ax : 0);
+          P.push(x + HO[0], y + HO[1], z + HO[2]);
+          // colour: enamel, a dark line between teeth, gum above, darker toward the back of the mouth
+          const gap = sstep(0.12, 0.0, Math.min(tu, 1 - tu)) * (isGum ? 0 : 1);
+          let c = isGum ? gum : enamel;
+          c = scl3(c, (1 - 0.55 * gap) * (0.62 - 0.32 * sstep(0.6, 2.3, ax)) * (r === 0 ? 0.55 : 1));
+          C.push(c[0], c[1], c[2]);
+          const [jy, jz] = upper ? [0, 0] : rot(y, z, 1);
+          J.push(0, jy, jz);
+          T.push(0, 0, 0);
+        }
+      }
+      for (let r = 0; r < rows.length - 1; r++) for (let i = 0; i < nx; i++) {
+        const p0 = base + r * (nx + 1) + i, p1 = p0 + 1, p2 = p0 + nx + 1, p3 = p2 + 1;
+        if (upper) I.push(p0, p1, p2, p1, p3, p2); else I.push(p0, p2, p1, p1, p2, p3);
+      }
+    };
+    arch(true);
+    arch(false);
+    // tongue: a low dome on the floor of the mouth behind the lower teeth
+    {
+      const base = P.length / 3, nu = 10, nv = 12;
+      const tipY = slit - 0.55, tipZ = zf(0) - 0.55;
+      const tongue = lin('#8a3c3e');
+      for (let iu = 0; iu <= nu; iu++) {
+        const u = iu / nu;
+        for (let iv = 0; iv <= nv; iv++) {
+          const w = (iv / nv) * 2 - 1;
+          const half = 0.9 + 0.75 * Math.sqrt(u);
+          const x = w * half;
+          const z = tipZ - u * 3.6 - 0.25 * w * w;
+          const y = tipY + (0.32 + 0.25 * u) * (1 - w * w) - 0.08 * (1 - u) * w * w - 0.25 * u * u;
+          P.push(x + HO[0], y + HO[1], z + HO[2]);
+          const c = scl3(tongue, 0.62 * (1 - 0.75 * u) * (1 - 0.35 * w * w));
+          C.push(c[0], c[1], c[2]);
+          const [jy, jz] = rot(y, z, 1);
+          J.push(0, jy, jz);
+          const tw = Math.pow(Math.max(0, 1 - u / 0.35), 1.5) * (1 - 0.3 * w * w);
+          T.push(0, 0.75 * tw, 0.35 * tw);
+        }
+      }
+      for (let iu = 0; iu < nu; iu++) for (let iv = 0; iv < nv; iv++) {
+        const p0 = base + iu * (nv + 1) + iv, p1 = p0 + 1, p2 = p0 + nv + 1, p3 = p2 + 1;
+        I.push(p0, p1, p2, p1, p3, p2);
+      }
+    }
+    // the back of the mouth: a dark cup behind the teeth (the base mesh's mouth is open at the back, so
+    // without it an open mouth shows the inside of the head). Its floor drops with the jaw.
+    {
+      const base = P.length / 3, nu = 16, nv = 12;
+      const cz = zf(0) - 0.5, cy = slit - 0.5;
+      const dark = lin('#2a0a0a');
+      for (let iv = 0; iv <= nv; iv++) {
+        const vv = -Math.PI / 2 + (Math.PI * iv) / nv;
+        const ry = vv > 0 ? 1.6 : 2.3;
+        for (let iu = 0; iu <= nu; iu++) {
+          const uu = -Math.PI / 2 + (Math.PI * iu) / nu;
+          // the rim follows the curve of the teeth and always stays behind the skin, so the cup can never
+          // show through the cheeks or the chin
+          const x = 2.1 * Math.sin(uu) * Math.cos(vv), y = cy + ry * Math.sin(vv);
+          let z = Math.min(cz, zf(x) - 0.45) - 3.0 * Math.cos(uu) * Math.cos(vv);
+          const fz = skinZ ? skinZ(x, y) : -1e9;
+          if (fz > -1e8) z = Math.min(z, fz - 0.4);
+          P.push(x + HO[0], y + HO[1], z + HO[2]);
+          const c = scl3(dark, 0.5 + 0.5 * (1 - Math.cos(uu) * Math.cos(vv)));
+          C.push(c[0], c[1], c[2]);
+          const [jy, jz] = rot(y, z, sstep(0.35, -0.5, Math.sin(vv)));
+          J.push(0, jy, jz);
+          T.push(0, 0, 0);
+        }
+      }
+      for (let iv = 0; iv < nv; iv++) for (let iu = 0; iu < nu; iu++) {
+        const p0 = base + iv * (nu + 1) + iu, p1 = p0 + 1, p2 = p0 + nu + 1, p3 = p2 + 1;
+        I.push(p0, p1, p2, p1, p3, p2);
+      }
+    }
+    const n = P.length / 3;
+    const pos = new Float32Array(P), idx = new Uint32Array(I);
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let v = 0; v < n; v++) { si[v * 4] = hb; sw[v * 4] = 1; }
+    return { pos, nrm: vertexNormals(pos, idx, n), col: new Float32Array(C), si, sw, idx, jaw: new Float32Array(J), tip: new Float32Array(T) };
   }
   Object.assign(out, { shorts: kit.shorts, top: kit.top, boots: kit.boots, hairSk: kit.hair, headgearSk: kit.headgear });
   // eyes in head-bone space (the eye group rides the head frame)

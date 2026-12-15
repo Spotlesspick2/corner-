@@ -169,7 +169,7 @@ export class SparPlayer extends Player {
   }
   hitFx(punch, sound = true) {
     this.hits += 1;
-    if (sound) play('hitMe', { power: 1 }, audioNow());
+    if (sound) play('taken', { punch, body: String(punch).endsWith('b') }, audioNow());
     const body = String(punch).endsWith('b');
     this.flashEl.className = 'flash hitfx' + (body ? ' body' : '');
     void this.flashEl.offsetWidth;
@@ -246,7 +246,7 @@ export class SparPlayer extends Player {
       let rot = Math.atan2(bot.x - p.x, bot.z - p.z);
       while (rot - now.rot > Math.PI) rot -= Math.PI * 2;
       while (rot - now.rot < -Math.PI) rot += Math.PI * 2;
-      sc.me.moveRoot(this.st, 0.3, { x: p.x, z: p.z, rot }, { lift: 5, pivot: true });
+      sc.me.moveRoot(this.st, 0.3, { x: p.x, z: p.z, rot }, { lift: 5, pivot: true, quiet: true });
       this.pivotUntil = this.st + 0.3;
       f.userUntil = this.st + 0.9;
     } else if (dx || dz) {
@@ -293,9 +293,10 @@ export class SparPlayer extends Player {
     if (!stt || stt.type !== 'work') return;
     const out = this.fight.onMyPunch(e.punch || (e.hand === 'lead' ? '1' : '2'), this.st, 0);
     play('exhale', {}, audioNow());
+    const pu = e.punch || (e.hand === 'lead' ? '1' : '2');
     if (out.short) play('whoosh', {}, audioNow());
-    else if (out.land) play('thud', { power: 1 }, audioNow() + 0.03);
-    else if (out.hand) play('hitMe', { power: 0.4 }, audioNow() + 0.03);
+    else if (out.land) play('land', { punch: pu, body: String(pu).endsWith('b') }, audioNow() + 0.03);
+    else if (out.hand) play('blocked', { punch: pu }, audioNow() + 0.03);
     else play('whoosh', {}, audioNow());
     this.scoreLine();
   }

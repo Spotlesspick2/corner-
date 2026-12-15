@@ -27,6 +27,14 @@ import { Post } from './post.js';
 })();
 import { buildHall, buildPadRoom, RING } from './envs.js';
 import { offsetRoot } from '../track/puppet.js';
+// the coach's mouth: a speech shape { jaw, round, spread, tuck, seal, tip } or just how open (0..1)
+function mouthTo(p, m) {
+  if (!p.setMouthShape) { if (p.setMouth) p.setMouth(typeof m === 'number' ? m : (m && m.jaw) || 0); return; }
+  const now = performance.now();
+  const dt = p._mouthT ? Math.min(0.1, Math.max(0.001, (now - p._mouthT) / 1000)) : 1 / 60;
+  p._mouthT = now;
+  p.setMouthShape(typeof m === 'number' ? { jaw: m } : m || {}, dt);
+}
 export { RING };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -940,7 +948,7 @@ export class Stage3D {
   renderFP(sc, t, o = {}) {
     const mirror = !!o.mirror;
     const coach = this.person('coach', o.coachStyle);
-    if (coach.setMouth) coach.setMouth(o.mouth || 0);
+    mouthTo(coach, o.mouth);
     coach.setVisible(true);
     let cs = sc.coach.poseAt(t);
     // camera tracking: the coach keeps square in front of where I really am, stepping it like a person
@@ -1049,7 +1057,7 @@ export class Stage3D {
   renderSide(sc, t, o = {}) {
     const mirror = !!o.mirror;
     const coach = this.person('coach', o.coachStyle);
-    if (coach.setMouth) coach.setMouth(o.mouth || 0);
+    mouthTo(coach, o.mouth);
     const me = this.person('me', o.meStyle);
     coach.setVisible(true); me.setVisible(true);
     if (me.setHeadVisible) me.setHeadVisible(true);
@@ -1098,7 +1106,7 @@ export class Stage3D {
   renderCam(sc, t, o = {}) {
     const mirror = !!o.mirror;
     const coach = this.person('coach', o.coachStyle);
-    if (coach.setMouth) coach.setMouth(o.mouth || 0);
+    mouthTo(coach, o.mouth);
     const me = this.person('me', o.meStyle);
     me.setVisible(true);
     if (me.setHeadVisible) me.setHeadVisible(true);
@@ -1208,6 +1216,13 @@ export class Stage3D {
     for (const s of ['l', 'r']) {
       let g = G[s];
       if (sc.switched) g = G[s === 'l' ? 'r' : 'l'].map((v, i) => (i === 0 ? -v : v));
+      // gloves are never frozen: a small float with the breathing and the bounce; the long guard's lead hand
+      // keeps moving out in front, measuring and pawing
+      const lead = (s === 'l') !== !!sc.switched, ph = t + (lead ? 0 : 1.9);
+      if (sc.myGuard === 'long' && lead) {
+        const paw = Math.max(0, Math.sin(t * 1.35 + 0.4)) ** 3;
+        g = [g[0] + Math.sin(t * 0.83) * 1.6 + paw * 1.2, g[1] + Math.sin(t * 1.21 + 0.6) * 1.3 + paw * 0.8, g[2] + Math.sin(t * 0.67) * 2.5 + paw * 5];
+      } else g = [g[0] + Math.sin(ph * 0.9) * 0.45, g[1] + Math.sin(ph * 1.7 + 0.5) * 0.5, g[2] + Math.sin(ph * 0.7) * 0.6];
       if (mirror) g = [-g[0], g[1], g[2]];
       st[s] = toWorldCam(g[0], g[1], g[2]);
     }
@@ -1276,8 +1291,7 @@ const ARM_GUARD = {
   high: { l: [-15, -22, 62], r: [13, -20, 56] },
   philly: { l: [-6, -46, 62], r: [15, -20, 55] },
   peekaboo: { l: [-11, -19, 58], r: [11, -19, 57] },
-  long: { l: [-9, -12, 100], r: [14, -22, 56] },
-  crossarm: { l: [4, -36, 60], r: [9, -16, 55] },
+  long: { l: [-9, -7, 92], r: [14, -21, 56] },
   cuban: { l: [-17, -34, 68], r: [14, -24, 58] },
 };
 
@@ -1285,6 +1299,7 @@ function armDefTarget(it, side) {
   const d = it.defence, p = String(it.punch);
   const body = p.endsWith('b');
   if (d === 'catch' && (p[0] === '1' || p[0] === '2') && !body) return it.catchHand === 'l' ? (side === 'l' ? [-2, -5, 47] : null) : (side === 'r' ? [3, -6, 48] : null);
+  if (d === 'parry' && p[0] === '1' && !body && it.catchHand === 'l') return side === 'l' ? [2, -7, 50] : null;
   if (d === 'parry') return p[0] === '2' ? (side === 'l' ? [6, -8, 50] : null) : (side === 'r' ? [-6, -8, 50] : null);
   if (d === 'shell') return side === 'l' ? [-8, -2, 44] : [8, -2, 44];
   if (d === 'forearm' || ((d === 'block' || d === 'catch') && (p[0] === '5' || p[0] === '6'))) return side === 'l' ? [-7, -18, 48] : [7, -18, 48];

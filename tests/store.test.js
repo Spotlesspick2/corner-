@@ -28,3 +28,17 @@ test('backup code round-trips and detects tampering', () => {
   assert.throws(() => S.restoreBackup(code.slice(0, -3) + 'zzz'));
   assert.throws(() => S.restoreBackup('hello'));
 });
+
+test('age box: young children get the slow feed and short rounds, youth boxers full speed and 3-minute rounds', () => {
+  S._reset();
+  assert.equal(S.ageSettings(9).padSpeed, 0.5);
+  assert.equal(S.ageSettings(9).roundLen, 60);
+  assert.equal(S.ageSettings(18).padSpeed, 1);
+  assert.equal(S.ageSettings(18).roundLen, 180);
+  assert.equal(S.ageSettings('abc'), null);
+  S.applyAge(9);
+  assert.equal(S.settings().padSpeed, 0.5);
+  assert.equal(S.settings().age, 9);
+  S.setSetting('padSpeed', 1); // still changeable after
+  assert.equal(S.settings().padSpeed, 1);
+});
