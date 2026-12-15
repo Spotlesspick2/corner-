@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS = {
   southpaw: false, level: 3, pace: 'medium', reaction: 0.6, fireBack: 0.3, labelsOff: false,
   cuesOn: true, cueMin: 15, cueMax: 40, lowPower: false, roundLen: 120, restLen: 60, bpm: 120, padSpeed: 1, trackMode: 'auto', trackBody: 'upper', tvMirror: false,
   gloveColor: '#1f4fbf', gloveModel: 'pro', catchHand: 'auto', coachSwap: {}, cornerCalls: true, sparTier: 'national', sparPunches: [],
-  sessionLength: 'compact', tvSuggested: false, age: '', padRed: true, comboCall: 'every', screen: 'phone', catchV: 2,
+  sessionLength: 'compact', tvSuggested: false, age: '', padRed: true, comboCall: 'every', catchV: 2,
   schedule: { club: [1, 3, 5], gym: { 2: 'lower', 4: 'upper', 6: 'speed' }, run: [3], rest: [0], spar: [5] },
   fightCamp: { on: false, start: null },
   jumpBudget: 250, gymJumps: 140,

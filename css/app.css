@@ -434,3 +434,37 @@ table.mini th { color: var(--dim); font-weight: 600; }
 @media (orientation: landscape) and (max-height: 500px) { .fr-clock { font-size: 26px; } .fr-key { display: none; } }
 /* on a phone held upright the title and phase lines fill the top: the demo's call sits just under them, above the heads */
 @media (max-aspect-ratio: 1/1) { .player.demo .p-call { top: calc(13% + env(safe-area-inset-top, 0px)); } }
+
+/* ---- TV (phone mirrored to the TV): menus stay the phone's; inside a task the layout is for the TV ---- */
+.rotate-tip { display: none; }
+@media (orientation: portrait) {
+  body.mirror.task .rotate-tip { display: grid; gap: 2px; justify-items: center; position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 70px); transform: translateX(-50%);
+    z-index: 70; pointer-events: none; padding: 10px 18px; border-radius: 14px; background: rgba(10, 12, 16, .88); border: 1px solid var(--gold); color: var(--text);
+    font-size: 15px; text-align: center; white-space: nowrap; animation: tipfade 11s ease forwards; }
+  body.mirror.task .rotate-tip b { font-size: 18px; color: var(--gold); }
+}
+@keyframes tipfade { 0%, 88% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+@media (orientation: landscape) {
+  /* read from across the room: everything the boxer needs is sized by the screen height */
+  body.mirror.task .p-title { font-size: clamp(14px, 4.2vh, 30px); max-width: 42vw; }
+  body.mirror.task .p-title b { font-size: clamp(15px, 4.8vh, 34px); }
+  body.mirror.task .p-clock .t { font-size: clamp(30px, 12vh, 96px); }
+  body.mirror.task .p-clock .r { font-size: clamp(12px, 3.8vh, 28px); }
+  body.mirror.task .p-call { font-size: clamp(36px, 15vh, 150px); top: 5%; }
+  body.mirror.task .player.demo .p-call { font-size: clamp(28px, 10vh, 110px); }
+  body.mirror.task .p-call.k-info, body.mirror.task .p-call.k-rhythm { font-size: clamp(22px, 8vh, 90px); }
+  body.mirror.task .p-sub { display: block; font-size: clamp(16px, 5vh, 38px); bottom: 14vh; }
+  body.mirror.task .p-phase { font-size: clamp(12px, 3.6vh, 26px); top: calc(max(10px, env(safe-area-inset-top)) + 11vh); }
+  body.mirror.task .rr-clock { font-size: clamp(64px, 30vh, 260px); }
+  body.mirror.task .rr-call { font-size: clamp(36px, 15vh, 160px); }
+  body.mirror.task .rr-top, body.mirror.task .fr-title, body.mirror.task .mr-top { font-size: clamp(15px, 4.4vh, 30px); }
+  body.mirror.task .fr-clock { font-size: clamp(34px, 11vh, 90px); }
+  body.mirror.task .fr-call { font-size: clamp(26px, 10vh, 110px); }
+  body.mirror.task .mr-text { font-size: clamp(18px, 6vh, 44px); max-width: 80vw; }
+  body.mirror.task .mr-word { font-size: clamp(44px, 18vh, 160px); }
+  body.mirror.task .st-cap { font-size: clamp(22px, 8vh, 70px); }
+}
+body.mirror.task .p-bar, body.mirror.task .rr-bar, body.mirror.task .mr-bar, body.mirror.task .st-bar { transition: opacity .5s ease; }
+/* untouched for a few seconds: the buttons fade off the TV picture (any touch brings them back) */
+body.mirror.task.idle .player:not(:has(.p-center:not(.hidden))) .p-bar,
+body.mirror.task.idle .rounds-run:not(.paused) .rr-bar { opacity: 0; pointer-events: none; }

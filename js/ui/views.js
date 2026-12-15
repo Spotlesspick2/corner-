@@ -678,7 +678,8 @@ export function viewSettings() {
   el.append(range('cueMax', 'Cues: longest gap', 15, 60, 1, (v) => v + ' s'));
   el.append(range('bpm', 'Metronome BPM', 60, 200, 1, (v) => v + ''));
   el.append(h('h2', null, 'Screen'));
-  el.append(select('display', 'Display mode', [['auto', 'Automatic'], ['phone', 'Phone'], ['tv', 'TV (big screen, remote/keyboard)'], ['audio', 'Audio only (screen off / pocket)']]));
+  el.append(select('display', 'Phone or TV', [['phone', 'Phone'], ['mirror', 'TV (phone mirrored to the TV)'], ['tv', 'TV browser (app open on the TV or a laptop)'], ['auto', 'Automatic'], ['audio', 'Audio only (screen off / pocket)']]));
+  el.append(h('p', { class: 'muted small' }, 'TV: menus stay exactly like the phone. As soon as you start a drill, sparring or any session the screen switches to a TV layout: big calls and clock, the buttons fade when you are not touching the phone (tap anywhere to bring them back). Turn the phone sideways to fill the TV (rotation lock off in Control Centre).'));
   el.append(toggle('lowPower', 'Low-power graphics', 'Flat 2D figures, fewer effects: smoother on older phones'));
   const gc = h('input', { type: 'color', value: s.gloveColor, 'aria-label': 'Glove colour', style: { width: '64px', height: '40px', border: 0, background: 'none' } });
   gc.oninput = () => set('gloveColor', gc.value);
@@ -721,7 +722,36 @@ export function displayMode() {
   return 'phone';
 }
 export function applyDisplay() {
-  document.body.classList.toggle('tv', displayMode() === 'tv');
+  const m = displayMode();
+  document.body.classList.toggle('tv', m === 'tv');
+  document.body.classList.toggle('mirror', m === 'mirror');
+  watchTasks();
+}
+
+// A task (drill, sparring, Learn first, perfect form, rounds, footwork, Mind & Calm) is open: body.task.
+// With the phone mirrored to a TV, that switches the layout to the TV one; menus stay the phone's.
+const TASKS = '.player, .studio, .feet-run, .rounds-run, .mind-run';
+let taskWatch = null;
+function watchTasks() {
+  if (taskWatch) return;
+  const body = document.body;
+  const tip = h('div', { class: 'rotate-tip', 'aria-hidden': 'true' }, h('b', null, '\u21bb Turn your phone sideways'), h('span', null, 'to fill the TV'));
+  body.append(tip);
+  let idle = 0;
+  const wake = () => {
+    body.classList.remove('idle');
+    clearTimeout(idle);
+    // on the TV the buttons fade after a few seconds without a touch; any touch brings them back
+    idle = setTimeout(() => { if (body.classList.contains('mirror') && body.classList.contains('task')) body.classList.add('idle'); }, 4500);
+  };
+  const update = () => {
+    const on = !!document.querySelector(TASKS);
+    if (on !== body.classList.contains('task')) { body.classList.toggle('task', on); if (on) wake(); else body.classList.remove('idle'); }
+  };
+  taskWatch = new MutationObserver(update);
+  taskWatch.observe(body, { childList: true });
+  for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, wake, { passive: true, capture: true });
+  update();
 }
 
 export function viewNotFound() {
