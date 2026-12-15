@@ -1,7 +1,7 @@
 // Rendering for the player: 3D stage (WebGL) with a 2D overlay for mitt numbers, demo arrows and
 // floor arrows. Falls back to the flat 2D renderer for low-power mode or when WebGL is missing.
 import { Stage3D, webglAvailable } from '../engine/render3d.js';
-import { renderFP, renderSide, drawArrows, drawFloorArrows } from '../engine/render.js';
+import { renderFP, renderSide, drawArrows, drawFloorArrows, drawLegend } from '../engine/render.js';
 import { jointsAt } from '../engine/choreo.js';
 
 export class View {
@@ -95,11 +95,42 @@ export class View {
     const c = this.ctx2;
     if (this.use3d) {
       const r = this.stage.renderSide(sc, t, { coachStyle: o.coachStyle, meStyle: o.meStyle, mirror: o.mirror, mouth: o.mouth });
-      if (o.arrows) drawArrows(c, r.projector, sc, t, {});
+      this.teach(sc, t, r.projector, o);
       this.mittLabels(sc, t, jointsAt(sc.coach, t), r.projector, true);
     } else {
       renderSide(c, this.vp(), sc, t, { coachStyle: o.coachStyle, meStyle: o.meStyle, mirror: o.mirror, arrows: o.arrows, lowPower: this.lowPower });
     }
+  }
+
+  // The demo from the coach's eyes (o.angle 'coach') or from a free camera angle ('front', 'behind')
+  angle(sc, t, o) {
+    if (!this.use3d) return this.side(sc, t, o);
+    if (!this.gate(this.stage.stylesFor(o))) return;
+    this.resize();
+    this.clear2();
+    let r;
+    if (o.angle === 'coach') r = this.stage.renderEye(sc, t, { coachStyle: o.coachStyle, meStyle: o.meStyle, mirror: o.mirror, mouth: o.mouth });
+    else {
+      const ang = o.angle === 'behind' ? Math.PI * 0.86 : -0.62; // behind my rear shoulder, or front three-quarter
+      r = this.stage.renderCam(sc, t, { coachStyle: o.coachStyle, meStyle: o.meStyle, mirror: o.mirror, mouth: o.mouth, angle: ang, dist: 330, height: 150, lookY: 112, focus: 0.45, fitH: 210, fitW: 250 });
+    }
+    this.teach(sc, t, r.projector, o, o.angle === 'coach');
+  }
+  // teaching arrows on the bodies, their names in a strip above the heads (never on the boxer himself)
+  teach(sc, t, proj, o, low = false) {
+    if (!o.arrows) return;
+    const legend = [];
+    drawArrows(this.ctx2, proj, sc, t, { legend });
+    if (!legend.length) return;
+    const W = this.w, H = this.h;
+    let y;
+    if (low) y = H * 0.8;
+    else {
+      const m = sc.me.rootAt(t), k = sc.coach.rootAt(t);
+      const p = proj.project([(m.x + k.x) / 2, 228, (m.z + k.z) / 2]);
+      y = Math.max(H * 0.17, Math.min(H * 0.45, p ? p.y : H * 0.2));
+    }
+    drawLegend(this.ctx2, legend, W / 2, y, Math.max(12, Math.min(18, Math.round(W / 30))));
   }
 
   // Number badges on the lit mitts (3D view)

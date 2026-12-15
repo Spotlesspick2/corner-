@@ -384,13 +384,21 @@ export function renderSide(ctx, vp, sc, t, opts = {}) {
 
 const ARROW_COL = { hand: '#ffd65a', guard: '#5ee08a', hips: '#4fd1ff', pivotfoot: '#ffffff', feet: '#ffffff', head: '#ff9f43', attack: '#ff4d4d', label: '#ffd65a' };
 
+// opts.legend (an array): the labels go into it instead of being written on the bodies, so a caption strip
+// can show them out of the way of the boxer
 export function drawArrows(ctx, cam, sc, t, opts = {}) {
   const fontPx = Math.max(11, Math.round(cam.scale * 7));
-  for (const ar of sc.arrows) {
-    if (t < ar.t0 || t > ar.t1) continue;
-    const track = ar.actor === 'coach' ? sc.coach : sc.me;
-    const col = ARROW_COL[ar.kind] || '#fff';
-    const alpha = clamp((ar.t1 - t) / 0.2, 0, 1);
+  for (const ar0 of sc.arrows) {
+    if (t < ar0.t0 || t > ar0.t1) continue;
+    const track = ar0.actor === 'coach' ? sc.coach : sc.me;
+    const col = ARROW_COL[ar0.kind] || '#fff';
+    const alpha = clamp((ar0.t1 - t) / 0.2, 0, 1);
+    let ar = ar0;
+    if (opts.legend) {
+      if (ar0.label && !opts.legend.some((x) => x.label === ar0.label)) opts.legend.push({ label: ar0.label, col, alpha });
+      if (ar0.kind === 'label') continue;
+      ar = { ...ar0, label: null };
+    }
     ctx.globalAlpha = alpha;
     if (ar.kind === 'hips' || ar.kind === 'pivotfoot') {
       const { pose, root } = track.poseAt(t);
@@ -427,6 +435,30 @@ export function drawArrows(ctx, cam, sc, t, opts = {}) {
     }
     ctx.globalAlpha = 1;
   }
+}
+
+// The labels of the arrows on screen, as coloured chips in a row at (x, y), out of the way of the bodies
+export function drawLegend(ctx, legend, x, y, fontPx = 13, align = 'center') {
+  if (!legend.length) return;
+  ctx.save();
+  ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
+  const pad = 8, gap = 6, h = fontPx * 1.7;
+  const ws = legend.map((l) => ctx.measureText(l.label).width + pad * 2 + 12);
+  const total = ws.reduce((a, b) => a + b, 0) + gap * (legend.length - 1);
+  let cx = align === 'center' ? x - total / 2 : x;
+  legend.forEach((l, i) => {
+    ctx.globalAlpha = l.alpha ?? 1;
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(cx, y - h / 2, ws[i], h, h / 2); else ctx.rect(cx, y - h / 2, ws[i], h);
+    ctx.fill();
+    ctx.fillStyle = l.col;
+    ctx.beginPath(); ctx.arc(cx + pad + 4, y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(l.label, cx + pad + 12, y + 1);
+    cx += ws[i] + gap;
+  });
+  ctx.restore();
 }
 
 // Draw a single static character (for cards, scouting freeze-frames, conditioning demos)

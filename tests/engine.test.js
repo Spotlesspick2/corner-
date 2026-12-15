@@ -53,3 +53,38 @@ test('catch hand Auto follows the guard: long guard lead, Philly rear, high guar
   assert.equal(catchLeadFor('rear', 'long'), false);
   assert.equal(catchLeadFor('lead', 'philly'), true);
 });
+
+test('rolls: his hook really passes over the rolling head, which is at its lowest as it goes over', async () => {
+  const { parseSequence } = await import('../js/core/notation.js');
+  const loc = (root, p) => { const dx = p[0] - root.x, dz = p[2] - root.z, c = Math.cos(root.rot), s = Math.sin(root.rot); return [dx * c - dz * s, p[1], dx * s + dz * c]; };
+  for (const seq of ['C: 3 → roll', 'C: 4 → roll', 'C: 3-4 → roll, roll → 2-3', 'C: 3 → roll out left → 3-2', 'C: 4-3 → roll, roll out left → 3-2']) {
+    const sc = createScene({ guard: 'high' });
+    scheduleRep(sc, parseSequence(seq).beats, 1, { reaction: 0.6 });
+    const guardHead = jointsAt(sc.me, 0.9).head[1];
+    for (const m of sc.fp.filter((f) => f.kind === 'def')) {
+      let prev = null, crossed = null;
+      for (let dt = -0.15; dt <= 0.2; dt += 0.01) {
+        const t = m.tImpact + dt;
+        const co = jointsAt(sc.coach, t), root = sc.coach.rootAt(t);
+        const g = loc(root, m.attackHand === 'lh' ? co.lHand : co.rHand), h = loc(root, jointsAt(sc.me, t).head);
+        const lat = g[0] - h[0];
+        if (prev !== null && !crossed && Math.sign(lat) !== Math.sign(prev)) crossed = { up: g[1] - h[1], depth: g[2] - h[2], headY: h[1], dt };
+        prev = lat;
+      }
+      assert.ok(crossed, `${seq} ${m.punch}: the glove never crosses the head`);
+      assert.ok(crossed.up > 10, `${seq} ${m.punch}: glove only ${crossed.up.toFixed(0)} cm above the head`);
+      assert.ok(Math.abs(crossed.depth) < 22, `${seq} ${m.punch}: glove ${crossed.depth.toFixed(0)} cm off the head's depth`);
+      assert.ok(crossed.headY < guardHead - 15, `${seq} ${m.punch}: head only down to ${crossed.headY.toFixed(0)} from ${guardHead.toFixed(0)}`);
+      assert.ok(Math.abs(crossed.dt) < 0.08, `${seq} ${m.punch}: crosses ${crossed.dt.toFixed(2)} s from the bottom of the roll`);
+    }
+  }
+});
+
+test('pads: the holder rests his pads between combos and brings them up as the cue', async () => {
+  const { parseSequence } = await import('../js/core/notation.js');
+  const sc = createScene({ guard: 'high' });
+  const end = scheduleRep(sc, parseSequence('1-2').beats, 1.5, { reaction: 0.6 });
+  const y = (t) => Math.min(jointsAt(sc.coach, t).lHand[1], jointsAt(sc.coach, t).rHand[1]);
+  assert.ok(y(1.5) - y(0.4) > 12, `pads up ${y(1.5).toFixed(0)} vs rest ${y(0.4).toFixed(0)}`);
+  assert.ok(y(end + 1.2) < y(1.5) - 10, 'pads down again after the combo');
+});

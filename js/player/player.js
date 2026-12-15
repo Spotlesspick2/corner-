@@ -23,6 +23,9 @@ import { View } from './view.js';
 import { displayMode } from '../ui/views.js';
 
 const DEMO_SLOW = 0.35;
+// Learn-first camera: Auto (side-on, then the coach's eyes), or one angle throughout
+const ANGLES = ['auto', 'side', 'coach', 'front', 'behind'];
+const ANGLE_NAMES = { auto: 'Auto', side: 'Side', coach: "Coach's eyes", front: 'Front', behind: 'Behind me' };
 
 export class Player {
   constructor(opts) {
@@ -203,7 +206,9 @@ export class Player {
   render() {
     const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
     const mouth = this.o.figure || this.figureSilent ? 0 : mouthShape(this.coach && this.coach.id);
-    if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
+    const ang = this.phase === 'demo' ? this.demoAngle() : 'side';
+    if (this.camMode === 'side' && ang !== 'side') this.view.angle(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth, angle: ang });
+    else if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
     else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null, coachShift: this.ghost && !this.pinMe ? this.coachFollow() : null });
   }
   dispatch() {
@@ -273,15 +278,38 @@ export class Player {
     }
     this.slowStart = t;
     for (const beats of alts) { t = scheduleRep(this.sc, beats, t + 0.3, { pace: 'medium', reaction: 0.7, arrows: true, speakCombos: false }); t += 0.6; }
+    // then once more at full speed through the coach's eyes: what it looks like coming at you
+    this.eyeStart = t + 0.3;
+    for (const beats of alts.slice(0, 2)) { t = scheduleRep(this.sc, beats, t + 0.5, { pace: l.pace, reaction: 0.6, speakCombos: false, labelsOff: true }); t += 0.5; }
     this.sc.speech = this.sc.speech.filter((s) => s.t < this.slowStart);
     this.demoEnd = t + 0.4;
     this.title(l.name, 'Demo');
     this.phaseEl.textContent = slowOnly ? 'Slow motion' : 'Demo · full speed';
-    this.setBar([['Skip ▸▸', () => this.endDemo(), 'skip'], ['Replay', () => this.startDemo({ slowOnly: false, after })], ['Perfect form', () => { location.hash = '#/form/' + l.id; }], ['✕', () => this.close('exit')]]);
+    this.demoBar = () => this.setBar([['Skip ▸▸', () => this.endDemo(), 'skip'], ['Replay', () => this.startDemo({ slowOnly: false, after })],
+      ['View: ' + ANGLE_NAMES[this.demoAngleSet()], () => { const i = ANGLES.indexOf(this.demoAngleSet()); S.setSetting('demoAngle', ANGLES[(i + 1) % ANGLES.length]); this.demoBar(); }],
+      ['Perfect form', () => { location.hash = '#/form/' + l.id; }], ['✕', () => this.close('exit')]]);
+    this.demoBar();
+    this.eyeSaid = false;
     this.say(slowOnly ? `${l.name}. Slow motion.` : `${l.name}. Watch it at full speed, then in slow motion.`, 'info');
     this.slowSaid = slowOnly;
   }
+  demoAngleSet() { return ANGLES.includes(this.s.demoAngle) ? this.s.demoAngle : 'auto'; }
+  // the camera for the demo right now: Auto runs side-on, then the coach's eyes for the last reps
+  demoAngle() {
+    const a = this.demoAngleSet();
+    if (a !== 'auto') return a;
+    return this.eyeStart != null && this.st >= this.eyeStart - 0.15 ? 'coach' : 'side';
+  }
   updateDemo() {
+    const eye = this.eyeStart != null && this.st >= this.eyeStart - 0.15;
+    if (eye) {
+      this.speed = 1; this.arrowsOn = false; this.slowEl.classList.add('hidden');
+      this.phaseEl.textContent = this.demoAngle() === 'coach' ? "The coach's eyes · what it looks like coming at you" : 'Full speed again';
+      if (!this.eyeSaid) { this.eyeSaid = true; if (this.demoAngle() === 'coach') this.say("Now from the coach's side. This is what it looks like coming at you.", 'info'); }
+      this.clock('', '');
+      if (this.st >= this.demoEnd) this.endDemo();
+      return;
+    }
     const slow = this.st >= this.slowStart - 0.25;
     this.speed = slow ? DEMO_SLOW : 1;
     this.arrowsOn = slow;

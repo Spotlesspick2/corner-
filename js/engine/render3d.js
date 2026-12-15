@@ -950,6 +950,8 @@ export class Stage3D {
     const coach = this.person('coach', o.coachStyle);
     mouthTo(coach, o.mouth);
     coach.setVisible(true);
+    if (coach.setHeadVisible) coach.setHeadVisible(true);
+    this._ringClear(null);
     let cs = sc.coach.poseAt(t);
     // camera tracking: the coach keeps square in front of where I really am, stepping it like a person
     if (o.coachShift) cs = shiftActor(sc.coach, cs, t, o.coachShift);
@@ -1061,6 +1063,7 @@ export class Stage3D {
     const me = this.person('me', o.meStyle);
     coach.setVisible(true); me.setVisible(true);
     if (me.setHeadVisible) me.setHeadVisible(true);
+    if (coach.setHeadVisible) coach.setHeadVisible(true);
     if (this.myArms) this.myArms.group.visible = false;
     const cs = sc.coach.poseAt(t), ms = sc.me.poseAt(t);
     let cJ = toWorld(localJoints(cs.pose), cs.root);
@@ -1091,6 +1094,7 @@ export class Stage3D {
     this.camera.position.set(camPos[0], camPos[1], camPos[2]);
     this.camera.lookAt(look[0], look[1], look[2]);
     this.camera.updateMatrixWorld();
+    this._ringClear(camPos, look);
     this._placeLight(look[0], look[2], camPos);
     this._render();
     const proj = this.projector(mirror);
@@ -1110,6 +1114,7 @@ export class Stage3D {
     const me = this.person('me', o.meStyle);
     me.setVisible(true);
     if (me.setHeadVisible) me.setHeadVisible(true);
+    if (coach.setHeadVisible) coach.setHeadVisible(true);
     if (this.myArms) this.myArms.group.visible = false;
     const cs = sc.coach.poseAt(t), ms = sc.me.poseAt(t);
     let cJ = toWorld(localJoints(cs.pose), cs.root);
@@ -1143,12 +1148,83 @@ export class Stage3D {
     this.camera.position.set(camPos[0], camPos[1], camPos[2]);
     this.camera.lookAt(look[0], look[1], look[2]);
     this.camera.updateMatrixWorld();
+    this._ringClear(camPos, look);
     this._placeLight(look[0], look[2], camPos);
     this._render();
     const proj = this.projector(mirror);
     proj.kind = 'side';
     proj.scale = (this.h / 2) / (d3 * Math.tan(this.camera.fov * Math.PI / 360));
     return { projector: proj, mirror, meJ: rawM, coachJ: rawC };
+  }
+
+  // THE COACH'S EYES: what the pad man (or an opponent) sees as the punches come at him. His own head is
+  // hidden; his mitts and arms frame the bottom of the view the way they would for him. The view is steadied
+  // the way eyes steady themselves, so his bounce doesn't shake it.
+  renderEye(sc, t, o = {}) {
+    const mirror = !!o.mirror;
+    const coach = this.person('coach', o.coachStyle);
+    mouthTo(coach, o.mouth);
+    const me = this.person('me', o.meStyle);
+    coach.setVisible(true); me.setVisible(true);
+    coach.setOpacity && coach.setOpacity(1);
+    if (me.setHeadVisible) me.setHeadVisible(true);
+    if (coach.setHeadVisible) coach.setHeadVisible(false);
+    if (this.myArms) this.myArms.group.visible = false;
+    this._ringClear(null);
+    const cs = sc.coach.poseAt(t), ms = sc.me.poseAt(t);
+    let cJ = toWorld(localJoints(cs.pose), cs.root);
+    let mJ = toWorld(localJoints(ms.pose), ms.root);
+    const rawC = cJ, rawM = mJ;
+    const hd = rawC.head, tg = rawM.head;
+    const dir = norm3([tg[0] - hd[0], 0, tg[2] - hd[2]]);
+    let eye = [hd[0] + dir[0] * 9, hd[1] + 3, hd[2] + dir[2] * 9];
+    let look = [tg[0], tg[1] - 30, tg[2]];
+    const k = this._eyeT != null && t > this._eyeT && t - this._eyeT < 0.25 ? 1 - Math.exp(-(t - this._eyeT) / 0.09) : 1;
+    this._eyeT = t;
+    if (this._eyeP && k < 1) { eye = lerp3(this._eyeP, eye, k); look = lerp3(this._eyeL, look, Math.min(1, k * 0.8)); }
+    this._eyeP = eye; this._eyeL = look;
+    let camPos = eye, lk = look;
+    if (mirror) {
+      cJ = mirrorJ(cJ); mJ = mirrorJ(mJ);
+      camPos = [-camPos[0], camPos[1], camPos[2]]; lk = [-lk[0], lk[1], lk[2]];
+    }
+    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head);
+    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head);
+    const aspect = this.w / this.h;
+    this.camera.fov = o.fov || (aspect < 0.8 ? 78 : aspect < 1.3 ? 68 : 58);
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(camPos[0], camPos[1], camPos[2]);
+    this.camera.lookAt(lk[0], lk[1], lk[2]);
+    this.camera.updateMatrixWorld();
+    this._placeLight(lk[0], lk[2], camPos);
+    this._render();
+    const proj = this.projector(mirror);
+    proj.kind = 'eye';
+    const d = Math.hypot(lk[0] - camPos[0], lk[1] - camPos[1], lk[2] - camPos[2]);
+    proj.scale = (this.h / 2) / (d * Math.tan(this.camera.fov * Math.PI / 360));
+    return { projector: proj, mirror, meJ: rawM, coachJ: rawC };
+  }
+
+  // whatever of the ring stands between the camera and the boxers is hidden: the near ropes and their ties,
+  // and the corner posts on the camera's half (a demo camera outside the ropes looks straight in)
+  _ringClear(camPos, look) {
+    if (this._ringEnv !== this.env) {
+      this._ringEnv = this.env; this._ring = null;
+      if (this.env) this.env.traverse((ob) => { if (ob.userData && ob.userData.ring) this._ring = ob.userData.ring; });
+    }
+    const R = this._ring;
+    if (!R) return;
+    for (const sd of R.sides) {
+      let show = true;
+      if (camPos && sd.mid) show = (camPos[0] - sd.mid[0]) * sd.mid[0] + (camPos[2] - sd.mid[1]) * sd.mid[1] < 0;
+      for (const ob of sd) ob.visible = show;
+    }
+    for (const c of R.corners) {
+      let show = true;
+      if (camPos) show = (c.x - look[0]) * (camPos[0] - look[0]) + (c.z - look[2]) * (camPos[2] - look[2]) < 0;
+      c.obj.visible = show;
+    }
   }
 
   // a single figure (conditioning demos, freeze-frames)

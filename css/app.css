@@ -432,3 +432,5 @@ table.mini th { color: var(--dim); font-weight: 600; }
 .fw-seq { font-weight: 800; color: var(--gold); letter-spacing: .02em; }
 .fw-keys { padding-left: 20px; } .fw-keys li { margin: 4px 0; }
 @media (orientation: landscape) and (max-height: 500px) { .fr-clock { font-size: 26px; } .fr-key { display: none; } }
+/* on a phone held upright the title and phase lines fill the top: the demo's call sits just under them, above the heads */
+@media (max-aspect-ratio: 1/1) { .player.demo .p-call { top: calc(13% + env(safe-area-inset-top, 0px)); } }

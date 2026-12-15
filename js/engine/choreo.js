@@ -13,6 +13,8 @@ import { speakCombo, defenceCall, moveCall, feintCall, simName } from '../core/n
 // uppercuts the holder steps in by CLOSE_STEP, the way real pad men work the range.
 export const RANGE = { pad: 142, out: 200, in: 96 };
 export const CLOSE_STEP = 18;
+// how close (root to root) the pad man comes to throw a hook that really goes over a rolling head
+const ROLL_RANGE = 108; // (his right hook, from the back shoulder, needs 10 cm more)
 
 export const PACES = {
   slow: { gap: 0.46, step: 0.55, lead: 0.8, counterLead: 0.38, repGap: [1.6, 2.2] },
@@ -68,9 +70,11 @@ export function createScene(opts = {}) {
   DEF_OPTS.catchLead = catchLeadFor(DEF_OPTS.catchMode, myGuard, 0);
   const me = new Track(guardPose(myGuard), opts.myRoot || { x: 0, z: RANGE.pad, rot: Math.PI }, { bounce: opts.myBounce ?? 1.6, phase: 0.27, bounceHz: opts.bounceHz || 1.25, rhythm: opts.myRhythm || null });
   const coachBase = opts.coachBase || 'holder';
-  const coach = new Track(opts.coachPose || guardPose(coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 1.9, bounceHz: opts.bounceHz || 1.1, rhythm: opts.coachRhythm || (coachBase === 'holder' ? RHYTHMS.holder : null) });
+  // a pad man rests his pads between combos and brings them up when he wants one (padsUp keeps them up)
+  const restPads = coachBase === 'holder' && !opts.coachPose && !opts.padsUp;
+  const coach = new Track(opts.coachPose || guardPose(restPads ? 'holderRest' : coachBase), opts.coachRoot || { x: 0, z: 0, rot: 0 }, { bounce: 1.9, bounceHz: opts.bounceHz || 1.1, rhythm: opts.coachRhythm || (coachBase === 'holder' ? RHYTHMS.holder : null) });
   const sc = {
-    me, coach, myGuard, coachBase,
+    me, coach, myGuard, coachBase, restPads,
     calls: [], speech: [], sounds: [], fp: [], arrows: [], floor: [], marks: [],
     switched: false,
     range: RANGE.pad,
@@ -241,6 +245,13 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
   let followEnd = -1; // when the holder has finished turning to my new angle
 
   const comboOfStep = (idx) => beats.filter((x) => x.step === idx && x.type === 'hit').map((x) => x.punch);
+  // Pads up: he brings both mitts up to ready as he calls it (that's the boxer's cue), holds them there through
+  // the exchange and lets them down again after it. Hands only, so where he presents each mitt is unchanged.
+  let padsUp = null;
+  if (sc.restPads) {
+    const R = GUARD_POSES.holder;
+    padsUp = coach.add({ t0: t0 - 0.5, rise: 0.34, hold: 0, fall: 0.6, pose: { lh: R.lh, rh: R.rh, lElb: R.lElb, rElb: R.rElb }, ease: 'smooth', tag: 'padsUp' });
+  }
 
   beats.forEach((b, i) => {
     const newStep = b.step !== prevStep;
@@ -355,8 +366,11 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       const prev = beats[i - 1];
       const chained = prev && (prev.type === 'incoming' || prev.type === 'sim') && prev.step === b.step;
       let tStart, tImpact;
+      const rolling = !!(b.defence && /^roll/.test(b.defence) && !b.short && !ghost);
       if (chained) {
-        tImpact = lastImpact + Math.max(0.3, pc.gap + 0.05);
+        // a double roll needs the time for two U's: down and across, then back under the other way
+        const reRoll = rolling && /^roll/.test(prev.defence || '');
+        tImpact = lastImpact + Math.max(reRoll ? 0.52 : 0.3, pc.gap + 0.05);
         tStart = Math.max(lastStart + 0.12, tImpact - reaction * 0.75);
       } else if (b.short && prev && prev.type === 'move' && sc.lastMove && sc.lastMove.i === i - 1) {
         // he fires back the moment my combo ends: the punch is already on its way while I step out,
@@ -387,6 +401,19 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const d = Math.max(0, Math.min(46, dist - RANGE.pad + 18));
         coach.moveRoot(tImpact - 0.3, 0.3, { x: cr.x + cf[0] * d, z: cr.z + cf[1] * d, rot: cr.rot });
       }
+      // Rolling: the pad man throws it for real, at head height, and steps in to do it, so the glove sweeps
+      // through where my head was and over it as I go under (from pad range his arm can't reach).
+      if (rolling) {
+        const cr = coach.rootAt(tStart);
+        const myR = me.rootAt(tImpact);
+        const dIn = Math.max(0, Math.min(38, Math.hypot(myR.x - cr.x, myR.z - cr.z) - ROLL_RANGE + (b.punch[0] === '4' ? 10 : 0)));
+        if (dIn > 3) {
+          const cf = fwdOf(cr.rot);
+          const ts = Math.max(tStart - 0.06, tImpact - 0.4);
+          coach.moveRoot(ts, Math.min(0.3, tImpact - 0.06 - ts), { x: cr.x + cf[0] * dIn, z: cr.z + cf[1] * dIn, rot: cr.rot }, { lift: 5 });
+          sc.rollIn = (sc.rollIn || 0) + dIn;
+        }
+      }
       // aim: my head (or body) as it is when he starts the punch
       const myJ = jointsAt(me, tStart);
       let aimW = myJ.head;
@@ -399,12 +426,30 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       // the mitt stops at the surface, not at the centre of my head; a straight that I catch, parry or block
       // is met by my glove out in front of my face, so the pad man punches into the glove, not past it
       const atGlove = b.defence && !isHook(b.punch) && /^(catch|parry|block|elbow|forearm)$/.test(b.defence);
-      aim = [aim[0], aim[1], aim[2] - (atGlove ? 33 : 12)];
+      // he throws it where my head is in my guard (not where it is half way through the last roll)
+      const aimHead = worldToLocal(cRoot, rolling ? toWorld(localJoints(myGuardPose(sc)), me.rootAt(tImpact)).head : myJ.head);
+      if (rolling && !isHook(b.punch)) aim = [aimHead[0], aimHead[1] + 2, aimHead[2] + 2]; // a straight goes over the top
+      else if (!rolling) aim = [aim[0], aim[1], aim[2] - (atGlove ? 33 : 12)];
       const ap = attackPose(b.punch, aim);
+      if (rolling && isHook(b.punch)) {
+        // A hook that misses: the glove travels on a circle round his body. It is deepest as it crosses where my
+        // head was (just above it now), then carries on across and comes back in towards his own far shoulder,
+        // so it never comes back through the head that is rising on the far side.
+        const hk = ap.hand, sx = hk === 'lh' ? 1 : -1;
+        const from = coachWindPose(b.punch)[hk];
+        const cross = [aimHead[0], aimHead[1] - 1, aimHead[2] + (hk === 'rh' ? 11 : 3)]; // the rear hook comes from further
+        const end = [aimHead[0] - sx * 34, aimHead[1] - 5, aimHead[2] - 30];
+        const at = 0.8; // how far the eased blend has got at mid-swing
+        const mid = [from[0] + (end[0] - from[0]) * at, from[1] + (end[1] - from[1]) * at, from[2] + (end[2] - from[2]) * at];
+        ap.pose = { ...ap.pose, [hk]: end };
+        ap.arc = { [hk]: [cross[0] - mid[0], cross[1] - mid[1], cross[2] - mid[2]] };
+      }
       const strike = isHook(b.punch) ? 0.2 : isUpper(b.punch) ? 0.19 : 0.16;
+      // a roll is met by a punch that misses: it is still travelling at the moment it passes over the head
+      const late = rolling ? strike * 0.1 : 0;
       const windDur = Math.max(0.06, Math.min(0.14, tImpact - strike - tStart));
       coach.add({ t0: tStart, rise: windDur, hold: Math.max(0, tImpact - strike - tStart - windDur), fall: strike, pose: coachWindPose(b.punch), ease: 'smooth', tag: 'wind' });
-      coach.add({ t0: tImpact - strike, rise: strike, hold: 0.06, fall: 0.24, pose: ap.pose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
+      coach.add({ t0: tImpact - strike + late, rise: strike, hold: rolling ? 0.03 : 0.06, fall: rolling ? 0.3 : 0.24, pose: ap.pose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
       const side = ap.hand[0];
       // the red warning on his mitt can be switched off in Settings: then you read his shoulders and hands
       if (!opts.noRed) {
@@ -438,8 +483,10 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           const dp = defencePose(g, d, b.punch);
           const pose = sc.switched ? mirrorPartial(dp.pose) : dp.pose;
           const arc = dp.arc ? (sc.switched ? mirrorPartial(dp.arc) : dp.arc) : null;
-          const rise = d.startsWith('roll') ? 0.26 : 0.18;
-          me.add({ t0: tImpact - rise, rise, hold: 0.12, fall: 0.22, pose, arc, ease: 'smooth', tag: 'defence', meta: { defence: d, punch: b.punch } });
+          // a roll is a U: the bottom of it (knees bent most, head lowest) is the moment the punch passes over
+          const rise = rolling ? 0.32 : d.startsWith('roll') ? 0.26 : 0.18;
+          const d0 = rolling ? tImpact - rise * 0.65 : tImpact - rise;
+          me.add({ t0: d0, rise, hold: 0.12, fall: 0.22, pose, arc, ease: 'smooth', tag: 'defence', meta: { defence: d, punch: b.punch } });
           if (d.startsWith('roll out')) {
             // the roll carries the feet: knees bend under the punch, the feet come out to his side as I rise,
             // and the coach turns to find me on the new angle (unless the next punch is already coming)
@@ -449,7 +496,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
             const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
             if (!chainedNext && !(next && next.type === 'move' && next.actor === 'me')) coachFollow(sc, mv0 + dur + 0.14, 0.42);
           }
-          sc.fp.push({ kind: 'def', defence: d, punch: b.punch, attackHand: ap.hand, catchHand: DEF_OPTS.catchLead ? 'l' : 'r', tImpact, t0: tImpact - rise, rise, hold: 0.12, fall: 0.22 });
+          sc.fp.push({ kind: 'def', defence: d, punch: b.punch, attackHand: ap.hand, catchHand: DEF_OPTS.catchLead ? 'l' : 'r', tImpact, t0: d0, rise, hold: 0.12, fall: 0.22 });
           if (['block', 'catch', 'elbow', 'forearm', 'shell', 'parry'].includes(d)) sound(sc, tImpact, 'hitMe', { power: d === 'parry' ? 0.35 : d === 'catch' ? 0.5 : 0.65 });
           else if (d === 'shoulder roll') sound(sc, tImpact, 'graze');
           if (arrows) {
@@ -457,6 +504,19 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
             else if (d === 'shoulder roll') sc.arrows.push({ kind: 'head', actor: 'me', joint: 'lSh', a: tImpact - rise, b: tImpact, t0: tImpact - rise, t1: tImpact + 0.6, label: 'SHOULDER' });
             else sc.arrows.push({ kind: 'hand', actor: 'me', joint: defHandJoint(d, b.punch, sc.switched), a: tImpact - rise, b: tImpact, t0: tImpact - rise, t1: tImpact + 0.6, label: 'HANDS' });
           }
+        }
+      }
+      if (sc.rollIn) {
+        // he steps back out to pad range once the hooks are done (a roll out already has him re-squaring)
+        const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
+        if (!chainedNext) {
+          if (!(d && d.startsWith('roll out'))) {
+            const ts = tImpact + 0.12;
+            const cr = coach.rootAt(ts);
+            const cf = fwdOf(cr.rot);
+            coach.moveRoot(ts, 0.3, { x: cr.x - cf[0] * sc.rollIn, z: cr.z - cf[1] * sc.rollIn, rot: cr.rot }, { lift: 5 });
+          }
+          sc.rollIn = 0;
         }
       }
       if (arrows) sc.arrows.push({ kind: 'attack', actor: 'coach', joint: ap.hand === 'lh' ? 'lHand' : 'rHand', a: tImpact - strike, b: tImpact, t0: tImpact - strike, t1: tImpact + 0.35, label: '' });
@@ -593,6 +653,11 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
     while (dr > Math.PI) dr -= 2 * Math.PI;
     while (dr < -Math.PI) dr += 2 * Math.PI;
     if (Math.hypot(home.x - c.x, home.z - c.z) > 12 || Math.abs(dr) > 0.15) t = Math.max(t, coachFollow(sc, ts, 0.42) - 0.1);
+  }
+  if (padsUp) {
+    // pads stay up until the exchange is over, then come down
+    padsUp.hold = Math.max(0, Math.max(t, lastLand + 0.35, lastImpact + 0.45) - padsUp.t0 - padsUp.rise);
+    padsUp.t1 = padsUp.t0 + padsUp.rise + padsUp.hold + padsUp.fall;
   }
   return t + 0.3;
 }

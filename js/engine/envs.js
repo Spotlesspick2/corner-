@@ -837,19 +837,27 @@ function buildRingInto(grp, B, low, o) {
   canvas.position.y = -3;
   canvas.receiveShadow = !low;
   grp.add(canvas);
-  // posts, turnbuckle cushions
+  // posts, turnbuckle cushions; each corner and each side of ropes is its own object, so a demo camera
+  // outside the ring can hide whatever stands between it and the boxers
+  const ring = { half: Hh, sides: [[], [], [], []], corners: [] };
+  grp.userData.ring = ring;
   const postM = std(low, { color: o.postColor, rough: 0.35, metal: 0.8 });
   const corners = o.corners;
   corners.forEach(([x, z, col]) => {
-    B.put(geo('cyl'), postM, [x * 1.035, RING.postH / 2 - 6, z * 1.035], [0, 0, 0], [5.5, RING.postH + 12, 5.5], { cast: true });
+    const cg = new THREE.Group();
+    const CB = new Batch();
+    CB.put(geo('cyl'), postM, [x * 1.035, RING.postH / 2 - 6, z * 1.035], [0, 0, 0], [5.5, RING.postH + 12, 5.5], { cast: true });
     const padM = std(low, { color: col, rough: 0.42, envI: 0.8 });
     const m = new THREE.Matrix4().compose(V(x * 0.995, 24, z * 0.995), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 4, 0)), V(1, 1.02, 1));
-    B.add(geo('pad'), padM, m, { cast: true });
+    CB.add(geo('pad'), padM, m, { cast: true });
     if (o.padStripe) {
       const sm = std(low, { color: o.padStripe, rough: 0.5 });
       const m2 = new THREE.Matrix4().compose(V(x * 0.995, 100, z * 0.995), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 4, 0)), V(1.04, 0.05, 1.04));
-      B.add(geo('pad'), sm, m2);
+      CB.add(geo('pad'), sm, m2);
     }
+    CB.build(cg);
+    grp.add(cg);
+    ring.corners.push({ x: x * 1.035, z: z * 1.035, obj: cg });
   });
   // ropes (with sag) and sleeve texture
   const sides = [[[-Hh, -Hh], [Hh, -Hh]], [[Hh, -Hh], [Hh, Hh]], [[Hh, Hh], [-Hh, Hh]], [[-Hh, Hh], [-Hh, -Hh]]];
@@ -857,7 +865,7 @@ function buildRingInto(grp, B, low, o) {
     const t = (o.ropeTex ? ropeTex(o.ropeTex) : ropeTex('sleeve')).clone();
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(o.ropeTex === 'braid' ? 70 : 4, 1); t.needsUpdate = true;
     const m = std(low, { color: o.ropeCols[i], map: t, rough: o.ropeTex === 'braid' ? 0.85 : 0.5, envI: 0.9 });
-    for (const [[x1, z1], [x2, z2]] of sides) {
+    for (const [si, [[x1, z1], [x2, z2]]] of sides.entries()) {
       const inset = 11;
       const dx = Math.sign(x2 - x1), dz = Math.sign(z2 - z1);
       const a = V(x1 + dx * inset, y, z1 + dz * inset), b = V(x2 - dx * inset, y, z2 - dz * inset);
@@ -865,15 +873,19 @@ function buildRingInto(grp, B, low, o) {
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, low ? 10 : 36, 2.3, low ? 6 : 10, false), m);
       tube.castShadow = !low;
       grp.add(tube);
+      ring.sides[si].push(tube);
     }
   });
   // rope ties (vertical straps at the thirds)
   const strapM = std(low, { color: o.strapColor, rough: 0.75, bump: weaveTex(), bumpScale: 0.3 });
-  for (const [[x1, z1], [x2, z2]] of sides) {
+  for (const [si, [[x1, z1], [x2, z2]]] of sides.entries()) {
+    const SB = new Batch(), sg = new THREE.Group();
     for (const u of [1 / 3, 2 / 3]) {
       const x = x1 + (x2 - x1) * u, z = z1 + (z2 - z1) * u;
-      B.put(geo('box'), strapM, [x, 82, z], [0, Math.atan2(x2 - x1, z2 - z1) + Math.PI / 2, 0], [6, 98, 1.2], { cast: true });
+      SB.put(geo('box'), strapM, [x, 82, z], [0, Math.atan2(x2 - x1, z2 - z1) + Math.PI / 2, 0], [6, 98, 1.2], { cast: true });
     }
+    SB.build(sg); grp.add(sg); ring.sides[si].push(sg);
+    ring.sides[si].mid = [(x1 + x2) / 2, (z1 + z2) / 2];
   }
   // contact shadow where the platform meets the floor
   const em = new THREE.MeshBasicMaterial({ color: '#000', alphaMap: edgeTex(), transparent: true, opacity: 0.65, depthWrite: false });

@@ -22,10 +22,13 @@ export const GUARD_POSES = {
   long: P({ yaw: 0.72, lean: 0.07, hip: [-4, 90.5, 0], head: [0, -3, 2], lh: [5, 148, 60], rh: [-14, 143, 19], lElb: 0, rElb: 0.02, lRoll: 1.1, rRoll: 0.4 }),
   // Cuban: relaxed, hands a little lower, more upright, ready to move.
   cuban: P({ yaw: 0.62, lean: 0.03, hip: [-4, 91, 0], head: [0, -2, 2], lh: [12, 131, 38], rh: [-14, 140, 20], lElb: 0.05, rElb: 0.05, lRoll: 0.4, rRoll: 0.4 }),
-  // Mitt holder's ready position: mitts up in front of his shoulders at chin height, chest width apart
-  // (centres ~36 cm), facing the boxer, elbows tucked to the ribs, so the boxer sees his face over them
-  // (coaching guides: "shoulder height, 10-15 cm in front of the shoulders", "not wide", elbows in)
-  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [16, 140, 30], rh: [-20, 140, 29], lElb: 0.2, rElb: 0.2 }),
+  // Mitt holder's ready position ("pads up": the sign he's ready for the combo): mitts up and forward at chest
+  // height, a little inside his shoulders, facing the boxer, elbows tucked to the ribs. The boxer sees his face,
+  // shoulders and chest over and outside them, so the shoulder that starts his punch is never hidden; each mitt
+  // only goes up to its spot as its punch is called.
+  holder: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.06, hip: [-3, 93, 0], lh: [11, 129, 34], rh: [-15, 129, 33], lElb: 0.15, rElb: 0.15 }),
+  // ...and between combos the pads are down and relaxed at his belt, the way a pad man rests his arms
+  holderRest: P({ yaw: 0.28, hipYaw: 0.38, lean: 0.04, hip: [-3, 93, 0], lh: [16, 112, 21], rh: [-20, 112, 20], lElb: 0.05, rElb: 0.05 }),
   neutral: P({ yaw: 0.15, hipYaw: 0.15, lean: 0.02, hip: [0, 93, 0], head: [0, 0, 0], lh: [20, 96, 10], rh: [-20, 96, 10], lf: [10, 0, 6], rf: [-10, 0, -6], lfa: 0.1, rfa: 0.1, lElb: 0.1, rElb: 0.1 }),
 };
 
