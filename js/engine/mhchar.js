@@ -720,7 +720,9 @@ export function buildMH(style, ctx) {
       g[v] = Math.min(yTop - p[1], gh);
     }
     const sh = shell(body, g, {
-      off: (p, gv) => (long ? 1.1 : 1.3) + (long ? 0 : 1.3 * sstep(BONES.thigh * 0.5 - 8, -1, -gv + 0)) * sstep(TJ.hip[1] - 4, TJ.hip[1] - 14, p[1]) + 0.5 * sstep(2.5, 0, gv),
+      // joggers hang loose off the seat and thighs, taper down the shin and gather at a snug cuff
+      off: (p, gv) => (long ? 1.25 + (0.9 + 1.6 * sstep(TJ.hip[1] - 50, TJ.hip[1] - 12, p[1])) * sstep(TJ.hip[1] + 6, TJ.hip[1] - 2, p[1]) - 1.2 * sstep(5, 1, gv)
+        : 1.3 + 1.3 * sstep(BONES.thigh * 0.5 - 8, -1, -gv + 0) * sstep(TJ.hip[1] - 4, TJ.hip[1] - 14, p[1]) + 0.5 * sstep(2.5, 0, gv)),
       smooth: 14, minOff: 0.9, hem: 0.9, edgeDist: (q) => q[1] < yTop - 3,
     });
     const base = lin(style.shorts || '#202020'), trim = lin(style.trim || '#f2f2f2');
@@ -730,9 +732,19 @@ export function buildMH(style, ctx) {
       let cc = fabric(p, base, 0.05);
       const gv = sh.g[v];
       // waistband (top 5 cm) and a thin trim at the leg hem
-      if (p[1] > yTop - 5.2) { cc = scl3(base, 0.8); if (p[1] > yTop - 5.2 && p[1] < yTop - 4.4) cc = trim; }
-      // side stripe
-      if (!long && Math.abs(p[2] - TJ.hip[2] + 1) < 1.1 && p[1] < yTop - 5.2) cc = mix3(cc, trim, 0.9);
+      if (p[1] > yTop - 5.2) {
+        cc = scl3(base, 0.8);
+        // competition trunks: a wide elastic waistband with two stripes round it
+        if (p[1] < yTop - 4.4 || (!long && p[1] > yTop - 2.3 && p[1] < yTop - 1.6)) cc = trim;
+      }
+      // side panel down the outside of each leg
+      if (!long && Math.abs(p[2] - TJ.hip[2] + 1) < 1.9 && p[1] < yTop - 5.2) cc = mix3(cc, trim, Math.abs(p[2] - TJ.hip[2] + 1) < 1.5 ? 0.9 : 0.45);
+      if (long) {
+        // joggers: ribbed cuffs at the ankles; track pants carry a stripe down the outside of each leg
+        if (gv < 3.2 && p[1] < 40) cc = scl3(cc, 0.78 + 0.08 * Math.sin(Math.atan2(p[2], p[0]) * 60));
+        const nx = sh.nrm[v * 3] * (p[0] >= 0 ? 1 : -1);
+        if (style.trackStripe && nx > 0.94 && p[1] < yTop - 5.2 && gv > 3.2) cc = trim;
+      }
       c[v * 3] = cc[0]; c[v * 3 + 1] = cc[1]; c[v * 3 + 2] = cc[2];
     }
     kit.shorts = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, band: sh.edge, ...skinTop4(sh.Wt, sh.n) };
@@ -741,16 +753,19 @@ export function buildMH(style, ctx) {
   // top: vest by default, t-shirt with sleeves; tucked under the waistband
   if (style.top && !style.bare) {
     const sleeves = !!style.sleeves;
+    // how far out along the arm a point is (0 at the armpit line, 1 well down the sleeve)
+    const arm0 = (p) => { const s = p[0] >= 0 ? 'l' : 'r'; return sstep(Math.abs(TJ[s + 'Sh'][0]) - 2, Math.abs(TJ[s + 'Sh'][0]) + 5, Math.abs(p[0])); };
     const g = new Float32Array(nV);
     const neck = TJ.neck;
     for (let v = 0; v < nV; v++) {
       const p = P3(v);
       if (headW[v] > 0.25 || legLow(v) > 0.2) { g[v] = -20; continue; }
-      const gBot = p[1] - (TJ.hip[1] + 7);
+      // a vest tucks into the trunks; a t-shirt hangs out over the waistband
+      const gBot = p[1] - (TJ.hip[1] + (sleeves ? 1 : 7));
       // neck hole with a scoop at the front
       const rh = Math.hypot(p[0], p[2] - neck[2] - 1);
       const front = clamp01((p[2] - neck[2]) / 7);
-      const yN = neck[1] - 4.5 - (sleeves ? 2.5 : 6) * front;
+      const yN = neck[1] - 4.5 - (sleeves ? 1.2 : 6) * front; // a t-shirt has a crew neck, a vest a scoop
       const gNeck = Math.max(rh - (sleeves ? 8.2 : 9.0), yN - p[1]);
       let gArm;
       const s = p[0] >= 0 ? 'l' : 'r';
@@ -771,20 +786,24 @@ export function buildMH(style, ctx) {
       }
       g[v] = Math.min(gBot, gNeck, gArm);
     }
-    const sh = shell(body, g, { off: (p, gv) => (sleeves ? 0.45 : 0.32) + 0.15 * sstep(1.5, 0, gv), smooth: 10, minOff: 0.22, hem: 0.5, edgeDist: (q) => q[1] > TJ.hip[1] + 12 });
-    const base = lin(style.top);
+    // a t-shirt is cut loose: it drapes off the chest over the stomach and the sleeves stand off the arm
+    const sh = shell(body, g, { off: (p, gv) => (sleeves ? 0.75 + 0.9 * sstep(TJ.hip[1] + 34, TJ.hip[1] + 14, p[1]) + 1.4 * sstep(TJ.hip[1] + 16, TJ.hip[1] + 8, p[1]) + 0.5 * arm0(p) : 0.32) + 0.15 * sstep(1.5, 0, gv), smooth: sleeves ? 14 : 10, minOff: 0.22, hem: 0.5, edgeDist: (q) => q[1] > TJ.hip[1] + 12 });
+    const base = lin(style.top), topTrim = lin(style.trim || '#f2f2f2');
     const c = new Float32Array(sh.n * 3);
     for (let v = 0; v < sh.n; v++) {
       const p = [sh.pos[v * 3], sh.pos[v * 3 + 1], sh.pos[v * 3 + 2]];
       let cc = fabric(p, base, 0.07);
+      // a competition vest has contrast panels down its sides, from the armpit to the hem
+      const nx = Math.abs(sh.nrm[v * 3]);
+      if (!sleeves && p[1] < TJ.neck[1] - 14) cc = mix3(cc, topTrim, 0.85 * sstep(0.8, 0.9, nx));
       c[v * 3] = cc[0]; c[v * 3 + 1] = cc[1]; c[v * 3 + 2] = cc[2];
     }
     kit.top = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, band: sh.edge, ...skinTop4(sh.Wt, sh.n) };
     covered.top = g;
   }
-  // boots: high-top boxing boots lofted from the lower leg (see boots.js)
+  // boots: high-top boxing boots lofted from the lower leg (see boots.js); a coach's trainers stop at the ankle
   {
-    const yTop = 27;
+    const yTop = style.trainers ? 11.5 : 27;
     const g = new Float32Array(nV);
     for (let v = 0; v < nV; v++) g[v] = legLow(v) > 0.5 ? yTop - pos[v * 3 + 1] : -20;
     const b = buildBoots({ pos, idx: idxAll, Wt, nV, legW: legLow, TJ, yTop, base: lin(style.shoes || '#f2f2f2'), trim: lin(style.trim || '#cccccc') });
@@ -823,14 +842,21 @@ export function buildMH(style, ctx) {
     }
     kit.hair = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, ...skinTop4(sh.Wt, sh.n) };
   }
-  // amateur headgear: padded crown, forehead roll, cheek and ear guards round an open face
+  // Amateur competition headguard: separate padded panels stitched together (a thick roll over the brows, a
+  // crown in three panels, cheek pads, domed ear pads with a ring of sound holes), white binding round the
+  // open face, an adjustment strap across the back and a chin strap under the jaw. Leather, not a shell.
   if (style.headgear) {
     const g = new Float32Array(nV);
     const opening = (q) => Math.max(Math.pow(Math.abs(q[0] / 5.6) ** 2.4 + Math.abs((q[1] + 2.0) / 6.7) ** 2.4, 1 / 2.4) - 1, (2.5 - q[2]) / 5);
+    const mainG = (q) => Math.min(opening(q) * 6, q[1] + 7.2 - Math.max(0, -q[2]) * 0.3);
+    // chin strap: a band under the jaw, in the plane from the jaw angles to under the chin
+    const SN = [0, -0.555, -0.832];
+    const strapD = (q) => (q[1] + 6.5) * SN[1] + (q[2] - 0.5) * SN[2];
+    const strapG = (q) => (Math.abs(q[0]) < 6.8 && q[1] < -5 ? 0.75 - Math.abs(strapD(q)) : -20);
     for (let v = 0; v < nV; v++) {
-      if (headW[v] < 0.5) { g[v] = -20; continue; }
+      if (headW[v] < 0.3) { g[v] = -20; continue; }
       const q = hl(P3(v));
-      g[v] = Math.min(opening(q) * 6, q[1] + 7.2 - Math.max(0, -q[2]) * 0.3);
+      g[v] = Math.max(headW[v] < 0.5 ? -20 : mainG(q), strapG(q));
     }
     // the padding sits on the skull, not on the ears: fill each ear in with a membrane over its base
     const earW = new Float32Array(nV);
@@ -862,27 +888,70 @@ export function buildMH(style, ctx) {
       }
     }
     const nf = vertexNormals(pf, idxAll, nV);
+    // panel seams (head-local cm): distance to the nearest stitched seam
+    const rollTop = (q) => 8.4 - 0.05 * q[0] * q[0];
+    const seamDist = (q) => {
+      let d = 99;
+      const ax = Math.abs(q[0]);
+      if (q[2] > 1.5) d = Math.min(d, Math.abs(q[1] - rollTop(q)) + Math.max(0, 1.5 - q[2] + 0.0)); // top of the brow roll
+      if (q[1] > 4.5 && (q[2] < 1.5 || q[1] > rollTop(q))) d = Math.min(d, Math.abs(ax - 3.3)); // the crown's middle panel
+      if (ax > 4.2 && q[1] < 5.5 && q[1] > -7.5) d = Math.min(d, Math.abs(q[2] - 3.0) + Math.max(0, q[1] - 4.5)); // cheek pad / ear panel
+      if (q[2] < -3.5) d = Math.min(d, Math.abs(q[1] - 2.6)); // back panel over the strap
+      return d;
+    };
+    const earC = (q) => Math.hypot(q[1] - 0.3, q[2] + 0.4);
+    const isStrap = (q) => mainG(q) < 0.2 && strapG(q) > -0.2;
     const sh = shell(body, g, {
       base: { pos: pf, nrm: nf },
       off: (p) => {
         const q = hl(p);
-        const roll = Math.exp(-(((q[1] - 6.8) / 2.2) ** 2)) * sstep(3, 7, q[2]);
-        const cheek = Math.exp(-(((q[1] + 3) / 3.5) ** 2)) * sstep(2, 5, q[2]) * sstep(3.5, 5.5, Math.abs(q[0]));
-        const ear = sstep(4.8, 2.6, Math.hypot(q[1] - 0.3, q[2] + 0.4)) * sstep(4, 6, Math.abs(q[0]));
-        return 1.6 + 0.9 * roll + 0.8 * cheek + 1.1 * ear;
+        if (isStrap(q)) return 0.35;
+        const roll = Math.exp(-(((q[1] - 6.0) / 1.7) ** 2)) * sstep(2.5, 6, q[2]);
+        const cheek = sstep(-7.5, -6, q[1]) * sstep(2, 0, q[1] - 1) * sstep(2.6, 4.2, q[2]) * sstep(3.4, 5.2, Math.abs(q[0]));
+        const ear = sstep(3.6, 1.6, earC(q)) * sstep(4, 6, Math.abs(q[0]));
+        return 1.5 + 1.25 * roll + 1.15 * cheek + 0.9 * ear;
       },
-      smooth: 16, minOff: 1.1, edgeDist: true,
+      smooth: 12, minOff: 1.0, edgeDist: true,
+      // after smoothing: the seams are pulled in so each panel stands up as its own pad, and the chin strap
+      // lies flat on the skin
+      post: (Q, v, bp, bn) => {
+        const q = hl([bp[v * 3], bp[v * 3 + 1], bp[v * 3 + 2]]);
+        if (isStrap(q)) { for (let k = 0; k < 3; k++) Q[v * 3 + k] = bp[v * 3 + k] + bn[v * 3 + k] * 0.35; return; }
+        const sd = seamDist(q);
+        const dip = 0.6 * Math.exp(-((sd / 0.45) ** 2));
+        if (dip > 0.005) for (let k = 0; k < 3; k++) Q[v * 3 + k] -= bn[v * 3 + k] * dip;
+      },
     });
-    const hgC = lin(style.headgear), white = lin('#f2f2f2');
+    const hgC = lin(style.headgear), strapC = lin('#141416');
     const c = new Float32Array(sh.n * 3);
     for (let v = 0; v < sh.n; v++) {
-      const q = hl([sh.pos[v * 3], sh.pos[v * 3 + 1], sh.pos[v * 3 + 2]]);
-      let cc = fabric(q, hgC, 0.05);
-      // white binding round every edge, a stitch line just inside it
-      // ear hole in the guard
-      const er = Math.hypot(q[1] - 0.3, q[2] + 0.4);
-      if (Math.abs(q[0]) > 6 && er < 1.1) cc = scl3(cc, 0.25);
-      else if (Math.abs(q[0]) > 6 && er < 1.4) cc = scl3(cc, 0.7);
+      // painted from where each point sits on the head (the seams were cut there too)
+      const src = v < sh.nBase ? sh.base : sh.pos;
+      const q = hl([src[v * 3], src[v * 3 + 1], src[v * 3 + 2]]);
+      // leather: a fine grain and a soft sheen variation across each panel
+      let cc = scl3(hgC, 1 + (noise3(q[0] * 2.6, q[1] * 2.6, q[2] * 2.6) - 0.5) * 0.08 + (noise3(q[0] * 0.5, q[1] * 0.5, q[2] * 0.5) - 0.5) * 0.06);
+      if (isStrap(q)) {
+        cc = scl3(strapC, 1 + (noise3(q[0] * 6, q[1] * 6, q[2] * 6) - 0.5) * 0.3);
+        // the buckle on his left side
+        if (q[0] > 3.2 && q[0] < 5.0) cc = lin('#8c8f94');
+        sh.edge && (sh.edge[v] = 99);
+      } else {
+        const sd = seamDist(q);
+        // the seam itself, down in its groove
+        cc = scl3(cc, 0.55 + 0.45 * sstep(0.1, 0.42, sd));
+        // the adjustment strap across the back of the head: a neat black band, its hook-and-loop patch in the middle
+        if (q[2] < -6.2 && Math.abs(q[0]) < 5.2 && q[1] < 1.6 && q[1] > -1.4) cc = scl3(strapC, Math.abs(q[0]) < 2.4 ? 1 + (noise3(q[0] * 9, q[1] * 9, q[2] * 9) - 0.5) * 0.5 : 1.15);
+        // ear pad: a ring of sound holes round a centre hole
+        if (Math.abs(q[0]) > 5.5) {
+          const a = Math.atan2(q[1] - 0.3, q[2] + 0.4), r = earC(q);
+          const holeA = Math.round(a / (Math.PI / 3)) * (Math.PI / 3);
+          const ring = Math.hypot(r * Math.cos(a) - 1.75 * Math.cos(holeA), r * Math.sin(a) - 1.75 * Math.sin(holeA));
+          // (at this mesh size a hole is a few vertices: the centre one dark, the ring a shade, so they read as holes)
+          if (r < 0.8) cc = scl3(cc, 0.12);
+          else if (r < 1.05) cc = scl3(cc, 0.55);
+          else if (ring < 0.4) cc = scl3(cc, 0.45);
+        }
+      }
       c[v * 3] = cc[0]; c[v * 3 + 1] = cc[1]; c[v * 3 + 2] = cc[2];
     }
     kit.headgear = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, band: sh.edge, ...skinTop4(sh.Wt, sh.n) };

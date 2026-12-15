@@ -1611,7 +1611,7 @@ function mats(low) {
     hair: physMat('hair', { rough: 0.78, sheen: 0.3, sheenRough: 0.45, sheenColor: '#999999', bump: 0.2, freq: 4.0, stretch: [1, 0.25, 1], fine: 0.03, fineFreq: 16, specAA: 0.2, polygonOffset: true }),
     hairCurly: physMat('hairc', { rough: 0.85, sheen: 0.25, sheenRough: 0.5, sheenColor: '#999999', bump: 0.3, freq: 5.5, fine: 0.05, fineFreq: 14, specAA: 0.25, polygonOffset: true }),
     leather: physMat('leather', { rough: 0.5, coat: 0.16, coatRough: 0.42, bump: 0.008, freq: 2.2, fine: 0.018, fineFreq: 7, rvar: 0.38, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
-    hg: physMat('hg', { rough: 0.4, coat: 0.45, coatRough: 0.25, bump: 0.015, freq: 3 }),
+    hg: physMat('hg', { rough: 0.52, coat: 0.16, coatRough: 0.4, bump: 0.02, freq: 9 }), // padded leather, not a plastic shell
   };
   return MATS[k];
 }
@@ -1761,7 +1761,8 @@ export class Human {
     const tint = (base, hex, k) => { if (this.low) return base; const m = cloneMat(base); m.sheenColor = new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.25).multiplyScalar(k); return m; };
     const trimHex = style.trim || '#f2f2f2';
     const banded = (m, mat, band, hex) => (m.band ? withBand(mat, hex, band) : mat);
-    if (data.shorts) this.parts.shorts = skinned(data.shorts, banded(data.shorts, tint(M.satin, style.shorts || '#222', 0.55), { w: 0.9 }, trimHex));
+    // boxing trunks are satin; a coach's joggers and training shorts are matte cotton
+    if (data.shorts) this.parts.shorts = skinned(data.shorts, banded(data.shorts, tint(style.longPants || style.trainers ? M.cloth : M.satin, style.shorts || '#222', 0.55), { w: 0.9 }, trimHex));
     if (data.top) this.parts.top = skinned(data.top, banded(data.top, tint(M.cloth, style.top || '#333', 0.4), { w: 0.9 }, trimHex));
     if (data.boots) this.parts.boots = skinned(data.boots, M.boot);
     // hair: its sheen takes the hair's own colour, so dark hair does not go grey under the lights
