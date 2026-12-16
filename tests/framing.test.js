@@ -44,3 +44,19 @@ test('framing: nobody in the picture, dark or not, and every message is plain wo
   assert.equal(framing(null).code, 'none');
   for (const [k, m] of Object.entries(FRAMING)) if (k !== 'ok') assert.ok(m.length > 10 && m.length < 90 && /[.:]/.test(m), k);
 });
+
+import { FIX_CALLS, FIX_ORDER, punchFault } from '../data/cues.js';
+test('live corrections: each punch fault has a call, and a clean punch has none', () => {
+  assert.deepEqual([...FIX_ORDER].sort(), Object.keys(FIX_CALLS).sort());
+  const clean = { thrown: true, handOk: true, kindOk: true, dt: 0.1, p: { kind: 'straight', ext: 0.95, back: 0.3 } };
+  assert.equal(punchFault(clean), null);
+  assert.equal(punchFault(null), 'missed');
+  assert.equal(punchFault({ ...clean, thrown: false }), 'missed');
+  assert.equal(punchFault({ ...clean, handOk: false }), 'hand');
+  assert.equal(punchFault({ ...clean, kindOk: false }), 'kind');
+  assert.equal(punchFault({ ...clean, p: { kind: 'straight', ext: 0.6 } }), 'short');
+  assert.equal(punchFault({ ...clean, p: { kind: 'hook', elbow: 150 } }), 'wide');
+  assert.equal(punchFault({ ...clean, p: { kind: 'hook', elbow: 95, back: 0.8 } }), 'back');
+  assert.equal(punchFault({ ...clean, dt: 0.45 }), 'late');
+  for (const t of Object.values(FIX_CALLS)) assert.ok(t.length < 60, t);
+});

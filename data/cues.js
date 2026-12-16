@@ -112,6 +112,34 @@ export const CAM_TALK = {
   back: 'Back to work.',
 };
 
+// Camera tracking: after a combination the coach calls the one thing to fix, like a real pad man.
+export const FIX_CALLS = {
+  missed: 'Throw what I call. Every number.',
+  hand: 'Other hand. Odd numbers lead, even numbers rear.',
+  kind: 'Listen to the number. Three is a hook, five is an uppercut.',
+  short: 'Reach. Turn the hip and the back foot.',
+  wide: 'Tighter hook. Elbow bent, turn the body.',
+  back: 'Bring it straight back to your face.',
+  late: 'Punch on the call, not after it.',
+  guard: 'Hands up between punches.',
+  chin: 'Chin down.',
+  hit: 'Move your head, or cover up.',
+};
+// what matters most when a combination had more than one fault
+export const FIX_ORDER = ['missed', 'hand', 'hit', 'guard', 'kind', 'short', 'wide', 'back', 'chin', 'late'];
+// the fault in one tracked punch (r from MoveAnalyser.takePunch), or null when it was clean
+export function punchFault(r) {
+  if (!r || !r.thrown) return 'missed';
+  if (!r.handOk) return 'hand';
+  if (!r.kindOk) return 'kind';
+  const p = r.p || {};
+  if (p.kind === 'straight' && p.ext < 0.8) return 'short';
+  if (p.kind === 'hook' && p.elbow > 125) return 'wide';
+  if (p.back > 0.55) return 'back';
+  if (r.dt > 0.3) return 'late';
+  return null;
+}
+
 export const TIME_CALLS = {
   half: 'Halfway. Keep the shape.',
   thirty: '30 seconds, finish strong!',

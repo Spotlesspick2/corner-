@@ -6,7 +6,7 @@ import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { COACHES, myStyle } from '../../data/coaches.js';
 import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
-import { TIME_CALLS, CAM_TALK } from '../../data/cues.js';
+import { TIME_CALLS, CAM_TALK, FIX_CALLS, FIX_ORDER, punchFault } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
 import { RHYTHMS } from '../engine/poses.js';
 import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit, coachCircle } from '../engine/choreo.js';
@@ -589,14 +589,52 @@ export class Player {
       if (m.scored) continue;
       if (m.kind === 'hit' && this.st > m.t + 0.55) {
         m.scored = true;
-        this.score.punch(m.punch, an.takePunch(m.punch, this.wallOf(m.t)));
+        const r = an.takePunch(m.punch, this.wallOf(m.t));
+        this.score.punch(m.punch, r);
+        this.noteRep(m.t, punchFault(r), an);
       } else if (m.kind === 'sim' && this.st > m.t + 0.55) {
         m.scored = true;
-        this.score.punch(m.mine, an.takePunch(m.mine, this.wallOf(m.t)));
+        const r = an.takePunch(m.mine, this.wallOf(m.t));
+        this.score.punch(m.mine, r);
+        this.noteRep(m.t, punchFault(r), an);
         this.judgeDefence(m, an);
       } else if (m.kind === 'def' && !m.short && this.st > m.t + 0.08) {
         m.scored = true;
         this.judgeDefence(m, an);
+      }
+    }
+    // the combination is over (nothing thrown for a second): the coach tells you the one thing to fix
+    if (this.rep && this.rep.n && this.st > this.rep.lastT + 1.0) this.repFeedback(an);
+  }
+  // LIVE CORRECTIONS (camera tracking): the faults of the combination you just threw
+  noteRep(t, fault, an) {
+    if (!this.rep || !this.rep.n) this.rep = { n: 0, faults: {}, t0: t, g0: { ...an.guard } };
+    this.rep.n += 1; this.rep.lastT = t;
+    if (fault) this.rep.faults[fault] = (this.rep.faults[fault] || 0) + 1;
+  }
+  repFeedback(an) {
+    const rep = this.rep; this.rep = null;
+    if (!rep || !rep.n || this.s.liveFixes === false) return;
+    const f = { ...rep.faults }, g = an.guard, fr = Math.max(1, g.frames - rep.g0.frames);
+    if ((g.low - rep.g0.low) / fr > 0.3) f.guard = 1;
+    if ((g.chinUp - rep.g0.chinUp) / fr > 0.35) f.chin = 1;
+    const fault = FIX_ORDER.find((k) => f[k]);
+    const now = this.st;
+    if (fault) {
+      // a fault you keep making gets said again sooner; a new one waits for a gap in the talk
+      const again = fault === this.lastFix;
+      this.fixStreak = again ? (this.fixStreak || 0) + 1 : 1;
+      this.lastFix = fault;
+      if (now - (this.fixT || -99) < (again ? 7 : 4) || (again && this.fixStreak > 4 && this.fixStreak % 3)) return;
+      this.fixT = now;
+      this.say(FIX_CALLS[fault], 'cue', { kind: 'fix' });
+    } else {
+      this.lastFix = null; this.fixStreak = 0;
+      this.cleanReps = (this.cleanReps || 0) + 1;
+      const patter = this.coach && this.coach.patter;
+      if (patter && patter.length && this.cleanReps >= 2 && now - (this.fixT || -99) > 5 && this.rng.chance(0.45)) {
+        this.cleanReps = 0; this.fixT = now;
+        this.say(this.rng.pick(patter), 'cue', { kind: 'praise' });
       }
     }
   }
@@ -604,12 +642,20 @@ export class Player {
   framingNow(nowW) {
     const tr = this.tracker, an = tr && tr.analyser;
     if (!this.lumaT || nowW - this.lumaT > 1) { this.lumaT = nowW; this.luma = lumaOf(tr && tr.video); }
-    return framing(an && an.visible(nowW) ? tr.last : null, { mode: this.fullBody ? 'full' : 'upper', luma: this.luma });
+    const fr = framing(an && an.visible(nowW) ? tr.last : null, { mode: this.fullBody ? 'full' : 'upper', luma: this.luma });
+    // you are a few steps from the phone: the coach says it too, once it has been wrong for a moment,
+    // and not again for a few seconds
+    if (fr.code !== this.frCode) { this.frCode = fr.code; this.frSince = nowW; }
+    if (fr.code !== 'ok' && nowW - this.frSince > 1.5 && (!this.frSaidT || nowW - this.frSaidT > (fr.code === this.frSaid ? 9 : 4))) {
+      this.frSaid = fr.code; this.frSaidT = nowW;
+      this.say(fr.msg, 'info');
+    }
+    return fr;
   }
   judgeDefence(m, an) {
     const r = an.defended(this.wallOf(m.t), m.punch);
     const c = this.score.defence(m.defence, r);
-    if (c === 0) this.gotHit(m.punch);
+    if (c === 0) { this.gotHit(m.punch); this.noteRep(m.t, 'hit', an); }
     else if (r.ok && r.how === 'cover') play('hitMe', { power: 0.45 }, audioNow());
   }
   // a subtle "you got hit": a red edge, a jolt of the view, a dull thud
@@ -785,7 +831,8 @@ export class Player {
     else if (this.o.mode !== 'learn' && !l.continuous && this.rng.chance(0.22)) end = coachCircle(this.sc, end + 0.1, this.rng.chance(0.5) ? 1 : -1);
     // the coach talks between reps like a pad-man: a word of praise or a reminder, not every time
     const patter = this.coach && this.coach.patter;
-    if (patter && patter.length && !l.continuous && this.rng.chance(this.coach.voice?.punchy ? 0.4 : 0.25)) {
+    const judging = this.s.liveFixes !== false && this.tracker && this.tracker.analyser && this.tracker.analyser.ready;
+    if (patter && patter.length && !l.continuous && !judging && this.rng.chance(this.coach.voice?.punchy ? 0.4 : 0.25)) {
       let line = this.rng.pick(patter);
       if (line === this.lastPatter) line = this.rng.pick(patter);
       this.lastPatter = line;

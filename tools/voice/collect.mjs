@@ -5,7 +5,8 @@ import { lessons } from '../../js/content/library.js';
 import { createScene, scheduleRep } from '../../js/engine/choreo.js';
 import { formSteps, stepSpeech } from '../../js/content/form.js';
 import * as L from '../../js/content/library.js';
-import { CUES, TIME_CALLS, CORNER_SHOUTS, CAM_TALK } from '../../data/cues.js';
+import { CUES, TIME_CALLS, CORNER_SHOUTS, CAM_TALK, FIX_CALLS } from '../../data/cues.js';
+import { FRAMING } from '../../js/track/framing.js';
 import { COACHES } from '../../data/coaches.js';
 import { mirrorText, DEF_CALL, MOVE_CALL, FEINT_CALL, speakCombo } from '../../js/core/notation.js';
 import { BOTS, BRAINS, TIERS, SPAR_SHOUTS, ROUND_TALK } from '../../data/bots.js';
@@ -48,6 +49,8 @@ for (const pool of Object.values(CUES)) for (const c of pool) both(c);
 for (const t of Object.values(TIME_CALLS)) add(t);
 for (const t of Object.values(CORNER_SHOUTS)) add(t);
 for (const t of Object.values(CAM_TALK)) add(t);
+for (const t of Object.values(FRAMING)) if (t) add(t);
+for (const t of Object.values(FIX_CALLS)) add(t);
 // Mind & Calm: the guided routines
 for (const st of PRE_SPAR.steps) { if (st.text) add(st.text); for (const x of st.lines || []) add(x); }
 for (const t of Object.values(BOX_CALLS)) add(t);

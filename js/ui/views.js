@@ -731,6 +731,7 @@ export function viewSettings() {
   tbNote.textContent = tbText(s.trackBody || 'upper');
   el.append(h('div', { class: 'field' }, h('label', null, 'Camera tracking: what it follows', tbNote),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, tbBtn('upper', 'Upper body'), tbBtn('full', 'Full body'))));
+  el.append(toggle('liveFixes', 'Live corrections', 'Camera tracking: after each combination the coach calls the one thing to fix, or says when it was clean'));
   // TV: the phone stands back and tracks you, its screen is mirrored to the TV, and you never touch it
   const tvB = h('button', { class: 'switch' + (s.tvMirror ? ' on' : ''), role: 'switch', 'aria-checked': String(!!s.tvMirror), 'aria-label': 'Phone tracks me, TV shows the fight',
     onclick: () => {
