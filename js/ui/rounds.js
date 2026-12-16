@@ -150,7 +150,7 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
   }
   function frame() {
     const ms = performance.now();
-    const dt = Math.min(document.hidden ? 1.5 : 0.1, (ms - last) / 1000);
+    const dt = Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
     last = ms;
     if (!paused) t += dt;
     const look = document.hidden ? 1.6 : 0.12;

@@ -92,7 +92,7 @@ export function runPlan(plan, onDone) {
   }
   function frame() {
     const ms = performance.now();
-    t += Math.min(document.hidden ? 1.5 : 0.1, (ms - last) / 1000);
+    t += Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
     last = ms;
     const look = document.hidden ? 1.6 : 0.12;
     for (const e of plan.ev) if (e.t > lastEv && e.t <= t + look) setTimeout(() => { if (!done) speak(e.text, { priority: e.quiet ? 'cue' : 'info', coach: c }); }, Math.max(0, (e.t - t) * 1000));

@@ -191,7 +191,9 @@ export class Player {
   }
   step(render) {
     const ms = performance.now();
-    const dt = Math.min(document.hidden ? 1.5 : 0.1, (ms - this.lastMs) / 1000);
+    // (a slow frame still moves the session on by the time it took, up to a quarter second: a phone that
+    // draws few frames shows a jerkier picture, never a slow-motion one with a round clock running slow)
+    const dt = Math.min(document.hidden ? 1.5 : 0.25, (ms - this.lastMs) / 1000);
     this.lastMs = ms;
     this.dt = !this.paused && dt > 0 ? dt * this.speed : 0;
     this.st += this.dt;

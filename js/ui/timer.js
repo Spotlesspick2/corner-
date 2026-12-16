@@ -42,7 +42,7 @@ export function viewTimer() {
   }
   function tick() {
     const ms = performance.now();
-    if (running) t += Math.min(document.hidden ? 1.5 : 0.1, (ms - last) / 1000);
+    if (running) t += Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
     last = ms;
     const st = stateAt(tl, t);
     const look = document.hidden ? 1.6 : 0.15;

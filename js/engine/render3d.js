@@ -700,10 +700,13 @@ export class Stage3D {
     this.maxDpr = Math.min(globalThis.devicePixelRatio || 1, this.low ? 1 : 2);
     this.dpr = this.maxDpr;
     this.ft = { last: 0, acc: 0, n: 0, good: 0, need: 3, base: 1e9, lastUp: -1e9 };
-    // the quality ladder, best first: what goes first is what shows least (shadows drawn every other frame,
-    // then a lighter glow and no background blur), resolution last
-    this.ladder = [{ dpr: this.maxDpr, sh: 1, lite: false }, { dpr: this.maxDpr, sh: 2, lite: false }, { dpr: this.maxDpr, sh: 2, lite: true }];
-    for (let d = this.maxDpr - 0.25; d >= 1 - 1e-6; d -= 0.25) this.ladder.push({ dpr: d, sh: 2, lite: true });
+    // the quality ladder, best first: a little resolution first (a phone's picture is mostly pixels), then
+    // what shows least (shadows drawn every other frame, then a lighter glow and no background blur), then
+    // resolution again
+    this.ladder = [{ dpr: this.maxDpr, sh: 1, lite: false }];
+    if (this.maxDpr > 1.5) this.ladder.push({ dpr: this.maxDpr - 0.25, sh: 1, lite: false });
+    this.ladder.push({ dpr: Math.min(this.maxDpr, 1.5), sh: 2, lite: false }, { dpr: Math.min(this.maxDpr, 1.5), sh: 2, lite: true });
+    for (let d = Math.min(this.maxDpr, 1.5) - 0.25; d >= 1 - 1e-6; d -= 0.25) this.ladder.push({ dpr: d, sh: 2, lite: true });
     if (this.maxDpr > 1) this.ladder.push({ dpr: 0.75, sh: 2, lite: true });
     this.q = 0; this.shEvery = 1; this.frameN = 0;
     this.health = null; // { avg, base } frame times (ms), for the tracker to know how the drawing is coping
@@ -814,18 +817,31 @@ export class Stage3D {
   // (60, 120, or 30 Hz in low-power mode) and trade resolution for frame rate
   _pace() {
     const now = performance.now(), F = this.ft;
-    if (F.last) { const dt = now - F.last; if (dt < 200) { F.acc += dt; F.n++; } }
+    // (very slow frames count too, or a phone drawing under 5 a second would never step down; a pause or a
+    // hidden page does not)
+    if (F.last) { const dt = now - F.last; if (dt < 1000) { F.acc += Math.min(dt, 250); F.n++; } }
     F.last = now;
     if (F.n < 30) return;
     const avg = F.acc / F.n; F.acc = 0; F.n = 0;
     F.base = Math.max(7, Math.min(F.base, avg));
-    this.health = { avg, base: F.base, q: this.q };
-    const slow = avg > Math.max(F.base * 1.3, 19), fast = avg < F.base * 1.12;
+    // the frame time to hold: the best this display has shown, and never worse than about 55 frames a second
+    // (a phone that struggles from the very first frame would otherwise learn its slow pace as its best)
+    const target = Math.min(F.base, 1000 / 55);
+    this.health = { avg, base: target, q: this.q };
+    const slow = avg > Math.max(target * 1.3, 19), fast = avg < target * 1.12;
     if (slow) {
       F.good = 0;
       if (now - F.lastUp < 8000) F.need = Math.min(24, F.need * 2); // it flapped: wait longer before trying again
+      // a step down that bought nothing twice running: the drawing is not what holds the phone back (a 30 Hz
+      // low-power screen, a busy tracker), so the picture stays as sharp as it is
+      // sharp, back where it was before the steps that did nothing
+      if (F.stepAvg && avg > F.stepAvg * 0.93) { if (!F.noGain) F.backTo = F.prevQ; F.noGain = (F.noGain || 0) + 1; } else F.noGain = 0;
+      if (F.noGain >= 2) { F.floor = F.backTo ?? this.q; this.setQuality(F.floor); F.stepAvg = 0; F.noGain = 0; return; }
+      if (F.floor !== undefined && this.q >= F.floor) return;
       // half the frame rate or worse: two rungs at once, so a struggling phone is smooth again in seconds
-      this.setQuality(this.q + (avg > F.base * 1.7 ? 2 : 1));
+      const q0 = this.q;
+      this.setQuality(this.q + (avg > target * 1.7 ? 2 : 1));
+      F.stepAvg = this.q !== q0 ? avg : 0; F.prevQ = q0;
     } else if (fast) {
       if (++F.good >= F.need) { F.good = 0; if (this.q > 0) { this.setQuality(this.q - 1); F.lastUp = now; } }
     } else F.good = 0;

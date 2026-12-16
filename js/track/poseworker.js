@@ -31,7 +31,6 @@ let cur = null, lastTs = 0, times = [], upgrading = false, allowFull = true, che
 // so the tracker only takes more of it while the picture keeps its full frame rate, and gives some back
 // when the picture slows down.
 const render = { good: 0, bad: 0 };
-let gpuMed = null, triedCpu = false;
 // Some browsers hand a worker an empty picture for a video frame. The first frames are checked: if every
 // one is fully transparent the page goes back to running the tracker itself.
 function blank(bmp) {
@@ -77,7 +76,6 @@ async function maybeUpgrade() {
   if (upgrading || !cur || times.length < 60) return;
   const med = median(times.slice(20));
   const lite = cur.file === 'pose_landmarker_lite.task';
-  if (lite && cur.gpu) gpuMed = med;
   // the full model on a fast phone, only while the 3D picture keeps its frame rate
   if (allowFull && lite && cur.gpu && times.length >= 90) {
     if (med > 12) allowFull = false;
@@ -85,10 +83,8 @@ async function maybeUpgrade() {
   }
   // the picture is struggling: the full model goes back to the lite one for good
   if (!lite && render.bad >= 2) { allowFull = false; render.bad = 0; await swap('pose_landmarker_lite.task', 'GPU'); return; }
-  // still struggling on the lite one: try reading on the CPU, leaving the GPU to the picture (once)
-  if (lite && cur.gpu && render.bad >= 3 && !triedCpu) { triedCpu = true; allowFull = false; render.bad = 0; await swap('pose_landmarker_lite.task', 'CPU'); return; }
-  // on the CPU: too slow to keep up with the camera, or no help to the picture while much slower: back to the GPU
-  if (lite && !cur.gpu && triedCpu && gpuMed !== null && (med > 28 || (render.bad >= 3 && med > gpuMed * 1.5))) { gpuMed = null; await swap('pose_landmarker_lite.task', 'GPU'); }
+  // (never moved to the CPU to spare the GPU: on a phone that reads every camera frame back from the GPU,
+  // which stalls the 3D picture far more than the lite model's own GPU time)
 }
 
 self.onmessage = async (e) => {

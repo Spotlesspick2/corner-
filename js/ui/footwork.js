@@ -218,7 +218,7 @@ export function runFootwork(plan, { title, coach: coachId, space = 3, onDone } =
   let t = 0, last = performance.now(), lastEv = -1, paused = false, done = false, raf = 0, iv = 0, lock = null, shown = null;
   function frame() {
     const ms = performance.now();
-    const dt = Math.min(document.hidden ? 1.5 : 0.1, (ms - last) / 1000);
+    const dt = Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
     last = ms;
     if (!paused) t += dt;
     const look = document.hidden ? 1.6 : 0.12;

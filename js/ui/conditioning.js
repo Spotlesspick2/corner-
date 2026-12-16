@@ -390,7 +390,7 @@ export function runCamp(s, { demo = null, onDone } = {}) {
 
   function frame() {
     const ms = performance.now();
-    const dt = Math.min(document.hidden ? 1.5 : 0.1, (ms - last) / 1000);
+    const dt = Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
     last = ms;
     if (!paused && !hold) { t += dt; schedule(document.hidden ? 1.6 : 0.12); }
     if (t >= plan.total) { finish(true); return; }
