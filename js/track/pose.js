@@ -75,7 +75,7 @@ export class PoseTracker {
     this.dot.className = 'cam-dot';
     this.box.append(video, this.canvas, this.dot);
     if (previewParent) previewParent.append(this.box);
-    this.onStatus('Loading the tracker (first time only: about 20 MB)…');
+    this.onStatus('Loading the tracker (first time only, about 30 MB: store it in Settings › Use it offline)…');
     // off the main thread where the phone can (the drawing never waits for the tracker), else on it
     this.worker = this.noWorker ? null : await startWorker().catch(() => null);
     if (this.worker) this.worker.onmessage = (e) => this.onWorker(e.data);

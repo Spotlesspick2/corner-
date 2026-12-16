@@ -11,6 +11,7 @@ import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
 import { RHYTHMS } from '../engine/poses.js';
 import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit, coachCircle } from '../engine/choreo.js';
 import { SessionScore } from '../track/moves.js';
+import { framing, lumaOf } from '../track/framing.js';
 import { puppetPose, offsetRoot, PoseSmoother } from '../track/puppet.js';
 import { Follower, angDiff } from '../track/follow.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
@@ -568,11 +569,18 @@ export class Player {
     if (!an || !this.score) return;
     const nowW = performance.now() / 1000;
     if (!an.ready) {
-      if (an.visible(nowW)) this.phaseEl.textContent = 'Camera: hold your guard still for a second';
-      else this.phaseEl.textContent = this.fullBody ? 'Camera: step back until it sees you from head to feet' : 'Camera: step back until it sees you from head to hips';
+      const fr = this.framingNow(nowW);
+      this.phaseEl.textContent = fr.code === 'ok' ? 'Camera: hold your guard still for a second' : 'Camera: ' + fr.msg;
       return;
     }
-    if (this.phaseEl.textContent.startsWith('Camera')) {
+    // lost you in the middle of a round: say what is wrong with the picture
+    if (!an.visible(nowW)) {
+      this.lostAt = this.lostAt || nowW;
+      if (nowW - this.lostAt > 1.2 && this.phaseEl.textContent.startsWith('Camera')) this.phaseEl.textContent = 'Camera: ' + this.framingNow(nowW).msg;
+      return;
+    }
+    this.lostAt = 0;
+    if (this.phaseEl.textContent.startsWith('Camera') && this.phaseEl.textContent !== 'Camera tracking ✓') {
       this.phaseEl.textContent = 'Camera tracking ✓';
       if (this.tvMirror && !this.camSeen) this.say(CAM_TALK.got, 'info');
       this.camSeen = true;
@@ -591,6 +599,12 @@ export class Player {
         this.judgeDefence(m, an);
       }
     }
+  }
+  // what is wrong with the camera picture right now (brightness read at most once a second)
+  framingNow(nowW) {
+    const tr = this.tracker, an = tr && tr.analyser;
+    if (!this.lumaT || nowW - this.lumaT > 1) { this.lumaT = nowW; this.luma = lumaOf(tr && tr.video); }
+    return framing(an && an.visible(nowW) ? tr.last : null, { mode: this.fullBody ? 'full' : 'upper', luma: this.luma });
   }
   judgeDefence(m, an) {
     const r = an.defended(this.wallOf(m.t), m.punch);
