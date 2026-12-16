@@ -281,6 +281,10 @@ export function viewScout(id) {
 }
 
 // ---------------- HOME ----------------
+// Chrome and Android offer their own install prompt: keep it for the Install button on Home
+let installPrompt = null;
+if (typeof addEventListener === 'function') addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+
 export function viewHome() {
   const s = S.settings(), p = S.progress();
   const el = h('div');
@@ -296,6 +300,18 @@ export function viewHome() {
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   el.append(h('div', { class: 'searchbar' }, q, h('button', { class: 'btn', onclick: go, 'aria-label': 'Search' }, icon('search'))));
 
+  // Opened in the browser, not from the Home Screen: on iPhone, Safari can clear a website's saved data
+  // after a week without a visit (Home Screen apps keep theirs), so say how to install it.
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const later = s.installLater ? (Date.now() - new Date(s.installLater + 'T00:00:00')) / 864e5 < 14 : false;
+  if (!standalone && !later && innerWidth < 1100) {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const how = ios ? 'Tap Share (the square with the arrow) and then Add to Home Screen.' : 'Use your browser menu: Install app, or Add to Home screen.';
+    const b = h('div', { class: 'banner install' }, h('div', { class: 'txt' }, h('b', null, 'Put CORNER on your Home Screen'), h('div', { class: 'small' }, `It opens full screen and works offline, and your phone keeps your progress safe: in the browser it can be cleared after a week away. ${how}`)),
+      installPrompt ? h('button', { class: 'btn gold small', onclick: async () => { installPrompt.prompt(); try { await installPrompt.userChoice; } catch (e) { /* */ } installPrompt = null; b.remove(); } }, 'Install') : null,
+      h('button', { class: 'btn small', 'aria-label': 'Hide this', onclick: () => { S.setSetting('installLater', S.todayStr()); b.remove(); } }, 'Later'));
+    el.append(b);
+  }
   // today, first: what kind of day it is and what the session is for
   {
     const t = TD.today({ settings: s }), day = DAYS[t.kind] || DAYS.free;

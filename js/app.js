@@ -300,6 +300,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller; // not on the very first visit
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadForUpdate(); });
   addEventListener('load', () => {
+    // ask the phone to keep the progress and the stored voices even when space runs low
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {}); } catch (e) { /* not offered */ }
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       const check = () => reg.update().catch(() => { /* offline */ });
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });

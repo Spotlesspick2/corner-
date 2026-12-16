@@ -725,3 +725,6 @@ body.mirror.task.idle .camp-run:not(.paused) .cr-bar { opacity: 0; pointer-event
 .ht-camp { color: #ffcf7a; }
 .ht-done { color: #3ccf7a; }
 .home-today .ht-go { flex: none; width: auto; min-width: 0; max-width: 40%; padding: 0 18px; pointer-events: none; }
+
+.banner.install { background: #22201a; border-color: #5a4620; align-items: flex-start; }
+.banner.install .txt { display: grid; gap: 4px; }
