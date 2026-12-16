@@ -140,6 +140,21 @@ export function punchFault(r) {
   return null;
 }
 
+// Shadow & Bag rounds with camera tracking: your output this round against the last one.
+export const OUTPUT_CALLS = {
+  first: 'Good round. Now match that output.',
+  up: 'More punches than last round. Good.',
+  same: 'Same output as last round. Hold it there.',
+  down: 'Your output dropped. Keep your hands busy.',
+};
+// how this round's punch count compares with the last one (a 10 per cent band counts as the same)
+export function outputTrend(prev, now) {
+  if (prev == null) return 'first';
+  if (now > prev * 1.1) return 'up';
+  if (now < prev * 0.9) return 'down';
+  return 'same';
+}
+
 export const TIME_CALLS = {
   half: 'Halfway. Keep the shape.',
   thirty: '30 seconds, finish strong!',

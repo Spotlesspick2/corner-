@@ -711,3 +711,7 @@ body.mirror.task.idle .camp-run:not(.paused) .cr-bar { opacity: 0; pointer-event
 .off-row.ready b { color: var(--dim); }
 .off-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 8px 0 4px; }
 .off-bar i { display: block; height: 100%; width: 0; background: var(--gold); border-radius: 4px; transition: width .2s; }
+
+/* Shadow & Bag rounds: punch count with camera tracking */
+.rr-out { min-height: 1.4em; font-size: clamp(16px, 4.5vw, 26px); font-weight: 700; color: var(--gold); text-align: center; font-variant-numeric: tabular-nums; }
+.rounds-run .cam-box { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }

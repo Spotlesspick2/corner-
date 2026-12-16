@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS = {
 
 export const DEFAULT_PROGRESS = {
   done: {}, mastery: {}, favs: [], log: [], diary: [], journal: [], eyesOpen: [], reactionBest: null,
-  bots: {}, programme: null, last: null, custom: [], jumps: [], pulse: [], conditioning: [],
+  bots: {}, programme: null, last: null, custom: [], jumps: [], pulse: [], conditioning: [], output: [],
 };
 
 const mem = { settings: null, progress: null };
@@ -92,6 +92,13 @@ export function setSetting(k, val) { settings()[k] = val; save(); }
 export function todayStr(d = new Date()) {
   const z = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+
+// Shadow & Bag rounds with the camera: punches thrown each round (the last 200 sessions)
+export function addOutput(entry) {
+  const p = progress();
+  p.output = [...(p.output || []), { date: todayStr(), ...entry }].slice(-200);
+  save();
 }
 
 export function markDone(id, info = {}) {

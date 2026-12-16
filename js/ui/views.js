@@ -1,6 +1,6 @@
 // SCREENS. Each view returns { title, crumbs, el }. Routes live in app.js.
 import { h, icon, toast, fmtTime } from './dom.js';
-import { viewMind, calmCharts } from './mind.js';
+import { viewMind, calmCharts, trendChart } from './mind.js';
 import { viewRounds } from './rounds.js';
 import { viewFootwork } from './footwork.js';
 import { viewCamp, viewCampSession } from './conditioning.js';
@@ -640,8 +640,18 @@ export function viewProgress() {
   };
   // bests: the reaction test, the eyes-open defence score
   const eo = (p.eyesOpen || []).reduce((a, e) => (e.pct > (a ? a.pct : -1) ? e : a), null);
-  const bests = [p.reactionBest ? `Fastest reaction: ${p.reactionBest.ms} ms (${p.reactionBest.date})` : null, eo ? `Best eyes-open defence: ${eo.pct}% (${eo.made}/${eo.of}, ${eo.pace}, ${eo.date})` : null].filter(Boolean);
+  const outs = p.output || [];
+  const bo = outs.reduce((a, e) => (e.ppm > (a ? a.ppm : -1) ? e : a), null);
+  const bests = [p.reactionBest ? `Fastest reaction: ${p.reactionBest.ms} ms (${p.reactionBest.date})` : null, eo ? `Best eyes-open defence: ${eo.pct}% (${eo.made}/${eo.of}, ${eo.pace}, ${eo.date})` : null,
+    bo ? `Best output: ${bo.ppm} punches a minute (${bo.date})` : null].filter(Boolean);
   if (bests.length) el.append(h('h2', null, 'Bests'), h('ul', { class: 'bests' }, bests.map((x) => h('li', null, x))));
+  // output on the bag and in shadow rounds (camera tracking counts the punches)
+  if (outs.length) {
+    const last = outs.slice(-20), top = Math.max(40, ...last.map((e) => e.ppm));
+    const yMax = Math.ceil(top / 20) * 20;
+    el.append(h('h2', null, 'Output: punches a minute'), h('p', { class: 'muted small' }, 'Shadow & Bag rounds with Camera tracking on. Keep it up as the rounds go on: a big drop in the last round means the gas tank, not the skill.'),
+      trendChart({ pts: last.map((e) => ({ x: e.date.slice(5), y: e.ppm, tip: `${e.date}: ${e.ppm} a minute · rounds ${e.rounds.join(', ')}${e.equip ? ' · ' + e.equip : ''}` })), yMin: 0, yMax, ticks: [0, yMax / 2, yMax], fmt: (v) => String(v), label: 'Punches a minute in each session' }));
+  }
   // sparring bots completed at each tier
   const botIds = BOT_ORDER.filter((id) => BOTS[id]);
   if (Object.keys(p.bots || {}).length) {
