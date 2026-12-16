@@ -15,7 +15,9 @@ import { FOOTWORK } from '../../data/footwork.js';
 import { parseSeq, flipTok, sayTok, tokKind } from '../../js/core/feet.js';
 import { PRE_SPAR, BOX_CALLS, CUE_WORDS, wordLine, RESET, RESET_TIPS } from '../../data/mind.js';
 import { SESSIONS, EXERCISES, CAMP_TALK, homeSession } from '../../data/conditioning.js';
-import { buildPlan, campSession } from '../../js/core/camp.js';
+import { buildPlan, campSession, ageSession } from '../../js/core/camp.js';
+import { warmSession, coolSession, finSession } from '../../js/core/programmes.js';
+import { FINISHERS } from '../../data/programmes.js';
 
 const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
 const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
@@ -88,6 +90,12 @@ for (const B of Object.values(BRAINS)) {
 for (const s0 of SESSIONS) for (const home of [false, true]) for (const age of [0, 9, 12, 14, 16, 40, 55, 70]) for (let seed = 1; seed <= 8; seed++) {
   const s = campSession(s0.id, home, age);
   for (const c of buildPlan(s, { pulse: true, home, seed, rnd: Math.random }).calls) add(c.text, c.kind === 'signal' ? calls : lines);
+}
+// Programmes: the warm-up, finisher and cool-down parts, short and full, with and without kit, at every age band
+for (const short of [false, true]) for (const base of [warmSession(short), coolSession(short), ...FINISHERS.map((f) => finSession(f, short))]) for (const home of [false, true]) for (const age of [0, 9, 12, 14, 16, 40, 55, 70]) for (let seed = 1; seed <= 3; seed++) {
+  let s = home ? homeSession(base) : base;
+  if (age) s = ageSession(s, age);
+  for (const c of buildPlan(s, { pulse: true, seed, rnd: Math.random }).calls) add(c.text, c.kind === 'signal' ? calls : lines);
 }
 for (const e of Object.values(EXERCISES)) { for (const c of e.cues) add(c); add(`Next up: ${e.name}.`); }
 for (const v of Object.values(CAMP_TALK)) for (const x of typeof v === 'string' ? [v] : Object.values(v)) add(x);

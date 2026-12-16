@@ -4,6 +4,8 @@ import { viewMind, calmCharts } from './mind.js';
 import { viewRounds } from './rounds.js';
 import { viewFootwork } from './footwork.js';
 import { viewCamp, viewCampSession } from './conditioning.js';
+import { viewProgrammes, viewProgramme, viewProgSession, todayProgramme, inProgrammeFlow } from './programmes.js';
+export { inProgrammeFlow };
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
@@ -342,6 +344,7 @@ export function viewModule(id) {
   if (m.view === 'rounds') return viewRounds(m);
   if (m.view === 'footwork') return viewFootwork(m);
   if (m.view === 'camp') return viewCamp(m);
+  if (m.view === 'programmes') return viewProgrammes(m);
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
   if (m.phase) {
@@ -372,6 +375,7 @@ export function viewModule(id) {
 // ---------------- UNIT ----------------
 export function viewUnit(modId, unitId) {
   if (modId === 'conditioning') return viewCampSession(unitId) || viewNotFound();
+  if (modId === 'programmes') { const [pid, key] = String(unitId).split('.'); return (key ? viewProgSession(pid, key) : viewProgramme(pid)) || viewNotFound(); }
   if (MODULE_ALIAS[modId]) { unitId = modId === 'counter' ? 'counters' : { peekaboo: 'inside' }[unitId] || unitId; modId = MODULE_ALIAS[modId]; }
   const m = L.module(modId);
   const u = L.unit(modId, unitId) || (modId === 'library' ? L.unit('library', 'counters') : null);
@@ -490,6 +494,8 @@ export function viewToday() {
   const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d];
   const el = h('div');
   el.append(h('h1', null, `Today · ${day}`), coachLine('eli'));
+  const pr = todayProgramme();
+  if (pr) el.append(h('h2', null, 'Your programme'), pr);
   const c = ctx();
   const nw = S.needsWork().map((id) => L.lesson(id)).filter(Boolean);
   const focus = (g) => L.select({ guard: g, base: true, kind: 'pads' }).filter((l) => l.level >= 2 && l.level <= s.level + 1);

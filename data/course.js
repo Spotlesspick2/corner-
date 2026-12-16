@@ -114,7 +114,7 @@ export const MODULES = [
   { id: 'footwork', title: 'Footwork', icon: 'footwork', coach: 'ramon', view: 'footwork', blurb: 'Floor arrows and calls for a small-ring-sized space: pivots, L-steps, cutting off, escaping corners.' },
   { id: 'rounds', title: 'Shadow & Bag Rounds', icon: 'rounds', coach: 'eli', view: 'rounds', blurb: 'Themed rounds for shadowboxing, the heavy bag and the reflex bag.' },
   { id: 'conditioning', title: 'Conditioning Camp', icon: 'conditioning', coach: 'ilyas', view: 'camp', blurb: 'Soviet-school conditioning: speed and reaction, speed-strength, circuits, coordination, hills, recovery. No-equipment home versions, matched to your age.' },
-  { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', phase: 3, blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
+  { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', view: 'programmes', blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
   { id: 'mind', title: 'Mind & Calm', icon: 'mind', coach: 'eli', view: 'mind', blurb: 'Pre-spar breathing, between-round reset, journal and the eyes-open chart.' },
   {
     id: 'timer', title: 'Timer, Diary & Progress', icon: 'timer', coach: 'ilyas', blurb: 'Boxing timer, mastery, needs-work list and stats.',

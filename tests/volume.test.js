@@ -10,7 +10,10 @@ test(`60+ counter-punching drills (now ${c.counter})`, () => assert.ok(c.counter
 const def = lessons().filter((l) => l.units.includes('vs-every')).length;
 test(`40+ defence drills (now ${def})`, () => assert.ok(def >= 40));
 test(`40+ footwork drills (now ${FOOTWORK.length})`, () => assert.ok(FOOTWORK.length >= 40));
-test('6+ programmes', { todo: 'Programmes: phase 3' }, () => assert.fail());
+test('6+ programmes', async () => {
+  const { PROGRAMMES } = await import('../data/programmes.js');
+  assert.ok(PROGRAMMES.length >= 6, String(PROGRAMMES.length));
+});
 test('11 conditioning sessions', async () => {
   const { SESSIONS } = await import('../data/conditioning.js');
   assert.ok(SESSIONS.length >= 11, String(SESSIONS.length));

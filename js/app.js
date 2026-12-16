@@ -62,6 +62,7 @@ function renderView(v) {
 }
 
 function nextOf(id) {
+  if (V.inProgrammeFlow()) return null;
   const l = L.lesson(id);
   if (!l) return null;
   const pl = L.placesOf(l)[0];
@@ -75,7 +76,11 @@ function freePool(params) {
   const c = V.ctx();
   let pool;
   const unitRef = params.get('unit');
-  if (unitRef) {
+  const ids = params.get('ids');
+  if (ids) {
+    // a programme's pad rounds: exactly these drills
+    pool = ids.split(',').map((id) => L.lesson(id)).filter((l) => l && l.kind === 'pads' && !l.continuous);
+  } else if (unitRef) {
     const [m, u] = unitRef.split('.');
     const unit = L.unit(m, u);
     pool = unit ? L.unitLessons(unit, c).filter((l) => l.kind === 'pads' && !l.continuous) : [];
@@ -86,8 +91,18 @@ function freePool(params) {
   if (!pool.length) pool = L.pool({ level: S.settings().level });
   return pool;
 }
+// rounds, round length and rest from the route (a programme's parts set their own)
+function timing(params) {
+  const o = {};
+  const n = (k, lo, hi) => { const v = Math.round(+params.get(k)); return v >= lo && v <= hi ? v : null; };
+  if (n('rounds', 1, 12)) o.rounds = n('rounds', 1, 12);
+  if (n('work', 30, 300)) o.work = n('work', 30, 300);
+  if (n('rest', 10, 120)) o.rest = n('rest', 10, 120);
+  return o;
+}
 function freeTitle(params) {
   const g = params.get('guard'), sch = params.get('school'), nw = params.get('needsWork');
+  if (params.get('title')) return params.get('title').slice(0, 80);
   if (nw) return 'Free pads · needs work';
   if (params.get('unit')) { const [m, u] = params.get('unit').split('.'); return 'Mixed pads · ' + (L.unit(m, u)?.title || ''); }
   if (g === 'philly' && params.get('beat') === 'incoming') return 'Philly counters';
@@ -165,7 +180,7 @@ function route() {
     if (!lastViewRoute) renderView(V.viewModule('defence'));
     const d = { guard: params.get('guard') === 'philly' ? 'philly' : 'high', level: params.get('level') || 'mixed', pace: params.get('pace') || 'medium' };
     S.setLast(`defence/go?guard=${d.guard}&level=${d.level}&pace=${d.pace}`, 'Defence Lab');
-    openPlayer({ mode: 'free', defence: d, pool: [], title: 'Defence Lab', coach: (S.settings().coachSwap || {}).all || 'mack', figure: PARTNER.style, doneId: 'defence:' + d.level }, '#/m/defence');
+    openPlayer({ mode: 'free', defence: d, pool: [], title: params.get('title') || 'Defence Lab', coach: (S.settings().coachSwap || {}).all || 'mack', figure: PARTNER.style, doneId: 'defence:' + d.level, ...timing(params) }, '#/m/defence');
     return;
   }
   if (a === 'spar' && b) {
@@ -201,7 +216,7 @@ function route() {
     const coachCount = {};
     for (const l of pool) coachCount[l.coach] = (coachCount[l.coach] || 0) + 1;
     const coach = Object.entries(coachCount).sort((x, y) => y[1] - x[1])[0]?.[0] || 'eli';
-    openPlayer({ mode: 'free', pool, rounds: +(params.get('rounds') || 3), title, coach: (S.settings().coachSwap || {}).all || coach, doneId: 'free:' + (params.toString() || 'all') }, '#/');
+    openPlayer({ mode: 'free', pool, rounds: +(params.get('rounds') || 3), title, coach: (S.settings().coachSwap || {}).all || coach, doneId: params.get('done') || 'free:' + (params.toString() || 'all'), ...timing(params) }, '#/');
     return;
   }
   if (player) player.close('replace');

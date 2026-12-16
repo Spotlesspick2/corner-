@@ -436,13 +436,15 @@ export function runCamp(s, { demo = null, onDone } = {}) {
     const mins = Math.min(t, plan.total) / 60;
     let contacts = 0;
     for (const g of plan.segs) if (isWork(g) && g.contacts && t >= g.t0 + g.dur * 0.6) contacts += g.contacts;
-    if (mins >= 2) {
+    completed = !!ok;
+    // a programme's warm-up, finisher or cool-down: only logged in the camp week when it added jumps
+    if (mins >= 2 && !(s.part && !contacts)) {
       const p = S.progress();
       const share = t / plan.total;
       p.conditioning.push({ date: S.todayStr(), time: Date.now(), id: s.id, title: s.title, load: share >= 0.4 ? s.load : 'easy', home: !!s.home, contacts, mins: Math.round(mins), complete: !!ok });
       if (p.conditioning.length > 500) p.conditioning.splice(0, p.conditioning.length - 500);
       S.markDone('camp:' + s.id, { kind: 'conditioning', mins, title: s.title });
-    }
+    } else if (mins >= 1 && s.part) S.markDone('camp:' + s.id, { kind: 'conditioning', mins, title: s.title });
     if (ok) {
       root.classList.add('finished');
       root.querySelector('.cr-bar').replaceChildren(h('button', { class: 'btn primary', onclick: close }, 'Done'));
@@ -453,13 +455,13 @@ export function runCamp(s, { demo = null, onDone } = {}) {
     } else close();
     running = null;
   }
-  let closed = false;
+  let closed = false, completed = false;
   function close() {
     if (closed) return;
     closed = true;
     if (demo) demo.stop();
     root.remove();
-    if (onDone) onDone();
+    if (onDone) onDone(completed);
   }
   pauseBtn.onclick = () => { paused = !paused; pauseBtn.textContent = paused ? 'Resume' : 'Pause'; root.classList.toggle('paused', paused); if (paused) stopSpeech(); else { lastEv = t; last = performance.now(); } };
   skipBtn.onclick = () => { if (cur) jump(cur.t0 + cur.dur + 0.01); };

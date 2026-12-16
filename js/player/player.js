@@ -402,9 +402,10 @@ export class Player {
   }
   freeTimeline() {
     // Auto Coach and Defence Lab: 3-minute rounds and 1-minute rests (skippable), round after round until you stop
-    const endless = !!(this.o.auto || this.o.defence);
+    // a set number of rounds given (a programme's defence rounds) ends after them
+    const endless = !!(this.o.auto || this.o.defence) && !this.o.rounds;
     const n = endless ? 30 : this.o.rounds || 3;
-    const work = endless ? 180 : this.s.roundLen, rest = endless ? 60 : this.s.restLen;
+    const work = this.o.work || (endless ? 180 : this.s.roundLen), rest = this.o.rest || (endless ? 60 : this.s.restLen);
     const segs = [{ type: 'prep', dur: 5 }];
     for (let i = 1; i <= n; i++) {
       segs.push({ type: 'work', dur: work, pace: endless ? (this.s.pace || 'medium') : i === n ? 'fast' : (this.s.pace || 'medium'), label: endless ? `ROUND ${i}` : `ROUND ${i}/${n}`, fb: 1, mix: true, free: true });

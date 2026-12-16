@@ -34,6 +34,8 @@ All content lives in `data/` and the course map is generated from it, so adding 
 - `data/course.js` — modules, units, sections, quick start, school and guard info
 - `data/technique.js` — technique notes used to build every full breakdown
 - `data/coaches.js`, `data/cues.js` — the five coaches and the constant cues
+- `data/programmes.js` — the six multi-week programmes: each week's theme, drills, rounds and defence settings
+- `data/conditioning.js`, `data/age.js` — Conditioning Camp sessions, the No equipment swaps, and what changes with age
 
 After changing files, run `node tools/precache.mjs` (refreshes the offline file list in `sw.js`) and bump `VERSION` in `sw.js`.
 
@@ -53,7 +55,7 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
 ## Build phases
 1. ✅ Course map, navigation, search, 3D rig with first-person and side cameras, demo → key points → breakdown flow, full pad engine (hit, incoming, simultaneous, move, feint, rhythm), phone/TV/audio modes, subtitles, timer, voice, sounds, Philly / high guard / counter-jab drills with realistic counters, constant cues.
 2. Cuban, Soviet and peek-a-boo drills; Schools, Guard Academies, Counter-Punching, Defence Lab, Footwork, Shadow & Bag Rounds.
-3. Programmes, mastery map, Conditioning Camp, reaction engine, pulse control, weekly load and jump counter, Mind & Calm, diary.
+3. ✅ Programmes, mastery map, Conditioning Camp (with No equipment and age matching), reaction engine, pulse control, weekly load and jump counter, Mind & Calm, diary.
 4. First-person ring sparring against 6 bots, corner advice, scouting reports.
 5. Today / fight-camp periodisation, session builder, final polish.
 
