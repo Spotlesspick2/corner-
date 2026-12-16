@@ -57,30 +57,10 @@ function softDepth(L, d) {
 // softmax over [straight, hook, upper, not a punch], trained on simulated rounds (punches, blocks, covers,
 // catches, slips, steps) and on the real tracker run over rendered rounds; tools: dump4.mjs / train4.py
 const KIND_MODEL = {
-  mu: [0.1192, 0.0866, 0.1399, -0.0588, -0.2131, -0.0495, 0.4182, 0.6531, 0.004, 0.5373, 0.6721, -0.1796, 0.1823, 0.5572, 1.2837, 0.6264, 0.4548, -0.2874, 0.6003],
-  sd: [0.4431, 0.3654, 0.2844, 0.102, 0.1865, 0.2471, 0.4481, 0.309, 0.2248, 0.3075, 0.3625, 0.1654, 0.2715, 0.181, 0.3714, 0.4425, 0.248, 0.2048, 0.3327],
-  W: [
-    [-0.0408, 0.3037, 0.1332, -0.3961],
-    [-0.1056, 0.3191, 0.0123, -0.2258],
-    [0.07, -0.1834, 0.1521, -0.0387],
-    [0.3206, -0.055, -0.6006, 0.335],
-    [0.3202, 0.2681, -0.4901, -0.0982],
-    [-0.0603, 0.4883, 0.2452, -0.6733],
-    [0.0903, -0.4873, 0.7567, -0.3596],
-    [0.5659, -0.3284, 0.1564, -0.3939],
-    [0.0769, -0.1657, 0.2856, -0.1968],
-    [0.6964, -0.3682, 0.1036, -0.4318],
-    [-0.0983, 0.3, -0.29, 0.0883],
-    [-0.0519, 0.7232, -0.6154, -0.0559],
-    [0.1278, 0.1573, 0.1569, -0.442],
-    [0.1678, 0.1126, -0.154, -0.1265],
-    [0.2326, 0.2541, -0.2351, -0.2516],
-    [-0.5219, 0.3355, 0.3908, -0.2045],
-    [-0.1047, 0.1196, 0.4057, -0.4206],
-    [0.1362, 0.2356, -0.1897, -0.182],
-    [0.0169, -0.0776, -0.0359, 0.0966],
-  ],
-  b: [0.2943, -0.0937, -0.4012, 0.2007],
+  mu: [0.1156, 0.0817, 0.1393, -0.068, -0.216, -0.0444, 0.4337, 0.6451, 0.0084, 0.5291, 0.702, -0.1818, 0.1799, 0.5545, 1.2754, 0.6399, 0.4493, -0.2835, 0.6173],
+  sd: [0.4371, 0.3613, 0.2781, 0.1084, 0.1874, 0.2465, 0.4468, 0.3092, 0.2222, 0.3074, 0.398, 0.1662, 0.2672, 0.1824, 0.3694, 0.4447, 0.2465, 0.2032, 0.346],
+  W: [[0.0312, 0.3054, 0.1187, -0.4553], [-0.1225, 0.2979, 0.0146, -0.19], [0.0746, -0.2463, 0.1405, 0.0311], [0.2031, 0.091, -0.603, 0.3089], [0.3062, 0.2303, -0.4756, -0.0609], [-0.1124, 0.4303, 0.2638, -0.5817], [0.1312, -0.5148, 0.7012, -0.3177], [0.4585, -0.343, 0.2199, -0.3355], [0.1008, -0.2037, 0.3007, -0.1978], [0.6012, -0.3411, 0.1337, -0.3937], [0.0119, 0.19, -0.2465, 0.0445], [-0.06, 0.7197, -0.6679, 0.0081], [0.1068, 0.1488, 0.126, -0.3816], [0.1857, 0.1198, -0.3114, 0.0059], [0.2234, 0.2567, -0.3004, -0.1797], [-0.5385, 0.3125, 0.4709, -0.2449], [-0.0703, 0.1184, 0.3219, -0.3699], [0.0999, 0.1864, -0.1292, -0.1571], [0.0052, -0.0957, -0.1206, 0.2112]],
+  b: [0.2946, -0.1506, -0.4542, 0.3102],
 };
 
 function swapLR(a) {
@@ -110,7 +90,7 @@ export class Euro {
 export class MoveAnalyser {
   constructor({ southpaw = false, aspect = 0.75, mode = 'upper', focal = null, tune = null } = {}) {
     // detection thresholds (metres, m/s): tuned on simulated and real tracker data
-    this.k = { on: 0.1, onN: 4, v0: 1.5, stop: 0.3, min: 0.15, ghost: 1.3, twin: 0.75, zw: 0.7, rise: 0, soft: 0.14, live: 'mix', lz: 0.5, anchor: 1, qv: 0.5, onMax: 0.2, m2: 0.06, vw: 0.25, ve: 0.1, zg0: 0.35, zgk: 2.2, dz: 3, hc: 0.8, hb: 0.5, hd: 3, hboost: 12, gp: 1, gx: 0, pn: 0.7, keep: 0, ...(tune || {}) };
+    this.k = { on: 0.1, onN: 4, v0: 1.5, stop: 0.3, min: 0.15, ghost: 1.3, twin: 0.75, zw: 0.7, rise: 0, soft: 0.14, live: 'mix', lz: 0.5, anchor: 1, qv: 0.5, onMax: 0.2, m2: 0.06, vw: 0.25, ve: 0.1, zg0: 0.35, zgk: 2.2, dz: 3, hc: 0.8, hb: 0.5, hd: 3, hboost: 12, gp: 1, gx: 0, pn: 0.7, keep: 0, up: 1, upDip: 0.07, upV: 1.4, upRise: 0.08, ...(tune || {}) };
     SOFT = this.k.soft;
     this.lead = southpaw ? 'r' : 'l';
     this.mode = mode === 'full' ? 'full' : 'upper'; // upper body only, or the whole body with the feet
@@ -449,7 +429,7 @@ export class MoveAnalyser {
     this.recalibrate();
     return true;
   }
-  recalibrate() { this.base = null; this.calib = []; this.live = null; this.gLive = null; this.arm = { l: { state: 'idle' }, r: { state: 'idle' } }; }
+  recalibrate() { this.base = null; this.calib = []; this.live = null; this.gLive = null; this.tiltFit = null; this.arm = { l: { state: 'idle' }, r: { state: 'idle' } }; }
 
   // While I box, my guard drifts (tired arms, a different stance): every quiet moment nudges the guard
   // spots towards where my fists really rest.
@@ -578,7 +558,21 @@ export class MoveAnalyser {
     // the trunk shortening towards them.
     const spine = clamp(B.torsoLen, 0.35, 0.7);
     const bendDrop = spine * (1 - Math.cos(out.bodyLean || 0) * Math.cos(out.bodyTilt));
-    const drop = (B.shY - f.sh3[1] - bendDrop) * C;
+    // A phone tilted up or down makes my shoulders seem to rise or sink as I step towards it or away. By how
+    // much is learnt from my own steps while I stand in my guard (shoulder height against distance), and
+    // taken off, so a step is never a crouch.
+    const tl = this.tiltFit || (this.tiltFit = { n: 0, z: 0, y: 0, zz: 0, zy: 0 });
+    const calm = quietArms && Math.abs(out.bodyTilt) < 0.05 && Math.abs(out.bodyLean || 0) < 0.06 && Math.hypot(out.head[0], out.head[1]) < 5;
+    if (calm) {
+      const dz = f.Z - B.Z, dy = f.sh3[1] - B.shY, k = 0.998;
+      tl.n = tl.n * k + 1; tl.z = tl.z * k + dz; tl.y = tl.y * k + dy; tl.zz = tl.zz * k + dz * dz; tl.zy = tl.zy * k + dz * dy;
+    }
+    let slope = 0;
+    if (tl.n > 60) {
+      const mz = tl.z / tl.n, vz = tl.zz / tl.n - mz * mz;
+      if (vz > 0.01) slope = clamp((tl.zy / tl.n - mz * (tl.y / tl.n)) / vz, -0.6, 0.6) * Math.min(1, (vz - 0.01) / 0.01);
+    }
+    const drop = (B.shY + slope * (f.Z - B.Z) - f.sh3[1] - bendDrop) * C;
     const shrink = f.hipsOk ? (B.torsoLen - f.torso / f.s) * C : 0;
     out.crouch = clamp(Math.abs(drop) < 2.5 ? Math.max(0, shrink) : Math.max(drop, shrink), -6, 30);
     if (this.mode === 'full' && f.anklesOk && B.feet) {
@@ -686,8 +680,11 @@ export class MoveAnalyser {
       else a.quiet = 0;
       if (a.anchor && d3(a.anchor, B.g[s]) > 0.35) a.anchor = undefined; // lost: back to the guard
     }
-    const dv = sub(Wd, (this.k.anchor && a.anchor) || B.g[s]);
-    const r = Math.hypot(dv[0], dv[1], dv[2] * this.k.zw);
+    // (an uppercut under way is measured from the bottom of its dip: see below)
+    const home = (this.k.anchor && a.anchor) || B.g[s];
+    const ref = a.state !== 'idle' && a.ref ? a.ref : home;
+    const rOf = (W) => { const d = sub(W, ref); return Math.hypot(d[0], d[1], d[2] * this.k.zw); };
+    const r = rOf(Wd);
     const hist = a.hist || (a.hist = []);
     const cur = { t: f.t, r, W: Wd, E: fa.E, ext: fa.ext, elbow: fa.elbow, fwd: fa.fwd, f };
     hist.push(cur);
@@ -699,7 +696,7 @@ export class MoveAnalyser {
     const back = hist[bi];
     const dtb = Math.max(0.02, f.t - back.t);
     const vel = mul(sub(Wd, back.W), 1 / dtb), sp = len(vel);
-    const vr = (r - back.r) / dtb;
+    const vr = (r - rOf(back.W)) / dtb;
     cur.sp = sp;
     const K = this.k, on = Math.min(K.onMax, Math.max(K.on, B.noise[s] * K.onN));
     if (a.state === 'idle') {
@@ -707,7 +704,26 @@ export class MoveAnalyser {
         // the punch started a frame or two ago: walk back to where the reach began to grow
         let k = hist.length - 1;
         while (k > 0 && hist[k - 1].r < hist[k].r && hist[k - 1].r > on * 0.3) k--;
-        Object.assign(a, { state: 'out', t0: hist[k].t, start: hist[k], peak: cur, struck: false, vmax: sp, path: hist.slice(k) });
+        Object.assign(a, { state: 'out', t0: hist[k].t, start: hist[k], peak: cur, struck: false, vmax: sp, path: hist.slice(k), ref: null, up: false });
+        a.dip = null;
+        return;
+      }
+      // An uppercut dips the fist (with the knees) and then drives it up and in, to end close to where it
+      // started: its reach from home never grows fast, and the drive in towards the camera is the depth the
+      // picture reads worst. So it is seen as its own shape, a fast rise out of a dip, and measured from the
+      // bottom of that dip.
+      if (K.up) {
+        const below = home[1] - Wd[1];
+        if (below > K.upDip && (!a.dip || Wd[1] < a.dip.W[1])) a.dip = cur;
+        if (a.dip && f.t - a.dip.t > 0.4) a.dip = null;
+        if (a.dip && vel[1] > K.upV && Wd[1] - a.dip.W[1] > K.upRise) {
+          const dip = a.dip, k = Math.max(0, hist.indexOf(dip));
+          const d0 = sub(Wd, dip.W);
+          cur.r = Math.hypot(d0[0], d0[1], d0[2] * K.zw);
+          for (const h of hist.slice(k)) { const dd = sub(h.W, dip.W); h.r = Math.hypot(dd[0], dd[1], dd[2] * K.zw); }
+          Object.assign(a, { state: 'out', t0: dip.t, start: dip, peak: cur, struck: false, vmax: sp, path: hist.slice(k), ref: dip.W, up: true });
+          a.dip = null;
+        }
       }
       return;
     }
@@ -738,8 +754,10 @@ export class MoveAnalyser {
       }
       return;
     }
-    // coming back: home, or a second punch from part way back (a double jab)
-    if (r < Math.max(on * 0.8, a.peak.r * 0.3) || f.t - a.t0 > 1.1) { this.endPunch(s, a, f.t); return; }
+    // coming back: home, or a second punch from part way back (a double jab). An uppercut is home when the
+    // fist is back at its guard (its own reach is measured from the bottom of its dip, below the guard).
+    const rHome = a.up ? Math.hypot(...[0, 1, 2].map((i) => (Wd[i] - home[i]) * (i === 2 ? K.zw : 1))) : r;
+    if (rHome < Math.max(on * 0.8, a.up ? 0 : a.peak.r * 0.3) || (a.up && f.t - a.peak.t > 0.35 && vr < 0.3) || f.t - a.t0 > 1.1) { this.endPunch(s, a, f.t); return; }
     const low = a.low === undefined || r < a.low.r ? (a.low = cur) : a.low;
     if (low && r - low.r > 0.08 && vr > 1.1 && low.r < a.peak.r * 0.75) {
       this.endPunch(s, a, low.t);
@@ -763,7 +781,7 @@ export class MoveAnalyser {
   endPunch(s, a, tHome) {
     if (a.peak && a.peak.r >= this.k.min && !a.ghost) this.emitPunch(s, a, tHome);
     a.ghost = false;
-    a.state = 'idle'; a.low = undefined;
+    a.state = 'idle'; a.low = undefined; a.ref = null; a.up = false; a.dip = null;
     this.lastPunchT = tHome;
   }
 

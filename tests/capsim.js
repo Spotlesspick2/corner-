@@ -57,9 +57,9 @@ const PUNCH = {
 };
 
 export class SimBoxer {
-  constructor({ seed = 1, southpaw = false, guard = 'high', D = 2.6, camH = 1.15, aspect = 0.75, fps = 30, noise = 1, mpSwap = 0.004, drop = 0.02, speed = 1, full = false } = {}) {
+  constructor({ seed = 1, southpaw = false, guard = 'high', D = 2.6, camH = 1.15, aspect = 0.75, fps = 30, noise = 1, mpSwap = 0.004, drop = 0.02, speed = 1, full = false, pitch = 0 } = {}) {
     this.rng = mulberry32(seed);
-    Object.assign(this, { southpaw, guard, D, camH, aspect, fps, noise, mpSwap, drop, speed, full });
+    Object.assign(this, { southpaw, guard, D, camH, aspect, fps, noise, mpSwap, drop, speed, full, pitch });
     this.actions = [];
     this.truth = { punches: [], defences: [], steps: [] };
     this.root = { x: 0, z: 0, yaw: 0 };
@@ -259,7 +259,9 @@ export class SimBoxer {
     const P = this.pose(t);
     const pts = this.landmarks33(P);
     // camera frame: x = picture right (his left, facing the camera), y = down, z = away from the camera
-    const toCam = (p) => [p[0], this.camH - p[1], this.D - p[2]];
+    // (pitch: the phone tilted up by that many radians, as it is when propped low and aimed at the body)
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const toCam = (p) => { const y = this.camH - p[1], z = this.D - p[2]; return [p[0], y * cp + z * sp, -y * sp + z * cp]; };
     const cam = pts.map(toCam);
     // the tracker lags a little on fast points (motion blur at 30 fps) and smears them
     const dt = 1 / this.fps;

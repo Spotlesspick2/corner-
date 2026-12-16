@@ -242,3 +242,28 @@ test('camera mode: my trunk moves his: slips bend him the right way, pulls lean 
     assert.ok(Math.max(...sd) < 2.2, tag + 'still guard sway ' + sd.map((x) => x.toFixed(2)).join(' '));
   }
 });
+
+// A phone propped low and tilted up: my shoulders seem to sink or rise as I step in and out. Steps must
+// never read as a crouch, and a real duck still must.
+test('camera mode: with the phone tilted, stepping in and out is not a crouch; a duck still is', () => {
+  for (const pitch of [0.15, 0.3]) {
+    const s = new SimBoxer({ seed: 4, guard: 'high', pitch, camH: 0.8 });
+    let t = 3; const ducks = [];
+    while (t < 52) {
+      t = s.step(t, s.rng() < 0.5 ? 'step in' : 'step back') + 1.0;
+      if (t > 30 && s.rng() < 0.5) { ducks.push(t); t = s.defence(t, 'duck') + 1.2; }
+    }
+    const an = new MoveAnalyser({ aspect: 0.75 });
+    const still = [], duck = [];
+    for (const fr of s.frames(54)) {
+      if (fr.lm) an.push(fr.t, fr.lm, fr.wl);
+      const L = an.liveBody(); if (!L || fr.t < 3) continue;
+      if (ducks.some((d) => fr.t >= d + 0.2 && fr.t < d + 0.35)) duck.push(L.crouch);
+      else if (!ducks.some((d) => fr.t >= d - 0.1 && fr.t < d + 1.2)) still.push(L.crouch);
+    }
+    still.sort((a, b) => a - b);
+    const p95 = still[Math.floor(still.length * 0.95)], mDuck = duck.reduce((a, x) => a + x, 0) / duck.length;
+    assert.ok(p95 < 4, `pitch ${pitch}: stepping read as a crouch of ${p95.toFixed(1)} cm`);
+    assert.ok(duck.length > 5 && mDuck > 8, `pitch ${pitch}: a duck reads ${mDuck.toFixed(1)} cm`);
+  }
+});
