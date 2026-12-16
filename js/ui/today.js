@@ -16,6 +16,7 @@ import { suggestSessions, session as campBase, campSession, checkSession, buildP
 import { launch, settle, themeFor, equipOf } from './parts.js';
 import { todayProgramme } from './programmes.js';
 import { diaryCard } from './diary.js';
+import { workoutForDay } from './gym.js';
 
 const put = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
@@ -132,6 +133,12 @@ export function viewToday() {
     const progBox = prog ? h('section', null, h('h2', null, progToday ? 'Your programme session today' : 'Your programme'), todayProgramme(),
       !progToday && pdays.length ? h('p', { class: 'muted small' }, `Programme days: ${pdays.map((d) => d.name).join(', ')}. Today’s session below fits today.`) : null) : null;
     const allDone = nextI < 0;
+    // a gym day: the matching workout from the Gym section (lower A, upper B, speed C, full D)
+    const gw = t.kind === 'gym' && !shape.last5 ? workoutForDay(t.gym || 'full') : null;
+    const gymDone = gw && (p.gym || []).some((e) => e.id === gw.id && e.date === S.todayStr());
+    const gymBox = gw ? h('section', { class: 'today-gym' }, h('h2', null, 'Your gym workout'),
+      h('a', { class: 'unit camp-card', href: '#/m/gym/' + gw.id }, h('span', { class: 'cc-top' }, h('span', { class: 'cc-n' }, gw.n)),
+        h('b', null, gw.title + (gymDone ? ' ✓' : '')), h('span', { class: 'muted small' }, `${gw.mins} min · log every set`))) : null;
     const sess = h('section', { class: 'today-sess' },
       h('h2', null, progToday ? 'Or today’s own session' : `Today’s session: ${shape.title}`),
       h('p', null, shape.plan), shape.note ? h('p', { class: 'muted small' }, shape.note) : null,
@@ -155,6 +162,7 @@ export function viewToday() {
       h('h1', null, `Today · ${t.dayName}`),
       h('div', { class: 'today-chips' }, chips),
       progToday ? progBox : null,
+      gymBox,
       sess,
       condCard(t, st, p),
       prog && !progToday ? progBox : null,

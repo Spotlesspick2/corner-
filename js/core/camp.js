@@ -333,7 +333,9 @@ export function weekLoad(progress, settings, date = new Date()) {
   const cond = (progress.conditioning || []).filter(inWeek);
   const extra = (progress.jumps || []).filter(inWeek).reduce((a, e) => a + (e.n || 0), 0);
   const camp = cond.reduce((a, e) => a + (e.contacts || 0), 0);
-  const gym = gymJumps(settings);
+  // the Gym section counts its own jumps; the typed weekly number covers any other gym or club programme
+  const gymDone = (progress.gym || []).filter(inWeek).reduce((a, e) => a + (e.contacts || 0), 0);
+  const gym = ((progress.gym || []).length && !settings.gymJumpsSet ? 0 : gymJumps(settings)) + gymDone;
   return { hard: cond.filter((e) => e.load === 'hard').length, cns: cond.filter((e) => e.load === 'cns').length, sessions: cond,
     jumps: { gym, camp, extra, total: gym + camp + extra, limit: jumpLimit(settings) } };
 }

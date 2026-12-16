@@ -4,6 +4,7 @@ import { viewMind, calmCharts, trendChart } from './mind.js';
 import { viewRounds } from './rounds.js';
 import { viewFootwork } from './footwork.js';
 import { viewCamp, viewCampSession } from './conditioning.js';
+import { viewGym, viewGymWorkout, viewGymLifts, viewGymLift } from './gym.js';
 import { viewProgrammes, viewProgramme, viewProgSession, inProgrammeFlow } from './programmes.js';
 import { viewToday } from './today.js';
 import { DAY_KINDS, DAYS, BLOCKS } from '../../data/today.js';
@@ -383,6 +384,7 @@ export function viewModule(id) {
   if (m.view === 'rounds') return viewRounds(m);
   if (m.view === 'footwork') return viewFootwork(m);
   if (m.view === 'camp') return viewCamp(m);
+  if (m.view === 'gym') return viewGym(m);
   if (m.view === 'programmes') return viewProgrammes(m);
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
@@ -414,6 +416,7 @@ export function viewModule(id) {
 // ---------------- UNIT ----------------
 export function viewUnit(modId, unitId) {
   if (modId === 'conditioning') return viewCampSession(unitId) || viewNotFound();
+  if (modId === 'gym') return (unitId === 'lifts' ? viewGymLifts() : String(unitId).startsWith('lift.') ? viewGymLift(String(unitId).slice(5)) : viewGymWorkout(unitId)) || viewNotFound();
   if (modId === 'programmes') { const [pid, key] = String(unitId).split('.'); return (key ? viewProgSession(pid, key) : viewProgramme(pid)) || viewNotFound(); }
   if (MODULE_ALIAS[modId]) { unitId = modId === 'counter' ? 'counters' : { peekaboo: 'inside' }[unitId] || unitId; modId = MODULE_ALIAS[modId]; }
   const m = L.module(modId);

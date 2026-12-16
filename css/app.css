@@ -728,3 +728,82 @@ body.mirror.task.idle .camp-run:not(.paused) .cr-bar { opacity: 0; pointer-event
 
 .banner.install { background: #22201a; border-color: #5a4620; align-items: flex-start; }
 .banner.install .txt { display: grid; gap: 4px; }
+
+/* ---------- The Gym ---------- */
+.gym-page .cc-load.moderate { background: #1c3550; color: #9fd0ff; }
+.gym-phase .seg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+@media (min-width: 720px) { .gym-phase .seg { grid-template-columns: repeat(4, 1fr); } }
+.gym-phase .seg-b { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer; min-height: var(--tap); }
+.gym-phase .seg-b small { color: var(--dim); font-size: 12px; }
+.gym-phase .seg-b.on { border-color: var(--gold); background: #2a2417; box-shadow: inset 0 0 0 1px var(--gold); }
+.gym-phase .seg-b:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.gym-held { color: var(--amber); }
+.gym-kit { margin: 14px 0; padding: 10px 14px; border-radius: var(--radius); background: var(--bg2); border: 1px solid var(--line); }
+.gym-kit summary { cursor: pointer; font-weight: 700; min-height: 32px; display: flex; align-items: center; }
+.gym-presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.gym-presets .btn small { color: var(--dim); font-weight: 400; }
+.gym-kitlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 10px; }
+.gym-kitlist .tick { margin: 4px 0; padding: 8px 10px; align-items: center; }
+.gym-kitlist .tick-box { width: 22px; height: 22px; }
+.gym-resume { display: grid; gap: 2px; padding: 12px 14px; margin: 10px 0; border-radius: var(--radius); background: #2a2417; border: 1px solid var(--gold); color: var(--text); text-decoration: none; }
+.gym-resume small { color: var(--dim); }
+.gym-list { margin: 6px 0 12px; padding-left: 20px; }
+.gym-list li { margin: 4px 0; }
+.gx-plan, .gx-live { display: grid; gap: 10px; }
+.gx-card { padding: 12px 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); display: grid; gap: 4px; }
+.gx-card.complete { border-color: #2c5a3d; }
+.gx-top { display: flex; align-items: center; gap: 10px; }
+.gx-top b { font-size: 17px; flex: 1; }
+.gx-lab { flex: none; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 15px; background: #9d141b; color: #f6efe2; display: grid; place-items: center; font-weight: 900; font-size: 14px; }
+.gx-count { font-variant-numeric: tabular-nums; }
+.gx-swap { color: var(--amber); }
+.gx-last { color: var(--dim); }
+.gx-sug { color: #cfd3db; }
+.gx-sug.up { color: var(--green); font-weight: 700; }
+.gx-info summary { cursor: pointer; color: var(--gold); font-size: 14px; min-height: 32px; display: flex; align-items: center; }
+.gx-info p { margin: 6px 0; }
+.gl-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 8px 0; background: var(--bg); }
+.gl-bar > span:first-child { flex: 1; color: var(--dim); }
+.gl-clock { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
+.gl-warm summary { cursor: pointer; font-weight: 700; min-height: 32px; display: flex; align-items: center; }
+.gl-head, .gl-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr) 62px 48px; gap: 6px; align-items: center; }
+.gl-head { margin-top: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+.gl-row { padding: 3px 0; }
+.gl-row input, .gl-row select, .gh-row input, .gh-row select, .gl-add select, .gl-acts select { min-height: 44px; width: 100%; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font: inherit; font-size: 17px; font-variant-numeric: tabular-nums; }
+.gl-n { color: var(--dim); text-align: center; font-weight: 800; }
+.gl-tick { width: 48px; height: 44px; border-radius: 10px; border: 2px solid var(--line); background: var(--bg2); color: #08130c; font-size: 22px; font-weight: 900; cursor: pointer; }
+.gl-row.next .gl-tick { border-color: var(--gold); }
+.gl-row.done .gl-tick { background: var(--green); border-color: var(--green); }
+.gl-row.done input, .gl-row.done select { color: var(--dim); }
+.gl-tick:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.gl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; }
+.gl-acts label { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.gl-acts select { width: auto; max-width: 220px; font-size: 14px; min-height: 38px; }
+.gl-add { margin: 6px 0; }
+.gl-rest { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: none; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 10px 14px max(10px, env(safe-area-inset-bottom)); background: #0b120e; border-top: 2px solid var(--green); box-shadow: 0 -8px 24px rgba(0,0,0,.5); }
+.gl-rest::before { content: ""; position: absolute; left: 0; top: -2px; height: 2px; width: calc(var(--p, 0) * 100%); background: var(--gold); }
+.gl-rest.on { display: grid; }
+.gl-rest-t { display: grid; text-align: center; }
+.gl-rest-t small { color: var(--dim); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
+.gl-rest-t b { font-size: 30px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--green); }
+.gl-rest-n small { color: #cfd3db; }
+.gl-rest-b { display: flex; gap: 6px; }
+.gym-page:has(.gl-rest.on) { padding-bottom: 90px; }
+.gym-done { padding: 14px 16px; border-radius: var(--radius); background: var(--bg2); border: 1px solid #2c5a3d; }
+.gym-prs h3 { color: var(--gold); margin: 12px 0 4px; }
+.gym-lifts { display: grid; gap: 8px; margin: 12px 0; }
+.gym-lift { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.gym-lift > div { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.gym-spark { width: 120px; height: 32px; flex: none; }
+.gym-spark path { fill: none; stroke: var(--gold); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.gym-spark circle { fill: var(--gold); stroke: var(--card); stroke-width: 2; }
+.gym-chart { margin: 10px 0; padding: 10px 12px; border-radius: var(--radius); background: var(--bg2); border: 1px solid var(--line); }
+.gym-chart .gym-spark { width: 100%; height: 110px; }
+.gym-chart-ax { display: flex; justify-content: space-between; }
+.gym-hist { display: grid; gap: 8px; }
+.gh-entry { padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); display: grid; gap: 4px; }
+.gh-add { padding: 10px 12px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); display: grid; gap: 8px; }
+.gh-add input[type=date] { min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 8px; font: inherit; }
+.gh-sets { display: grid; gap: 6px; }
+.gh-row { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) 70px; gap: 6px; align-items: center; color: var(--dim); }
+.today-gym .camp-card { display: grid; gap: 4px; }

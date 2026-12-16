@@ -13,11 +13,13 @@ export const DEFAULT_SETTINGS = {
   jumpBudget: 250, gymJumps: 140, campHome: false, pulseCheck: true, ageNotes: true, ageNotesOff: {}, liveFixes: true,
   eyesOpenLevel: 0.8,
   profile: { name: '', heightCm: '', weightKg: '' }, kit: {},
+  gymPhase: 'found', gymKit: null, gymVoice: true,
 };
 
 export const DEFAULT_PROGRESS = {
   done: {}, mastery: {}, favs: [], log: [], diary: [], journal: [], eyesOpen: [], reactionBest: null,
   bots: {}, programme: null, last: null, custom: [], jumps: [], pulse: [], conditioning: [], output: [],
+  lifts: {}, gym: [], gymDraft: null,
 };
 
 const mem = { settings: null, progress: null };

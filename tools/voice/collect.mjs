@@ -20,6 +20,7 @@ import { buildPlan, campSession, ageSession } from '../../js/core/camp.js';
 import { warmSession, coolSession, finSession } from '../../js/core/programmes.js';
 import { FINISHERS } from '../../data/programmes.js';
 import { deloaded } from '../../js/core/today.js';
+import { GYM_EX, GYM_TALK } from '../../data/gym.js';
 
 const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
 const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
@@ -112,6 +113,9 @@ for (const short of [false, true]) for (const base of [warmSession(short), coolS
 }
 for (const e of Object.values(EXERCISES)) { for (const c of e.cues) add(c); add(`Next up: ${e.name}.`); }
 for (const v of Object.values(CAMP_TALK)) for (const x of typeof v === 'string' ? [v] : Object.values(v)) add(x);
+// the Gym: rest calls and the next exercise
+for (const v of Object.values(GYM_TALK)) for (const x of typeof v === 'string' ? [v] : Object.values(v)) add(x);
+for (const e of Object.values(GYM_EX)) add(`Next up: ${e.name}.`);
 const out = { tokens: [...tokens].sort(), calls: [...calls].sort(), combos: [...combos].sort(), lines: [...lines].sort(), long: [...long].sort() };
 writeFileSync(new URL('./corpus.json', import.meta.url), JSON.stringify(out, null, 1));
 const words = (a) => a.reduce((n, t) => n + t.split(/\s+/).length, 0);

@@ -114,6 +114,7 @@ export const MODULES = [
   { id: 'footwork', title: 'Footwork', icon: 'footwork', coach: 'ramon', view: 'footwork', blurb: 'Floor arrows and calls for a small-ring-sized space: pivots, L-steps, cutting off, escaping corners.' },
   { id: 'rounds', title: 'Shadow & Bag Rounds', icon: 'rounds', coach: 'eli', view: 'rounds', blurb: 'Themed rounds for shadowboxing, the heavy bag and the reflex bag.' },
   { id: 'conditioning', title: 'Conditioning Camp', icon: 'conditioning', coach: 'ilyas', view: 'camp', blurb: 'Soviet-school conditioning: speed and reaction, speed-strength, circuits, coordination, hills, recovery. No-equipment home versions, matched to your age.' },
+  { id: 'gym', title: 'The Gym', icon: 'gym', coach: 'ilyas', view: 'gym', blurb: 'Four research-based gym workouts for boxers: heavy and fast legs, upper body and neck, rotational power, and an elastic, isometric and mobility day. Log every lift and track your progress.' },
   { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', view: 'programmes', blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
   { id: 'mind', title: 'Mind & Calm', icon: 'mind', coach: 'eli', view: 'mind', blurb: 'Pre-spar breathing, between-round reset, journal and the eyes-open chart.' },
   {
@@ -138,6 +139,7 @@ export const QUICK_START = [
   { id: 'qs-hg', title: 'High-guard block & return', sub: 'Block, answer, exit', go: 'free?rounds=3&guard=high&units=block-return' },
   { id: 'qs-bot', title: 'Spar a bot', sub: 'First-person ring', go: 'm/bots', needsModule: 'bots' },
   { id: 'qs-speed', title: 'Speed & Reaction', sub: 'Do it fresh', go: 'm/conditioning', needsModule: 'conditioning' },
+  { id: 'qs-gym', title: 'The Gym', sub: 'Lift and log it', go: 'm/gym', needsModule: 'gym' },
   { id: 'qs-form', title: 'Perfect form', sub: 'Any combo, slow motion', go: 'm/technique' },
   { id: 'qs-timer', title: 'Timer', sub: 'Rounds and rest', go: 'timer' },
 ];

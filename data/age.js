@@ -76,6 +76,13 @@ export const ADVICE_MODULE = {
   footwork: { '*': ['A non-slip floor: trainers, or bare feet on a clean floor. No rugs.'] },
   rounds: { '*': ['On a real bag: wrap your hands and wear bag gloves. Shadow at full speed: don’t lock the elbows.'] },
   conditioning: { '*': [] },
+  gym: {
+    '*': ['Learn every lift light first, with safety pins set or a spotter. Never grind the big lifts to failure.'],
+    kids: ['Under 13: lifting only with a qualified coach, using light weights and bodyweight versions.'],
+    teen: ['Lifting is safe and useful for teenagers when coached: technique first, never to failure, no max-strength block.'],
+    masters: ['Give the warm-up and the ramp-up sets more time, and leave an extra rep in the tank.'],
+    older: ['Get a doctor’s OK before heavy lifting, build up over weeks, and stop at any joint pain.'],
+  },
   programmes: { '*': ['Follow the plan’s rest days: they are part of the training.'] },
   mind: { '*': ['Breathing drills: breathe gently. If you feel light-headed, go back to normal breathing.'] },
   today: { '*': ['Today’s plan is built from your week: rest days count as training.'] },

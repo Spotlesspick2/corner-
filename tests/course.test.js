@@ -5,7 +5,7 @@ import { lessons, placesOf, search, module, unit, unitLessons, select, easyFirst
 import { MODULES } from '../data/course.js';
 
 test('home has the modules in order: working ones first', () => {
-  assert.deepEqual(MODULES.map((m) => m.title), ['Today', 'Auto Coach', 'Drill Library', 'Defence Lab', 'Perfect Form', 'Guard Academies', 'Sparring Bots', 'Footwork', 'Shadow & Bag Rounds', 'Conditioning Camp', 'Programmes', 'Mind & Calm', 'Timer, Diary & Progress']);
+  assert.deepEqual(MODULES.map((m) => m.title), ['Today', 'Auto Coach', 'Drill Library', 'Defence Lab', 'Perfect Form', 'Guard Academies', 'Sparring Bots', 'Footwork', 'Shadow & Bag Rounds', 'Conditioning Camp', 'The Gym', 'Programmes', 'Mind & Calm', 'Timer, Diary & Progress']);
 });
 
 test('the drill library starts with the basics, then the six style folders', () => {

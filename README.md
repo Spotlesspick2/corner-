@@ -41,6 +41,7 @@ All content lives in `data/` and the course map is generated from it, so adding 
 - `data/today.js` — fight-camp blocks and what each kind of day is for
 - `data/programmes.js` — the six multi-week programmes: each week's theme, drills, rounds and defence settings
 - `data/conditioning.js`, `data/age.js` — Conditioning Camp sessions, the No equipment swaps, and what changes with age
+- `data/gym.js`, `js/core/gym.js` — the Gym: four workouts, kit swaps, phases, the lift log and progressive-overload suggestions (research in `docs/gym-research.md`)
 
 After changing files, run `node tools/precache.mjs` (refreshes the offline file list in `sw.js`) and bump `VERSION` in `sw.js`.
 
@@ -64,6 +65,7 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
 4. First-person ring sparring against 6 bots, corner advice, scouting reports.
 5. ✅ Today (built from your week, programme and fight camp), 12-week fight camp in Soviet blocks, warm-up and cool-down on every session, training diary with trends, custom session builder.
 6. ✅ My boxer (Settings): your name on the sparring scorecards, any colour for your gloves, vest, trim, shorts, boots, skin and hair. Coaches and sparring partners keep their own kit.
+7. ✅ The Gym: four research-based gym workouts (lower strength and power, upper body with neck and grip, rotational power, elastic/isometric/mobility), swaps for your gym's kit, Foundation → Strength → Max → Power phases, a live logbook with rest timer and coach calls, lift history, personal bests and add-weight suggestions.
 
 ## Safety
 Warm up first. Drink water. Stop if you feel dizzy or have chest pain. If you get headaches,

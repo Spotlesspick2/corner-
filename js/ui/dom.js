@@ -34,6 +34,7 @@ const P = {
   rounds: '<path d="M18 6h12M24 6v6M24 12a15 15 0 1 1 0 30 15 15 0 0 1 0-30z"/><path d="M24 20v8l6 4"/>',
   bots: '<rect x="10" y="14" width="28" height="22" rx="5"/><circle cx="18" cy="25" r="3"/><circle cx="30" cy="25" r="3"/><path d="M24 6v8M19 32h10M6 22v6M42 22v6"/>',
   conditioning: '<path d="M6 20v8M10 16v16M38 16v16M42 20v8M10 24h28"/>',
+  gym: '<path d="M18 21v-3a6 6 0 0 1 12 0v3"/><circle cx="24" cy="30" r="10"/>',
   mind: '<path d="M24 40c-9 0-16-7-16-16S15 8 24 8s16 7 16 16"/><path d="M14 26c3 3 7 3 10 0s7-3 10 0M18 18h.01M30 18h.01"/>',
   timer: '<circle cx="24" cy="26" r="15"/><path d="M24 26V17M20 6h8M37 13l3-3"/>',
   search: '<circle cx="21" cy="21" r="12"/><path d="m30 30 10 10"/>',
