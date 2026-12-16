@@ -122,3 +122,60 @@ The camera sits at the eyes (5 cm back from the face; the old 12 cm put my own s
 of the picture), my own body fades within 16 cm of the camera, and only a fifth of the head's roll reaches the
 horizon (the eyes counter-roll). Peek-a-boo gloves sit on the cheekbones so his eyes stay visible; fighters' eyes
 turn up through the brows (up to ~20 degrees) to stay on you with the chin down.
+
+## Pro data bank (g49): punch mix, accuracy, movement signatures
+Fight data from elite professionals and elite amateurs, used to check the bots. Fighters are described by style
+only; no real fighter is named, drawn or copied in the app.
+- Elite amateur notation (2023 women's world finals, 3 x 3 min; Martusciello 2025, doi:10.3390/jfmk10030350):
+  lead straight 33-39% of all punches, rear straight 23-26%, lead hook 21-24%, rear hook 8-12%, rear uppercut 5-7%,
+  lead uppercut ~1%. About 11-13% of punches go to the body, and body shots land far more often (~2 in 3) than head
+  shots (~2 in 5). Single punches are 41-50% of attacks. Winners land 38-39% (losers 26-29%); winners defend by
+  shifting back (23%, plus 15% with a counter) and pivoting (6%), losers parry (10%). Chen 2026
+  (doi:10.1371/journal.pone.0359509): winners 30% vs 27% accuracy. Dunn 2017 (doi:10.1371/journal.pone.0188675):
+  winners 33% landed vs 23%, air shots 17% vs 27%.
+- Elite professional jabbers (CompuBox leaderboard, app2.compuboxdata.com/reports/79): 52-65% of their punches are
+  jabs, 23-34 jabs a round, 21-26% of jabs land. A southpaw heavyweight champion threw 43 jabs a round at
+  cruiserweight (class average 23), landed 42% of his power shots and 56% of his straight lefts to the body
+  (boxingscene.com CompuBox reports; boxingscience.co.uk/the-science-behind-usyk-vs-joshua-the-rematch).
+- A pressure counter-puncher (boxingscience.co.uk/canelo-vs-crawford-the-boxing-science-ultimate-breakdown):
+  low jab output, front-foot pressure behind feints, 55% of power punches to the body (39% landed), the lead hook
+  as both a power shot and a feint, ~33 punches a round, 38% accuracy; the high-guard jabber who beat him held him to
+  18% (5% of jabs) by keeping him on the end of the jab and throwing ~59 a round.
+- Output curves: some readers start slow and are strongest from rounds 3-6; a pressure veteran keeps a steady
+  output; a slick southpaw paced spikes followed by a quieter round; a high-guard jabber stepped up in the
+  championship rounds (Boxing Science breakdowns above; boxingscience.co.uk/canelo-vs-golovkin).
+- Movement signatures (coaching breakdowns, qualitative): the jab-and-pivot angle (one step in with the jab, then a
+  ~90 degree pivot on the lead foot to stand beside the opponent, punching as he turns: theroar.com.au,
+  fightprimer.com, bloodyelbow.com); the pendulum step in and out on the edge of range behind a high guard and an
+  active, pawing lead hand that measures, blinds and clogs lanes (evolve-mma.com/blog/breaking-down-dmitry-bivols-style-of-boxing,
+  africa.espn.com Usyk rhythm piece, bloodyelbow.com Usyk-Dubois breakdown); the head moves off the centre line
+  whenever he punches (evolve-mma.com/blog/breaking-down-canelo-alvarezs-style-of-boxing); the step-in jab,
+  check hook off a baited reaction, sliding back out of range, heels slightly raised turning through shots, and
+  head-head-body mixes (boxingnewsonline.net/opinion/naoya-inoue-is-the-complete-fighting-machine,
+  evolve-mma.com/blog/breaking-down-naoya-inoues-style-of-fighting).
+
+### Checked against the engine (simulated 3 x 3 min, Olympic level, before -> after g49)
+| Style | Jab share (target) | Body share (target) | He lands | I land (Automatic) |
+|---|---|---|---|---|
+| Cuban counter | 19% -> 34% (38%) | 4% -> 8% (8%) | 22% -> 27% | 49% -> 38% |
+| Volume, high guard | 27% -> 42% (48%) | 4% -> 9% (10%) | 20% -> 23% | 60% -> 46% |
+| Tall outboxer | 50% -> 52% (55%) | 1% -> 5% (6%) | 20% -> 20% | 53% -> 42% |
+| Southpaw sniper | 14% -> 35% (40%) | 4% -> 11% (12%) | 21% -> 21% | 47% -> 39% |
+| Pressure | 9% -> 20% (22%) | 13% -> 25% (28%) | 17% -> 24% | 58% -> 45% |
+| Shoulder roll | 12% -> 27% (30%) | 3% -> 12% (14%) | 20% -> 27% | 46% -> 39% |
+| Boxer-puncher | 23% -> 35% (40%) | 5% -> 13% (15%) | 17% -> 22% | 57% -> 44% |
+At champion level both sides land ~26-39%; at club level the bot lands ~11-16% and my boxer ~50% (he makes his
+mistakes half the time). My Automatic-mode boxer now defends with his feet (shift back, pivot, L-step) on ~13-21% of his defences at
+Olympic level (was 0-9%). Jab share here counts jabs to the body too; counters pull it a few points under target.
+
+### What changed (spar.js, data/bots.js)
+- Every style has a punch mix (`mix: { jab, body }`); combinations are picked and reshaped toward it as the round
+  goes (a step-in jab in front, a lone or double range-finding jab, or one power shot taken to the body with the
+  last one upstairs). My Automatic-mode boxer aims for the elite amateur average (37% jabs, 12% body).
+- Accuracy: body shots land ~1.6x as often as head shots and jabs least; a mistake opens a real chance, not a free
+  hit (55-78% by level); later punches in a combination get only slightly easier; lower levels also miss by
+  distance (air shots). His Automatic-mode landing chance per level: 0.12 / 0.16 / 0.2 / 0.24 / 0.28.
+- Movement: the jabbers paw with the lead hand between punches (half out, no shoulder turn); the volume style
+  rocks in and out on a pendulum step; pressure and counter styles take their head off the centre line on
+  straight punches (more at higher levels); counter, outboxer and switch-hitter styles start a little slower and
+  build, the pure pressure style starts fastest and fades a touch.

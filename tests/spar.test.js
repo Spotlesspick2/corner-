@@ -67,3 +67,23 @@ test('punch picker: he throws only the punches you tick', () => {
   const kinds = new Set(f.log.flat().filter((x) => x.startsWith('A:')).flatMap((x) => x.slice(2).split('-')));
   assert.ok(kinds.size >= 3);
 });
+
+// Pro data bank / elite amateur notation: each style throws its own punch mix (jab share, body share) and nobody
+// lands like a punchbag is in front of him (elite winners ~30-39%, losers ~26-29%: Martusciello 2025, Chen 2026).
+test('bots keep their style\'s punch mix, and accuracy stays realistic', async () => {
+  const { BRAINS } = await import('../data/bots.js');
+  for (const id of BOT_ORDER) {
+    const f = new Fight({ botId: id, tier: 'olympic', rng: makeRng(4), ghost: false, labelsOff: true });
+    let t = 2;
+    for (let r = 1; r <= 2; r++) { f.startRound(r, 1); const end = t + 180; while (t < end) t = f.decide(t); t += 60; }
+    const ps = f.log.flat().filter((x) => x.startsWith('A:')).flatMap((x) => x.slice(2).split('-'));
+    const jab = ps.filter((p) => p[0] === '1').length / ps.length, body = ps.filter((p) => p.endsWith('b')).length / ps.length;
+    const mix = BRAINS[id].mix;
+    assert.ok(mix, id + ' has a punch mix');
+    assert.ok(Math.abs(jab - mix.jab) <= 0.11, `${id}: jabs ${(100 * jab).toFixed(0)}% vs ${100 * mix.jab}%`);
+    assert.ok(Math.abs(body - mix.body) <= 0.08, `${id}: body ${(100 * body).toFixed(0)}% vs ${100 * mix.body}%`);
+    const S = f.stats, his = S.his.landed / S.his.thrown, mine = S.mine.landed / S.mine.thrown;
+    assert.ok(his > 0.12 && his < 0.4, `${id}: he lands ${(100 * his).toFixed(0)}%`);
+    assert.ok(mine > 0.25 && mine < 0.56, `${id}: I land ${(100 * mine).toFixed(0)}%`);
+  }
+});

@@ -69,6 +69,51 @@ const inCorner = (p) => Math.abs(p.x) > LIMIT - 60 && Math.abs(p.z) > LIMIT - 60
 // room to the nearest rope from a point
 const roomAt = (p) => Math.min(LIMIT - Math.abs(p.x), LIMIT - Math.abs(p.z));
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+// ---------- punch mix (pro data bank + elite amateur notation) ----------
+// Elite amateurs: the lead straight is the most-thrown punch (~33-39% of all punches), ~11-13% go to the body,
+// body shots land far more often than head shots (~2 in 3 vs ~2 in 5) and winners land ~30-39% overall
+// (Martusciello 2025, doi:10.3390/jfmk10030350; Chen 2026, doi:10.1371/journal.pone.0359509; Dunn 2017,
+// doi:10.1371/journal.pone.0188675). Styles shift it: elite jabbers throw 52-65% jabs, a pressure fighter few jabs
+// and half his power shots to the body (CompuBox / Boxing Science fight breakdowns, docs/animation-research.md).
+export const DEFAULT_MIX = { jab: 0.37, body: 0.12 };
+const isJabP = (p) => p[0] === '1';
+const share = (c, f) => { const ps = c.split('-'); return ps.filter(f).length / ps.length; };
+// how far under (+) or over (-) the target he is, as a fraction of the target (0 until there is enough to judge)
+export function mixNeed(st, mix) {
+  if (!st || st.n < 6) return { jab: 0, body: 0 };
+  return { jab: clamp((mix.jab - st.jab / st.n) / Math.max(0.05, mix.jab), -1, 1.5), body: clamp((mix.body - st.body / st.n) / Math.max(0.05, mix.body), -1, 1.5) };
+}
+// pick a combination from the list, leaning toward the ones that bring his mix back to his style's target
+export function pickByMix(rng, list, mix, st) {
+  const n = mixNeed(st, mix);
+  const w = list.map((c) => Math.max(0.1, 1 + 5 * n.jab * (share(c, isJabP) - mix.jab) + 5 * n.body * (share(c, isBody) - mix.body)));
+  let r = rng.next() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; }
+  return list[list.length - 1];
+}
+export function tallyMix(st, ps) {
+  if (!st) return;
+  for (const p of ps) { st.n += 1; if (isJabP(p)) st.jab += 1; if (isBody(p)) st.body += 1; }
+}
+// reshape it when the list alone can't: a step-in jab in front (the way in), or a level change that takes one power
+// shot to the body and leaves the last one upstairs (body, then head)
+export function shapeByMix(rng, combo, mix, st, maxCombo) {
+  const n = mixNeed(st, mix);
+  let ps = combo.split('-');
+  // well short of his jabs: a lone range-finding jab or a double jab instead (singles are ~40-50% of attacks)
+  if (n.jab > 0.12 && rng.chance(Math.min(0.4, 0.9 * n.jab))) return rng.chance(0.6) || maxCombo < 2 ? '1' : '1-1';
+  if (n.jab > 0.08 && !isJabP(ps[0]) && rng.chance(Math.min(0.9, 2 * n.jab))) {
+    if (ps.length < maxCombo) ps = ['1', ...ps];
+    else ps[0] = '1';
+  }
+  if (n.body > 0.1 && rng.chance(Math.min(0.85, 1.6 * n.body))) {
+    const idx = ps.map((p, i) => (!isBody(p) && /^[2346]$/.test(p) ? i : -1)).filter((i) => i >= 0);
+    const pick = idx.length > 1 ? idx.filter((i) => i < ps.length - 1) : idx;
+    if (pick.length) { const i = rng.pick(pick); ps[i] = ps[i] + 'b'; }
+  }
+  return ps.join('-');
+}
 // a point rotated round a centre by angle a (radians, + = anticlockwise seen from above)
 // the turn round the other man (angle, radians) that leaves the most ring behind the mover: a small turn
 // off a rope, a big one out of a corner
@@ -157,13 +202,19 @@ export class Fight {
   // ---------- rounds ----------
   startRound(n, aggr) {
     this.round = n;
-    this.aggr = aggr || 1;
+    // his pacing over the rounds: the readers start slower and build (they figure you out first), the pressure man
+    // starts fastest and pays for it late (pro output curves, Boxing Science / CompuBox breakdowns)
+    const pace = this.styleIs('pressure') && !this.styleIs('volume') ? [1.06, 1, 0.96, 0.95] : this.styleIs('counter') || this.styleIs('outboxer') || this.brain.switchy ? [0.92, 1, 1.06, 1.08] : [1, 1, 1, 1];
+    this.aggr = (aggr || 1) * pace[Math.min(pace.length - 1, Math.max(0, n - 1))];
+    this.headOff = (this.styleIs('pressure') || this.styleIs('counter') ? 0.55 : 0.2) * (0.4 + 0.6 * (this.tier.ringIQ ?? 0.5));
     // later rounds: less bounce, hands a little lower (more so at the lower levels)
     this.sc.coach.fatigue = Math.min(1, (n - 1) * 0.3 * (1.3 - (this.tier.ringIQ ?? 0.5)));
     this.roundT0 = this.busyUntil || 0;
     this.lastHis = this.roundT0;
     this.roundLog = [];
     this.log.push(this.roundLog);
+    this.hisMix = { n: 0, jab: 0, body: 0 };
+    this.myMix = { n: 0, jab: 0, body: 0 };
     this.rs = newStats();
     this.stats.rounds.push(this.rs);
   }
@@ -251,12 +302,23 @@ export class Fight {
   rhythm(t0, t1) {
     const B = this.brain, A = Fight.along, foot = this.tier.foot || 1;
     const press = this.styleIs('pressure'), out = this.styleIs('outboxer'), counter = this.styleIs('counter');
+    // the volume man's pendulum step: in and out on the edge of range, never still (the high-guard jabbers' rhythm)
+    const pend = this.styleIs('volume');
     let t = t0, n = 0;
+    // the measuring lead hand: the jabbers paw, touch and blind with it between punches, half out, no shoulder turn
+    if ((B.mix?.jab ?? 0) >= 0.38 && t1 - t0 > 0.8 && this.state().dist > 132 && this.rng.chance(0.3 + (out ? 0.2 : 0) + (B.mix.jab - 0.38))) {
+      const g = this.botG, reach = this.rng.range(16, 26);
+      const paw = { lh: [g.lh[0] * 0.4, g.lh[1] + 1, Math.min(66, Math.max(g.lh[2] + reach, 48))], lElb: 0, lRoll: (g.lRoll || 0) + 0.25 };
+      const tp = t0 + this.rng.range(0.05, Math.max(0.06, t1 - t0 - 0.75));
+      this.sc.coach.add({ t0: tp, rise: 0.17, hold: this.rng.range(0.1, 0.28), fall: 0.22, pose: this.frame(paw), ease: 'smooth', tag: 'paw' });
+      this.roundLog.push('paw');
+    }
     while (t1 - t > 0.36 && n < 2) {
       const s = this.state();
       const off = s.dist - B.range;
       let fwd, side;
-      if (press) { fwd = clamp(off * 0.6, -4, 18); side = this.rng.range(-12, 12); }
+      if (pend) { this.pendDir = -(this.pendDir || 1); fwd = clamp(off * 0.5, -8, 10) + this.pendDir * this.rng.range(9, 15); side = this.rng.range(-6, 6); }
+      else if (press) { fwd = clamp(off * 0.6, -4, 18); side = this.rng.range(-12, 12); }
       else if (out) { fwd = clamp(off * 0.45, -16, 10); side = this.circleDir() * this.rng.range(8, 18); }
       else if (counter) { fwd = clamp(off * 0.35, -9, 9) + (this.rng.chance(0.5) ? 7 : -7); side = this.rng.range(-7, 7); }
       else { fwd = clamp(off * 0.45, -12, 14) + this.rng.range(-5, 5); side = this.rng.range(-12, 12); }
@@ -658,8 +720,10 @@ export class Fight {
       else return this.allowCombo(this.rng.pick(list.length ? list : ['1-2'])) || '1';
     }
     if (!list.length) list = ['1'];
+    // his style's punch mix (jab share, body share) steers the choice, as the round goes on
+    const mix = B.mix || DEFAULT_MIX;
+    let c = pickByMix(this.rng, list, mix, this.hisMix);
     // last round of a competition: more and longer combinations
-    let c = this.rng.pick(list);
     if (this.aggr > 1.2 && c.split('-').length < T.maxCombo && this.rng.chance(0.35)) {
       const more = this.rng.pick(B.attacks.mid.filter((x) => x.split('-').length <= T.maxCombo)) || '1-2';
       if (more.split('-').length > c.split('-').length) c = more;
@@ -699,8 +763,11 @@ export class Fight {
       this.rhythm(t, t + 0.75);
       return t + 0.75;
     }
+    // his style's mix: a jab in front, or one shot taken downstairs, when he is short of them (not on a mistake or a set piece)
+    if (!o.mistake && !o.quiet && !this.allowed) combo = shapeByMix(this.rng, combo, B.mix || DEFAULT_MIX, this.hisMix, T.maxCombo);
     const ps = combo.split('-');
     this.roundLog.push('A:' + combo);
+    tallyMix(this.hisMix, ps);
     const react = (T.reaction / Math.min(1.3, Math.max(0.85, this.aggr))) * (o.counter ? 0.72 : 1);
     // which mistake shows on this combination?
     let m = o.mistake || null;
@@ -756,7 +823,8 @@ export class Fight {
       if (p[0] === '4') aim = [aim[0] - 8, aim[1], aim[2]];
       // does it land? (Automatic mode decides now; with the camera, your real defence decides)
       const forced = m && i === mIdx && m.def;
-      const landed = !this.ghost && !forced && !o.noLand && this.rng.chance(T.land * (o.counter ? 1.25 : 1) * Math.min(1.3, this.aggr));
+      const kindK = isBody(p) ? 1.5 : p[0] === '1' ? 0.85 : 1;
+      const landed = !this.ghost && !forced && !o.noLand && this.rng.chance(T.land * kindK * (o.counter ? 1.25 : 1) * Math.min(1.3, this.aggr));
       // a real punch, the same kinetic chain as mine (feet, hips, shoulders, then the fist), at his wrist target
       aim = [aim[0], aim[1], aim[2] - (landed ? 9 : 15) - GLOVE_REACH];
       const ap = { ...punchPose(this.botG, p, aim), hand: ['1', '3', '5'].includes(p[0]) ? 'lh' : 'rh' };
@@ -776,12 +844,17 @@ export class Fight {
       const windDur = Math.max(0.06, Math.min(0.14, tImpact - strike - tStart));
       bot.add({ t0: tStart, rise: windDur, hold: Math.max(0, tImpact - strike - tStart - windDur), fall: strike, pose: this.frame(wind), ease: 'smooth', tag: 'wind' });
       bot.add({ t0: tImpact - strike, rise: strike, hold: 0.06, fall: 0.24, pose: this.frame(ap.pose), arc: ap.arc ? this.frame(ap.arc) : null, tag: 'attack', meta: { punch: p } });
+      // the head never stays on the centre line when he punches (pre-slip on the jab, over the lead knee on the right)
+      if (!isBody(p) && (p[0] === '1' || p[0] === '2') && this.rng.chance(this.headOff)) {
+        const dx = p[0] === '1' ? -this.rng.range(3, 5) : this.rng.range(3, 5);
+        bot.add({ t0: tImpact - strike, rise: strike, hold: 0.08, fall: 0.26, add: this.frame(bodyShift(dx, -2, 2)), ease: 'smooth', tag: 'headoff' });
+      }
       const hand = this.southpaw ? (ap.hand === 'lh' ? 'rh' : 'lh') : ap.hand;
       if (!this.labelsOff) bot.addFx(tStart, tImpact + 0.08, hand[0] + 'Glow', true);
       sc.sounds.push({ t: tImpact - 0.11, name: 'whoosh' });
       // my side: the punch as it arrives, in orthodox-vs-orthodox terms
       const myP = this.southpaw ? flipSide(p) : p;
-      const def = forced ? m.def[this.myGuard] : o.myDef && i === 0 ? o.myDef : this.myDefence(myP);
+      const def = forced ? m.def[this.myGuard] : o.myDef && i === 0 ? o.myDef : this.myDefence(myP, i);
       if (!this.ghost) {
         if (landed) this.myHit(tImpact, myP);
         else this.myDefend(tImpact, def, myP);
@@ -872,8 +945,15 @@ export class Fight {
     return this.place(t + 0.18, roomAt(p) > 45 ? p : this.retreat(s, 18, 20 * open), null, 0.3 * foot, 0, true);
   }
   // the defence my on-screen boxer uses: mostly the clean hand defence of my guard, sometimes the head
-  myDefence(p) {
+  myDefence(p, i = 0) {
     const pickFrom = (a) => this.rng.pick(a);
+    // the good ones defend with their feet: shift back out of range or pivot away from the punching hand
+    // (elite winners: shifting back ~23% + ~15% with a counter, pivots ~6%; losers parry. Martusciello 2025)
+    const iq = this.tier.ringIQ ?? 0.5;
+    if (i === 0 && !isBody(p) && this.rng.chance(0.1 + 0.45 * iq)) {
+      const away = ['1', '3', '5'].includes(p[0]) ? 'pivot left' : 'pivot right';
+      return this.pickW({ 'step back': 4, [away]: 1 + iq, 'l-step': 0.6 * iq });
+    }
     if (this.rng.chance(0.3)) {
       const rows = (COUNTERS[this.myGuard] || COUNTERS.high)[p] || COUNTERS.high[p[0]];
       if (rows) return this.rng.pick(rows)[0];
@@ -1014,7 +1094,8 @@ export class Fight {
       ? { outside: ['1', '1b', '1-2', '1-1'], mid: ['1-2', '2', '1b-2', '2-3', '3-2', '1-2-3'], inside: ['3-2', '6-3', '2b-3', '3b-3'] }
       : { outside: ['1', '1-1', '1-2', '1b'], mid: ['1-2', '1-1-2', '1-2-3', '1b-2', '2-3-2', '1-2-3b'], inside: ['3-2', '3b-3', '6-3', '5-2-3'] };
     const r = s.dist < 118 ? 'inside' : s.dist < 165 ? 'mid' : 'outside';
-    let combo = this.rng.pick(pool[r]);
+    const myMixT = g === 'philly' ? { jab: 0.32, body: 0.14 } : DEFAULT_MIX;
+    let combo = shapeByMix(this.rng, pickByMix(this.rng, pool[r], myMixT, this.myMix), myMixT, this.myMix, this.tier.maxCombo || 4);
     if (s.hisRopes) combo = this.rng.pick(['1-2-3', '1b-2-3', '2-3-2', '1-2-3b-3']);
     // At the higher levels I feint too, the same way he does: a feint, then the shot it opened (or I hold, draw his
     // lead and counter it). Champions feint a lot; club boxers hardly at all.
@@ -1055,6 +1136,7 @@ export class Fight {
     const sc = this.sc, me = sc.me, bot = sc.coach, T = this.tier, B = this.brain;
     const ps = combo.split('-');
     this.roundLog.push('a:' + combo);
+    tallyMix(this.myMix, ps);
     this.lastMine = t;
     const g = guardPose(this.myGuard);
     let last = -1, anyDef = false, lastP = ps[0], end = t;
@@ -1112,12 +1194,19 @@ export class Fight {
   // how he deals with one of my punches: { land, def, hand }
   hisDefence(p, o = {}, i = 0) {
     const T = this.tier, B = this.brain;
-    if (o.open) return { land: this.rng.chance(0.9), def: 'block', hand: true };
+    // his mistake opened him up: a real chance, not a free hit
+    if (o.open) { const q = T.ringIQ ?? 0.5; return this.rng.chance(i === 0 ? 0.55 + 0.25 * q : 0.4 + 0.2 * q) ? { land: true } : { land: false, def: 'block', hand: true }; }
     // you bit on his draw: he was waiting for exactly that jab
     if (o.drawn) return this.rng.chance(0.85) ? { land: false, def: this.rng.pick(['pull', 'slip', 'pull', 'parry']), hand: false } : { land: true };
     // my feint got a reaction out of him: the real shot finds him a beat late
     const bit = (o.feinted && this.rng.chance(0.75 - 0.45 * (T.ringIQ ?? 0.5))) || (o.drawnHim && i === 0 && this.rng.chance(0.7));
-    const pDef = Math.min(0.92, T.defence * (i === 0 ? 1.1 : Math.pow(0.86, i)) * (bit ? 0.55 : 1));
+    // body shots land far more often than head shots (~2 in 3 vs ~2 in 5 at elite level) and the jab least of all
+    const kindK = isBody(p) ? 0.62 : p[0] === '1' ? 1.08 : 1;
+    const pDef = Math.min(0.92, T.defence * (i === 0 ? 1.1 : Math.pow(0.93, i)) * (bit ? 0.78 : 1) * kindK);
+    // lower down, punches also just fall short or wide with nobody defending them (air shots: ~17-27% of punches
+    // even at national level, Dunn 2017); at the top the distance is right almost every time
+    const iq0 = T.ringIQ ?? 0.5;
+    if (!bit && this.rng.chance(Math.max(0, 0.3 - 0.33 * iq0))) return { land: false, def: 'pull', hand: false, air: true };
     if (!this.rng.chance(pDef)) return { land: true };
     const w = { ...B.defence };
     const iq = T.ringIQ ?? 0.5;
