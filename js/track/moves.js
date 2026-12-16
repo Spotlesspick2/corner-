@@ -90,7 +90,7 @@ export class Euro {
 export class MoveAnalyser {
   constructor({ southpaw = false, aspect = 0.75, mode = 'upper', focal = null, tune = null } = {}) {
     // detection thresholds (metres, m/s): tuned on simulated and real tracker data
-    this.k = { on: 0.1, onN: 4, v0: 1.5, stop: 0.3, min: 0.15, ghost: 1.3, twin: 0.75, zw: 0.7, rise: 0, soft: 0.14, live: 'mix', lz: 0.5, anchor: 1, qv: 0.5, onMax: 0.2, m2: 0.06, vw: 0.25, ve: 0.1, zg0: 0.35, zgk: 2.2, dz: 3, hc: 0.8, hb: 0.5, hd: 3, hboost: 12, gp: 1, gx: 0, pn: 0.7, keep: 0, up: 1, upDip: 0.07, upV: 1.4, upRise: 0.08, ...(tune || {}) };
+    this.k = { on: 0.1, onN: 4, v0: 1.5, stop: 0.3, min: 0.15, ghost: 1.3, twin: 0.75, zw: 0.7, rise: 0, soft: 0.14, live: 'mix', lz: 0.5, anchor: 1, qv: 0.5, onMax: 0.2, m2: 0.06, vw: 0.25, ve: 0.1, zg0: 0.35, zgk: 2.2, dz: 3, hc: 0.8, hb: 0.5, hd: 3, hboost: 12, gp: 1, gx: 0, pn: 0.7, keep: 0, up: 1, upDip: 0.07, upV: 1.4, upRise: 0.08, frz: 2, ...(tune || {}) };
     SOFT = this.k.soft;
     this.lead = southpaw ? 'r' : 'l';
     this.mode = mode === 'full' ? 'full' : 'upper'; // upper body only, or the whole body with the feet
@@ -100,6 +100,7 @@ export class MoveAnalyser {
     this.focalSet = !!focal;
     this.frames = [];
     this.punches = [];
+    this.keepPunches = 60; // how many recent punches the pad session can still ask about
     this.base = null;
     this.calib = [];
     this.arm = { l: { state: 'idle' }, r: { state: 'idle' } };
@@ -620,9 +621,11 @@ export class MoveAnalyser {
       }
     }
     R.meas = [lat, depth, f.shYaw, f.Z];
-    // a punch in the air (or just back) freezes the feet: punches turn and lean the body, they are not steps
+    // punches turn and lean the body, they are not steps: while a punch is out (or just back) a step has to
+    // hold twice as long to count. (frz 1 froze the feet outright, which lost a step taken behind a jab, and
+    // every step while the tracker mistook a wobble for a punch.)
     const punching = ['l', 'r'].some((s) => this.arm[s].state !== 'idle') || f.t - (this.lastPunchT || -9) < 0.3;
-    if (punching) { R.since = [null, null]; R.moving = [false, false]; return R.pos.slice(); }
+    if (punching && this.k.frz === 1) { R.since = [null, null]; R.moving = [false, false]; return R.pos.slice(); }
     R.hist.push([lat, depth, f.t]);
     while (R.hist.length > 9 || (R.hist.length > 3 && R.hist[0][2] < f.t - 0.45)) R.hist.shift();
     if (R.hist.length < 3) return R.pos.slice();
@@ -637,7 +640,7 @@ export class MoveAnalyser {
       if (R.moving[k]) { tgt[k] = m; if (Math.abs(d) < 2.5) R.moving[k] = false; continue; }
       if (Math.abs(d) <= band[k]) { R.since[k] = null; continue; }
       if (R.since[k] === null) R.since[k] = f.t;
-      if (f.t - R.since[k] >= hold[k]) { R.moving[k] = true; R.since[k] = null; tgt[k] = m; }
+      if (f.t - R.since[k] >= hold[k] * (punching && this.k.frz === 2 ? 2 : 1)) { R.moving[k] = true; R.since[k] = null; tgt[k] = m; }
     }
     // no teleports: a real step covers at most ~2.5 m/s
     const dt = Math.max(0.016, Math.min(0.2, f.t - (R.t ?? f.t - 0.033)));
@@ -843,7 +846,7 @@ export class MoveAnalyser {
     const os = s === 'l' ? 'r' : 'l';
     this.punches = this.punches.filter((q) => !(q.side === os && Math.abs(q.t - pk.t) < 0.2 && q.reach < pk.r * this.k.twin && !q.used));
     this.punches.push({ t: pk.t, t0: a.t0, tHome, hand: c.lead ? 'lead' : 'rear', side: s, kind: c.kind, body: c.body, punch: c.punch, ext: pk.ext, elbow: pk.elbow, across: c.feat.across, reach: pk.r, back: tHome - pk.t, used: false, feat: c.feat, m2: a.m2 });
-    if (this.punches.length > 60) this.punches.shift();
+    if (this.punches.length > this.keepPunches) this.punches.shift();
   }
 
   // ---------- questions the pad session asks ----------

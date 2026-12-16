@@ -315,6 +315,7 @@ export class SimBoxer {
 // latency, live-capture error and jitter.
 export function evaluate(make, sim, { settle = 1.2 } = {}) {
   const an = make();
+  an.keepPunches = 1e9; // score every punch of the round, not only the last 60
   const strikes = [];
   an.onStrike = (e) => strikes.push({ ...e, wall: curT });
   let curT = 0;

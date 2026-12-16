@@ -92,7 +92,11 @@ test('slips, rolls, ducks and pulls count as head movement; a still guard does n
 
 test('steps move me; standing still with the hands down gets me hit', () => {
   const r = runSim(sim({ guard: 'high' }, 60));
-  assert.ok(r.steps >= 0.6, 'steps followed ' + r.steps);
+  assert.ok(r.steps >= 0.9, 'steps followed ' + r.steps);
+  // with a shaky picture too: a wobble the tracker takes for a punch must not swallow the step around it
+  let noisy = 0;
+  for (const seed of [3, 5, 21]) noisy += runSim(new SimBoxer({ seed, guard: 'high', noise: 1.6 }).script(60)).steps / 3;
+  assert.ok(noisy >= 0.75, 'steps followed with a shaky picture ' + noisy.toFixed(2));
   const s = new SimBoxer({ seed: 3 }); s.dropAt = 3; s.T = 6;
   const an = new MoveAnalyser({ aspect: 0.75 });
   let d = null;
