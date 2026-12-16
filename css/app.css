@@ -715,3 +715,13 @@ body.mirror.task.idle .camp-run:not(.paused) .cr-bar { opacity: 0; pointer-event
 /* Shadow & Bag rounds: punch count with camera tracking */
 .rr-out { min-height: 1.4em; font-size: clamp(16px, 4.5vw, 26px); font-weight: 700; color: var(--gold); text-align: center; font-variant-numeric: tabular-nums; }
 .rounds-run .cam-box { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+
+/* Home: today first */
+.home-today { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 4px 0 14px; border-radius: 16px; background: linear-gradient(135deg, #2a2213, #1a1c22 60%); border: 1px solid #5a4620; color: inherit; text-decoration: none; }
+.home-today:hover { border-color: var(--gold); }
+.ht-txt { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.ht-kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+.home-today b { font-size: 20px; }
+.ht-camp { color: #ffcf7a; }
+.ht-done { color: #3ccf7a; }
+.home-today .ht-go { flex: none; width: auto; min-width: 0; max-width: 40%; padding: 0 18px; pointer-events: none; }

@@ -6,7 +6,8 @@ import { viewFootwork } from './footwork.js';
 import { viewCamp, viewCampSession } from './conditioning.js';
 import { viewProgrammes, viewProgramme, viewProgSession, inProgrammeFlow } from './programmes.js';
 import { viewToday } from './today.js';
-import { DAY_KINDS } from '../../data/today.js';
+import { DAY_KINDS, DAYS, BLOCKS } from '../../data/today.js';
+import * as TD from '../core/today.js';
 import { PROGRAMMES } from '../../data/programmes.js';
 import * as PP from '../core/programmes.js';
 import { viewDiary, viewBuilder } from './diary.js';
@@ -295,6 +296,21 @@ export function viewHome() {
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   el.append(h('div', { class: 'searchbar' }, q, h('button', { class: 'btn', onclick: go, 'aria-label': 'Search' }, icon('search'))));
 
+  // today, first: what kind of day it is and what the session is for
+  {
+    const t = TD.today({ settings: s }), day = DAYS[t.kind] || DAYS.free;
+    const rec = p.today && p.today.date === S.todayStr() ? p.today : null;
+    const doneN = rec ? Object.values(rec.parts || {}).filter((n) => n > 0).length : 0;
+    const camp = t.camp ? `Fight camp week ${t.camp.week} · ${(BLOCKS[t.camp.block] || {}).name || t.camp.block}${t.camp.deload ? ' · deload' : ''}${t.camp.daysToFight >= 0 ? ` · ${t.camp.daysToFight} days to go` : ''}` : null;
+    el.append(h('a', { class: 'home-today', href: '#/today' },
+      h('div', { class: 'ht-txt' },
+        h('span', { class: 'ht-kicker' }, `Today · ${t.dayName}`),
+        h('b', null, day.name + (t.run ? ' + run' : '')),
+        h('span', { class: 'muted small' }, day.plan),
+        camp ? h('span', { class: 'ht-camp small' }, camp) : null,
+        doneN ? h('span', { class: 'ht-done small' }, `✓ ${doneN} part${doneN > 1 ? 's' : ''} done today`) : null),
+      h('span', { class: 'btn play ht-go' }, doneN ? 'Carry on' : 'Start')));
+  }
   if (p.last && p.last.route) {
     el.append(h('div', { class: 'continue' }, h('div', { class: 'txt' }, h('span', { class: 'muted small' }, 'Continue where you left off'), h('b', null, p.last.title || 'Last session')),
       h('a', { class: 'btn play', href: '#/' + p.last.route, style: { flex: 'none' } }, 'Continue')));
