@@ -80,8 +80,14 @@ test('the mirror eases at the screen rate: calm when still, a punch still arrive
 
 test('slips, rolls, ducks and pulls count as head movement; a still guard does not', () => {
   const r = runSim(sim({ guard: 'high' }, 60, { punches: false }));
-  assert.ok(r.head >= 0.6, 'head movement seen ' + r.head);
-  assert.ok(r.headFalse <= 0.05, 'phantom head movement ' + r.headFalse);
+  assert.ok(r.head >= 0.9, 'head movement seen ' + r.head);
+  assert.ok(r.headFalse <= 0.02, 'phantom head movement ' + r.headFalse);
+  // ducks and rolls bend the knees (the hips drop with the head): they count too, also with a tilted phone
+  for (const pitch of [0, 0.3]) {
+    const s = new SimBoxer({ seed: 9, guard: 'philly', pitch, camH: pitch ? 0.8 : 1.15 }).script(60, { punches: false, defs: ['duck', 'roll'] });
+    const q = runSim(s);
+    assert.ok(q.head >= 0.9 && q.headFalse <= 0.02, `pitch ${pitch}: ducks and rolls seen ${q.head}, phantom ${q.headFalse}`);
+  }
 });
 
 test('steps move me; standing still with the hands down gets me hit', () => {

@@ -217,7 +217,10 @@ export class MoveAnalyser {
       f.fl = Math.atan2(-(shW[2] - hpW[2]), up);
     } else { f.side = null; f.fl = null; }
     // the head forward of (+) or behind the shoulders, from the tracker's depth (a pull takes it back)
-    f.neckZ = -(FACE.reduce((a, i) => a + wl[i].z, 0) / FACE.length - (f.w.ls[2] + f.w.rs[2]) / 2);
+    const faceZ = FACE.reduce((a, i) => a + wl[i].z, 0) / FACE.length;
+    f.neckZ = -(faceZ - (f.w.ls[2] + f.w.rs[2]) / 2);
+    // and forward of the hips (turned side-on, a slip moves my head mostly towards or away from the camera)
+    f.headZw = hipsOk ? -(faceZ - (f.w.lh[2] + f.w.rh[2]) / 2) : null;
     f.anklesOk = lm.length > 28 && v(27) > 0.5 && v(28) > 0.5;
     f.ankMid = f.anklesOk ? mid2(this.P(lm, 27), this.P(lm, 28)) : null;
     // metres in my own frame (x = my left = picture right, y = up, z = towards the camera) for a picture
@@ -869,14 +872,27 @@ export class MoveAnalyser {
     const at = (tt) => { let best = fr[0]; for (const x of fr) if (Math.abs(x.t - tt) < Math.abs(best.t - tt)) best = x; return best; };
     const f0 = at(t - 0.6), f1 = at(t);
     if (Math.abs(f1.t - t) > 0.25) return { seen: false };
-    // the head against the hips (a slip, roll, duck or pull moves the head, not the hips), in metres
-    const rel = (x) => sub(x.head3, x.hip3);
+    // the head against the hips (a slip or a pull moves the head, not the hips), in metres; and how high the
+    // head is against my guard (a duck or a roll drops the hips with it, by bending the knees: the shoulders'
+    // drop from their guard height, the camera's tilt taken off, counts it)
+    const rel = (x) => {
+      const d = sub(x.head3, x.hip3);
+      if (typeof x.shDrop === 'number') d[1] = x.head3[1] - x.sh3[1] - x.shDrop;
+      if (typeof x.headZw === 'number') d[2] = x.headZw;
+      return d;
+    };
+    // moved from where it was just before, and from where it settles in my guard (the middle of the last few
+    // seconds): coming back up out of a roll is not a new defence
     const h0 = rel(f0);
+    const past = fr.filter((x) => x.t >= t - 3 && x.t < t - 0.45).map(rel);
+    const med = (k) => { const a = past.map((d) => d[k]).sort((p, q) => p - q); return a[a.length >> 1]; };
+    const hm = past.length >= 10 ? [med(0), med(1), med(2)] : h0;
+    const away = (d) => Math.hypot(d[0], d[1] * 1.2, d[2] * 0.6);
     let head = 0, shrink = 1;
     for (const x of fr) {
       if (x.t < t - 0.45 || x.t > t + 0.1) continue;
-      const d = sub(rel(x), h0);
-      head = Math.max(head, Math.hypot(d[0], d[1] * 1.2, d[2] * 0.5));
+      const r = rel(x);
+      head = Math.max(head, Math.min(away(sub(r, h0)), away(sub(r, hm))));
       shrink = Math.min(shrink, x.s / f0.s);
     }
     if (shrink < 0.9) return { seen: true, ok: true, how: 'step' };
