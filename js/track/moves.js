@@ -572,7 +572,8 @@ export class MoveAnalyser {
       const mz = tl.z / tl.n, vz = tl.zz / tl.n - mz * mz;
       if (vz > 0.01) slope = clamp((tl.zy / tl.n - mz * (tl.y / tl.n)) / vz, -0.6, 0.6) * Math.min(1, (vz - 0.01) / 0.01);
     }
-    const drop = (B.shY + slope * (f.Z - B.Z) - f.sh3[1] - bendDrop) * C;
+    f.shDrop = B.shY + slope * (f.Z - B.Z) - f.sh3[1]; // metres my shoulders are under their guard height
+    const drop = (f.shDrop - bendDrop) * C;
     const shrink = f.hipsOk ? (B.torsoLen - f.torso / f.s) * C : 0;
     out.crouch = clamp(Math.abs(drop) < 2.5 ? Math.max(0, shrink) : Math.max(drop, shrink), -6, 30);
     if (this.mode === 'full' && f.anklesOk && B.feet) {
@@ -822,12 +823,15 @@ export class MoveAnalyser {
     const none = KINDS.length > 3 && pr[3] > this.k.pn;
     const best3 = sc.slice(0, 3);
     const kind = KINDS[best3.indexOf(Math.max(...best3))];
-    // to the body: the fist lands well below the shoulder line (my shoulders, wherever they dipped to)
-    const fistH = fistH0;
-    const body = fistH < -(B.torsoLen * 0.38);
+    // to the body: the fist lands low, counting the knees. A body shot is thrown by bending the knees as
+    // much as by dropping the fist, so against my own shoulders (which dip with it) it may be only a few cm
+    // lower than a head shot; against my shoulders' height in my guard it is clearly low. (An uppercut's
+    // fist starts low and finishes at the chin, so it must end lower still.)
+    const fistH = fistH0, fistAbs = fistH0 - (pk.f.shDrop || 0);
+    const body = fistAbs < -(B.torsoLen * (kind === 'upper' ? 0.55 : 0.18));
     const lead = s === this.lead;
     const num = { straight: lead ? 1 : 2, hook: lead ? 3 : 4, upper: lead ? 5 : 6 }[kind];
-    return { kind, body, lead, num, punch: String(num) + (body ? 'b' : ''), sc, none, pNone: KINDS.length > 3 ? pr[3] : 0, x, feat: { fwd, across, up, minUp, Ewh, elbOut, foreUp, ext: pk.ext, fistH, L, elbow: pk.elbow, dur: pk.t - a.t0, maxE, maxAcross, reach: pk.r, torso: B.torsoLen } };
+    return { kind, body, lead, num, punch: String(num) + (body ? 'b' : ''), sc, none, pNone: KINDS.length > 3 ? pr[3] : 0, x, feat: { fwd, across, up, minUp, Ewh, elbOut, foreUp, ext: pk.ext, fistH, fistAbs, L, elbow: pk.elbow, dur: pk.t - a.t0, maxE, maxAcross, reach: pk.r, torso: B.torsoLen } };
   }
   emitPunch(s, a, tHome) {
     const pk = a.peak;
