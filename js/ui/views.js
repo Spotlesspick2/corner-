@@ -736,6 +736,11 @@ export function viewSettings() {
     return h('div', { class: 'field' }, h('label', null, label, sub ? h('small', null, sub) : null), sl);
   };
   el.append(h('h1', null, 'Settings'));
+  // a long page on a phone: jump straight to a section (some are filled in later, so look them up on tap)
+  const jump = (name) => { const t = [...el.querySelectorAll('h2')].find((x) => x.textContent.trim() === name); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  el.append(h('nav', { class: 'chips jump', 'aria-label': 'Settings sections' },
+    [['Training', 'Training'], ['Voice & sound', 'Voice'], ['Screen', 'Screen'], ['My boxer', 'My boxer'], ['Technique', 'Technique'], ['Use it offline', 'Offline'], ['Back up progress', 'Back up'], ['Safety', 'Safety']]
+      .map(([name, label]) => h('button', { class: 'chip', onclick: () => jump(name) }, label))));
   // stance first: everything (calls, mitts, the coach, the demos) follows it
   const stBtns = [];
   const stBtn = (sp, label) => {

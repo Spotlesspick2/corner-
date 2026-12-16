@@ -110,6 +110,8 @@ p.lead { color: var(--dim); margin: 0 0 14px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 .chip { height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 14px; }
 .chip.on { background: var(--gold); color: #1a1408; border-color: var(--gold); }
+.chips.jump { margin-bottom: 18px; }
+.form h2 { scroll-margin-top: 76px; }
 
 /* ---------- lesson page ---------- */
 .lesson-hero { display: grid; grid-template-columns: 1fr; gap: 14px; }
@@ -236,6 +238,12 @@ body.tv .p-clock .t { font-size: 8vh; }
   body.deep .crumbs .cur { max-width: 100%; flex: 0 1 auto; min-width: 0; font-weight: 600; }
   body.deep .brand .word { display: none; }
   .field { flex-wrap: wrap; }
+  /* the label keeps a readable width: a wide control (a button row, a long list) drops underneath it */
+  .field > label { flex: 1 1 170px; }
+  .field.col > label, .week-edit > label { flex: 0 0 auto; }
+  /* a slider goes under its label, full width, with its value at the end */
+  .field:has(> input[type=range]) > label { flex-basis: 100%; }
+  .field > input[type=range] { flex: 1 1 auto; width: auto; }
   .field select, .field input[type=number], .field input[type=text] { max-width: 100%; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
