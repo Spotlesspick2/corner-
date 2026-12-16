@@ -38,6 +38,22 @@ function blank(bmp) {
     return true;
   } catch (e) { return false; }
 }
+// How bright the picture is (0-1), read from a 16 x 12 copy of the frame every half second, here in the
+// worker so the page never has to read the camera picture back (that stalls the drawing on a phone).
+let lumaC = null, lumaT = -1e9;
+function luma(bmp, ts) {
+  if (ts - lumaT < 500 || typeof OffscreenCanvas === 'undefined') return undefined;
+  lumaT = ts;
+  try {
+    if (!lumaC) lumaC = new OffscreenCanvas(16, 12);
+    const g = lumaC.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0, 16, 12);
+    const d = g.getImageData(0, 0, 16, 12).data;
+    let s = 0;
+    for (let i = 0; i < d.length; i += 4) s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return s / (d.length / 4) / 255;
+  } catch (e) { return undefined; }
+}
 // The full model finds fast, blurred fists and crossed arms better than the lite one but costs about
 // twice the time. Once the lite one has shown how fast this phone is, a fast phone moves up to it.
 async function maybeUpgrade() {
@@ -85,11 +101,12 @@ self.onmessage = async (e) => {
       lm = (r.landmarks && r.landmarks[0]) || null;
       wl = (r.worldLandmarks && r.worldLandmarks[0]) || null;
     } catch (err) { /* a dropped frame is fine */ }
-    bmp.close();
     const ms = performance.now() - t0;
+    const lu = luma(bmp, d.ts);
+    bmp.close();
     times.push(ms);
     if (times.length > 200) times.shift();
-    self.postMessage({ type: 'pose', ts: d.ts, lm, wl, ms });
+    self.postMessage({ type: 'pose', ts: d.ts, lm, wl, ms, luma: lu });
     maybeUpgrade();
   }
   if (d.type === 'close') { try { cur && cur.m.close(); } catch (err) { /* */ } cur = null; self.close(); }

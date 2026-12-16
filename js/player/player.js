@@ -11,8 +11,9 @@ import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
 import { RHYTHMS } from '../engine/poses.js';
 import { createScene, scheduleRep, pruneScene, currentCall, paceAt, fwdOf, setMyGuard, liveMittHit, coachCircle } from '../engine/choreo.js';
 import { SessionScore } from '../track/moves.js';
-import { framing, lumaOf } from '../track/framing.js';
+import { framing } from '../track/framing.js';
 import { puppetPose, offsetRoot, PoseSmoother } from '../track/puppet.js';
+import { LiveInterp } from '../track/interp.js';
 import { Follower, angDiff } from '../track/follow.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
@@ -194,6 +195,8 @@ export class Player {
     this.lastMs = ms;
     this.dt = !this.paused && dt > 0 ? dt * this.speed : 0;
     this.st += this.dt;
+    // camera tracking: my body for this frame, played back smoothly between camera frames
+    this.liveCur = this.ghost && this.tracker ? this.liveNow() : null;
     if (this.ghost && this.tracker) this.gestureTick();
     if (this.sc) {
       if (this.phase === 'demo') this.updateDemo();
@@ -456,11 +459,10 @@ export class Player {
     this.hits = 0;
     this.score = new SessionScore();
     this.livePose = (pose) => {
-      const an = this.tracker && this.tracker.analyser;
-      let r = an && an.ready ? puppetPose(pose, an.liveBody(), { southpaw: this.mirror }) : null;
+      let r = this.liveCur ? puppetPose(pose, this.liveCur, { southpaw: this.mirror }) : null;
       if (r && this.pinMe) r.root = [0, 0]; // sparring: my steps are already in the ring position
-      // eased at the screen's frame rate: the camera's 15-30 bodies a second become smooth movement
-      if (r) r = (this.poseSm || (this.poseSm = new PoseSmoother())).f(r, performance.now() / 1000);
+      // played back between camera frames (liveNow), then a light easing takes the tracker's own shake out
+      if (r) r = (this.poseSm || (this.poseSm = new PoseSmoother({ tau: 0.03 }))).f(r, performance.now() / 1000);
       else if (this.poseSm) this.poseSm.reset();
       return r;
     };
@@ -477,6 +479,17 @@ export class Player {
       this.say('Camera tracking is off. Carrying on in automatic mode.', 'info');
     }
   }
+  // My tracked body at this moment, for the screen. The camera gives a new one 15-60 times a second at
+  // uneven moments and the screen draws 60-120: each frame shows where I was a moment ago, in between the
+  // two camera frames either side of it (track/interp.js), so I move as smoothly as in the automatic mode.
+  liveNow() {
+    const an = this.tracker && this.tracker.analyser;
+    const it = this.liveIt || (this.liveIt = new LiveInterp());
+    if (!an || !an.ready || !an.live) { it.reset(); return null; }
+    const now = performance.now() / 1000;
+    if (an.live !== it.lastBody) it.add(an.live, an.live.t ?? now, an.arrived ?? now);
+    return it.at(now);
+  }
   stopTracking() { if (this.tracker) { try { this.tracker.stop(); } catch (e) { /* */ } } this.tracker = null; }
   get fullBody() { return this.s.trackBody === 'full' || this.tvMirror; }
   // Start again from where you stand now (after a pause you may have walked off for a drink): the round
@@ -485,6 +498,8 @@ export class Player {
     const an = this.tracker && this.tracker.analyser;
     if (!an) return;
     an.recalibrate();
+    if (this.liveIt) this.liveIt.reset();
+    if (this.poseSm) this.poseSm.reset();
     this.lastLive = null; this.liveHist = null;
     this.camWait = 0; this.camSeen = false;
   }
@@ -512,8 +527,7 @@ export class Player {
   // Camera tracking on the pads: when I really step, the coach steps with me a beat later, keeps square in
   // front of me at his range and turns to face me. He never lets me walk into him.
   coachFollow() {
-    const an = this.tracker && this.tracker.analyser;
-    const L = an && an.ready ? an.live : null;
+    const L = this.liveCur;
     if (!L || !this.sc || this.phase !== 'session') return null;
     if (!this.follower) this.follower = new Follower({ delay: this.followDelay || 0.26, rng: () => this.rng.next() });
     const sx = this.mirror ? -1 : 1;
@@ -642,8 +656,7 @@ export class Player {
   // what is wrong with the camera picture right now (brightness read at most once a second)
   framingNow(nowW) {
     const tr = this.tracker, an = tr && tr.analyser;
-    if (!this.lumaT || nowW - this.lumaT > 1) { this.lumaT = nowW; this.luma = lumaOf(tr && tr.video); }
-    const fr = framing(an && an.visible(nowW) ? tr.last : null, { mode: this.fullBody ? 'full' : 'upper', luma: this.luma });
+    const fr = framing(an && an.visible(nowW) ? tr.last : null, { mode: this.fullBody ? 'full' : 'upper', luma: tr ? tr.brightness() : null });
     // you are a few steps from the phone: the coach says it too, once it has been wrong for a moment,
     // and not again for a few seconds
     if (fr.code !== this.frCode) { this.frCode = fr.code; this.frSince = nowW; }

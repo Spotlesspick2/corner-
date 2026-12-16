@@ -527,6 +527,7 @@ export class MoveAnalyser {
       out.crouch = prev.crouch + (out.crouch - prev.crouch) * 0.4;
       if (out.feet && prev.feet) for (const k of ['l', 'r', 'hip']) out.feet[k] = mix(out.feet[k], prev.feet[k], 0.5);
     }
+    out.t = f.t; // when the camera took this frame (for smooth playback: track/interp.js)
     this.live = out;
   }
 

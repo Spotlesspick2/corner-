@@ -2,6 +2,7 @@
 // vendor/mediapipe and loaded only when camera tracking is switched on). The camera picture never
 // leaves the phone: frames go straight from the camera into the model and are thrown away.
 import { MoveAnalyser } from './moves.js';
+import { lumaOf } from './framing.js';
 
 const BASE = new URL('../../vendor/mediapipe/', import.meta.url).href;
 let modelPromise = null;
@@ -106,8 +107,9 @@ export class PoseTracker {
     this.inflight = false;
     if (!this.running) return;
     this.ms = this.ms ? this.ms * 0.9 + d.ms * 0.1 : d.ms;
+    if (typeof d.luma === 'number') this.luma = d.luma;
     this.last = d.lm || null;
-    if (d.lm && d.wl) this.analyser.push(d.ts / 1000, d.lm, d.wl);
+    if (d.lm && d.wl) { this.analyser.push(d.ts / 1000, d.lm, d.wl); this.analyser.arrived = performance.now() / 1000; }
     this.draw(d.lm);
     this.pump(); // a newer frame may already be waiting
   }
@@ -130,7 +132,7 @@ export class PoseTracker {
     if (!this.running) return;
     const v = this.video;
     if (this.worker) this.pump();
-    else if (this.model && v.readyState >= 2 && v.currentTime !== this.lastVideoT) {
+    else if (this.model && v.readyState >= 2 && v.currentTime !== this.lastVideoT && this.mainTurn()) {
       this.lastVideoT = v.currentTime;
       const tMs = performance.now();
       try {
@@ -138,12 +140,34 @@ export class PoseTracker {
         const lm = res.landmarks && res.landmarks[0];
         const wl = res.worldLandmarks && res.worldLandmarks[0];
         this.last = lm || null;
-        if (lm && wl) this.analyser.push(tMs / 1000, lm, wl);
+        if (lm && wl) { this.analyser.push(tMs / 1000, lm, wl); this.analyser.arrived = performance.now() / 1000; }
         this.draw(lm);
       } catch (e) { /* a dropped frame is fine */ }
+      const ms = performance.now() - tMs;
+      this.ms = this.ms ? this.ms * 0.9 + ms * 0.1 : ms;
+      this.detEnd = performance.now();
     }
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => this.loop());
     else requestAnimationFrame(() => this.loop());
+  }
+
+  // How bright the camera picture is (0-1, or null): the worker reads it from the frames it already has;
+  // without one it is read here, at most once a second (reading the picture back costs the page a moment).
+  brightness() {
+    if (this.worker && typeof this.luma === 'number') return this.luma;
+    const now = performance.now();
+    if (!this.lumaT || now - this.lumaT > 1000) { this.lumaT = now; this.luma = lumaOf(this.video); }
+    return this.luma ?? null;
+  }
+
+  // Tracking on the page itself (no worker on this phone): each reading stalls the page for its whole time,
+  // so a slow reading only runs when the screen has had at least as long again to draw since the last one.
+  // The picture then keeps an even pace (the tracked body is played back smoothly between readings anyway)
+  // instead of stuttering every frame.
+  mainTurn() {
+    const ms = this.ms || 0;
+    if (ms < 9) return true;
+    return performance.now() - (this.detEnd || 0) >= Math.min(60, ms * 1.1);
   }
 
   draw(lm) {

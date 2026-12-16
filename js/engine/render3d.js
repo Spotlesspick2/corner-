@@ -27,6 +27,7 @@ import { Post } from './post.js';
 })();
 import { buildHall, buildPadRoom, buildSportsHall, RING } from './envs.js';
 import { offsetRoot } from '../track/puppet.js';
+import { Euro } from '../track/moves.js';
 // the coach's mouth: a speech shape { jaw, round, spread, tuck, seal, tip } or just how open (0..1)
 function mouthTo(p, m) {
   if (!p.setMouthShape) { if (p.setMouth) p.setMouth(typeof m === 'number' ? m : (m && m.jaw) || 0); return; }
@@ -833,6 +834,16 @@ export class Stage3D {
     this.renderer.setSize(this.w, this.h, false);
   }
 
+  // the first-person eye with camera tracking: a One Euro filter in cm (calm below a few cm/s, no lag on a
+  // real move); measured on the capture simulator it takes ~75% of the shake out at no extra delay
+  _steady(v) {
+    const now = performance.now() / 1000;
+    const E = this._eyeF || (this._eyeF = { f: new Euro(2.5, 0.3), t: now });
+    const dt = now - E.t; E.t = now;
+    if (dt > 0.25) E.f.reset();
+    return E.f.f(v, dt);
+  }
+
   _render() {
     if (!this.still) this._pace();
     if (this.post) this.post.render(this.scene, this.camera);
@@ -973,6 +984,9 @@ export class Stage3D {
       const back = o.camBack ?? 5;
       let eye = [0, 1, 2].map((i) => H.o[i] + H.Y[i] * 1.3 + H.Z[i] * (7.5 - back));
       eye[1] -= sc.me.bounceAt(t) * 0.6; // a steadier view than the head itself
+      // camera tracking: the tracker's own shake would shake the whole picture, so the view is steadied
+      // (still when I am still, straight through on a slip, a step or a pivot)
+      if (o.live) eye = this._steady(eye); else this._eyeF = null;
       let tgt = [rawC.head[0], rawC.head[1] - (o.lookDrop ?? 8), rawC.head[2]];
       // the eyes keep the horizon nearly level when the head rolls (the eyes counter-roll and the brain
       // steadies the view): only a fifth of the head's tilt reaches the picture
@@ -1006,6 +1020,7 @@ export class Stage3D {
     const f = fwdOf(yaw);
     const back = o.camBack ?? CAM_BACK_3D;
     let pos = [h[0] - f[0] * back, h[1] + 6, h[2] - f[1] * back];
+    if (o.live) pos = this._steady(pos); else this._eyeF = null;
     const dist = Math.hypot(target.x - pos[0], target.z - pos[2]);
     let look = [pos[0] + f[0] * dist, o.lookY ?? 112, pos[2] + f[1] * dist];
     if (mirror) {

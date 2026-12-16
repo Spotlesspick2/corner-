@@ -12,7 +12,7 @@ import { speak, stopSpeech } from '../core/voice.js';
 import { mirrorText } from '../core/notation.js';
 import { createScene, scheduleRep } from '../engine/choreo.js';
 import { TIME_CALLS, OUTPUT_CALLS, outputTrend } from '../../data/cues.js';
-import { framing, lumaOf } from '../track/framing.js';
+import { framing } from '../track/framing.js';
 import { COACHES } from '../../data/coaches.js';
 import { THEMES, REFLEX, EQUIPMENT, SURGE_CALLS, allRoundThemes } from '../../data/rounds.js';
 
@@ -129,7 +129,7 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
     if (!an) return;
     const nowW = performance.now() / 1000;
     if (!an.ready || !an.visible(nowW)) {
-      const fr = framing(an.visible(nowW) ? out.tracker.last : null, { mode: s.trackBody === 'full' ? 'full' : 'upper', luma: (out.lumaT && nowW - out.lumaT < 1) ? out.luma : (out.lumaT = nowW, out.luma = lumaOf(out.tracker.video)) });
+      const fr = framing(an.visible(nowW) ? out.tracker.last : null, { mode: s.trackBody === 'full' ? 'full' : 'upper', luma: out.tracker.brightness() });
       outEl.textContent = fr.code === 'ok' ? 'Camera: hold your guard still for a second' : 'Camera: ' + fr.msg;
       return;
     }

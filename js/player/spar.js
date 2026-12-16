@@ -191,8 +191,7 @@ export class SparPlayer extends Player {
   // the moment you move, any automatic move still under way stops where it is. Walking slowly back to your
   // spot in the room afterwards doesn't count, so your step backs add up and he can back you up.
   liveRing() {
-    const an = this.tracker && this.tracker.analyser;
-    const L = an && an.ready ? an.live : null;
+    const L = this.liveCur; // my body played back smoothly (Player.liveNow), so my ring position glides too
     const f = this.fight, sc = this.sc;
     if (!L || !sc || !f) return;
     const sx = this.mirror ? -1 : 1;
