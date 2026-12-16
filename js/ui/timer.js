@@ -3,6 +3,7 @@ import { h, fmtTime } from './dom.js';
 import * as S from '../core/store.js';
 import { buildTimeline, stateAt, events } from '../core/timer.js';
 import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
+import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
 import { TIME_CALLS } from '../../data/cues.js';
 import { COACHES } from '../../data/coaches.js';
@@ -83,7 +84,7 @@ export function viewTimer() {
       loop();
       iv = setInterval(() => { if (document.hidden) tick(); }, 250);
       startKeepAlive();
-      try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* */ }
+      if (!lock) lock = holdAwake();
       if (t === 0) speak(`${tl.rounds} rounds. Get ready.`, { priority: 'info', coach });
     } else { stopSpeech(); cancelAnimationFrame(raf); clearInterval(iv); }
   }

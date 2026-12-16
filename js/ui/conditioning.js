@@ -4,6 +4,7 @@
 import { h, fmtTime, toast } from './dom.js';
 import * as S from '../core/store.js';
 import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
+import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
 import { trueRange } from '../core/rng.js';
 import { COACHES } from '../../data/coaches.js';
@@ -479,7 +480,7 @@ export function runCamp(s, { demo = null, onDone } = {}) {
   stopBtn.onclick = () => finish(false);
   iv = setInterval(() => { if (document.hidden && !done) frame(); }, 250);
   startKeepAlive();
-  (async () => { try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* */ } })();
+  lock = holdAwake();
   raf = requestAnimationFrame(frame);
   const vis = () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); } };
   addEventListener('visibilitychange', vis);

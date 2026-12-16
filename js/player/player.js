@@ -17,6 +17,7 @@ import { Follower, angDiff } from '../track/follow.js';
 import { parseSequence, mirrorText } from '../core/notation.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } from '../core/audio.js';
+import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech, onSubtitle, speakLines, preloadVoice, prefetchLine, mouthShape } from '../core/voice.js';
 import { CueEngine } from '../core/cues.js';
 import { makeTimeline, stateAt, events as timelineEvents } from '../core/timer.js';
@@ -141,7 +142,7 @@ export class Player {
   }
 
   async wake() {
-    try { if ('wakeLock' in navigator && !document.hidden) this.lock = await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed: fine */ }
+    if (!this.lock || this.lock.released) this.lock = holdAwake();
   }
 
   title(main, sub) { this.titleEl.replaceChildren(h('b', null, main), sub ? h('span', null, sub) : ''); }

@@ -7,6 +7,7 @@ import * as L from '../content/library.js';
 import { buildTimeline, stateAt, events } from '../core/timer.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
+import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
 import { mirrorText } from '../core/notation.js';
 import { createScene, scheduleRep } from '../engine/choreo.js';
@@ -158,7 +159,7 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
   stopBtn.onclick = () => finish(false);
   iv = setInterval(() => { if (document.hidden) frame(); }, 250);
   startKeepAlive();
-  (async () => { try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* */ } })();
+  lock = holdAwake();
   raf = requestAnimationFrame(frame);
   addEventListener('visibilitychange', () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } });
   running = { stop: () => finish(false) };

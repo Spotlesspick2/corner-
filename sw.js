@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g41';
+const VERSION = 'corner-g42';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -59,6 +59,7 @@ const FILES = [
   './js/core/version.js',
   './js/core/visemes.js',
   './js/core/voice.js',
+  './js/core/wake.js',
   './js/engine/boots.js',
   './js/engine/buildWorker.js',
   './js/engine/choreo.js',

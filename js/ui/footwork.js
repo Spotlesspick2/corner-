@@ -6,6 +6,7 @@ import * as S from '../core/store.js';
 import { stateAt, events } from '../core/timer.js';
 import { freshSeed } from '../core/rng.js';
 import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
+import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
 import { footPlan, poseAt, rot } from '../core/feet.js';
 import { TIME_CALLS } from '../../data/cues.js';
@@ -264,7 +265,7 @@ export function runFootwork(plan, { title, coach: coachId, space = 3, onDone } =
   stopBtn.onclick = () => finish(false);
   iv = setInterval(() => { if (document.hidden) frame(); }, 250);
   startKeepAlive();
-  (async () => { try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* */ } })();
+  lock = holdAwake();
   raf = requestAnimationFrame(frame);
   addEventListener('visibilitychange', () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } });
   running = { stop: () => finish(false), t: () => t, view };
