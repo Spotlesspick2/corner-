@@ -3,6 +3,20 @@
 import { readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 const root = new URL('..', import.meta.url).pathname;
+// the offline pack list (Settings › Use it offline): coach voices and the camera tracker, which otherwise
+// download a piece at a time the first time they are used
+{
+  const vdir = join(root, 'assets/voice'), voices = {};
+  for (const id of readdirSync(vdir).filter((d) => statSync(join(vdir, d)).isDirectory()).sort()) {
+    const mp3 = readdirSync(join(vdir, id)).filter((f) => f.endsWith('.mp3'));
+    voices[id] = { n: mp3.length, mb: Math.round(mp3.reduce((a, f) => a + statSync(join(vdir, id, f)).size, 0) / 1e5) / 10 };
+  }
+  const mdir = join(root, 'vendor/mediapipe'), tf = [];
+  const mwalk = (p) => { if (statSync(p).isDirectory()) { for (const f of readdirSync(p)) mwalk(join(p, f)); return; } if (/\.(mjs|js|wasm|task)$/.test(p)) tf.push(relative(root, p).split('\\').join('/')); };
+  mwalk(mdir); tf.sort();
+  const tracker = { files: tf, mb: Math.round(tf.reduce((a, f) => a + statSync(join(root, f)).size, 0) / 1e5) / 10 };
+  writeFileSync(join(root, 'assets/offline.json'), JSON.stringify({ voices, tracker }) + '\n');
+}
 const include = ['index.html', 'manifest.webmanifest', 'css', 'js', 'data', 'vendor', 'icons', 'assets'];
 const files = [];
 const walk = (p) => {

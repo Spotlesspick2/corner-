@@ -12,6 +12,7 @@ Web Audio and the coach speaks with your device's built-in voice (en-GB preferre
 ## Use it
 - Open the GitHub Pages link on your phone, laptop or TV browser. Add it to your home screen to install it; it then works offline.
 - Tap once anywhere to unlock sound (mobile browsers require it).
+- **Use it offline** in Settings: store the coach voices and the camera tracker on the phone for a gym with no signal (the rest of the app is stored when it installs).
 - **My boxer** in Settings: your name in sparring and on the scorecards, and any colours for your own boxer.
 - **Phone mode**, **TV mode** (big landscape screen, keyboard or remote: arrows to move, Enter/Space to start or pause, Esc to go back) and **audio-only mode** (screen off, phone in your pocket) are in Settings.
 - Southpaw mirrors everything.

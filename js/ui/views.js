@@ -26,6 +26,7 @@ import { listVoices, configureVoice, speak, stopSpeech, isSpeaking } from '../co
 import { setVolume } from '../core/audio.js';
 import { comboToNotation, looksLikeCombo } from '../content/combo.js';
 import { VERSION } from '../core/version.js';
+import * as OFF from '../core/offline.js';
 
 const TILE_COLORS = ['#ffb02e', '#d9ad52', '#ff6b75', '#4aa8ff', '#d9ad52', '#3ccf7a', '#4aa8ff', '#59c2ff', '#ffb02e', '#c792ff', '#ff6b75', '#3ccf7a', '#ff6b75'];
 const PHASE_NOTE = { 2: 'phase 2', 3: 'phase 3', 4: 'phase 4', 5: 'phase 5' };
@@ -496,6 +497,66 @@ export function viewSearch(params) {
 
 // ---------------- MY WEEK (Settings) ----------------
 // what each day is: Today, Programmes and the Conditioning Camp all plan around it
+// Use it offline: the coach voices and the camera tracker, stored now for a gym with no signal
+function offlineBox() {
+  const box = h('div', { class: 'offline-box' });
+  let ctl = null;
+  const draw = async () => {
+    const list = await OFF.packList(), st = await OFF.status();
+    if (!list || !st) { box.replaceChildren(h('h2', null, 'Use it offline'), h('p', { class: 'muted small' }, 'This browser cannot store the voices for offline use.')); return; }
+    const pct = (f) => (f >= 0.999 ? 'ready ✓' : f > 0 ? `${Math.floor(f * 100)}% stored` : 'not stored');
+    const ticks = {};
+    const rowOf = (key, label, mb, f) => {
+      const cb = h('input', { type: 'checkbox', checked: f < 0.999 });
+      ticks[key] = cb;
+      cb.onchange = sum;
+      return h('label', { class: 'off-row' + (f >= 0.999 ? ' ready' : '') }, cb, h('span', null, h('b', null, label), h('small', { class: 'muted' }, ` · ${Math.round(mb)} MB · ${pct(f)}`)));
+    };
+    const rows = [
+      ...Object.entries(list.voices).map(([id, v]) => rowOf(id, `${COACHES[id] ? COACHES[id].name : id}'s voice`, v.mb, st.voices[id] || 0)),
+      rowOf('tracker', 'Camera tracker', list.tracker.mb, st.tracker),
+    ];
+    const go = h('button', { class: 'btn gold' }, 'Download');
+    const stop = h('button', { class: 'btn', hidden: true }, 'Stop');
+    const bar = h('div', { class: 'off-bar', hidden: true }, h('i'));
+    const note = h('p', { class: 'muted small' });
+    const choice = () => ({ coaches: Object.keys(list.voices).filter((id) => ticks[id].checked), tracker: ticks.tracker.checked });
+    function sum() {
+      const c = choice(), mb = c.coaches.reduce((a, id) => a + list.voices[id].mb * (1 - (st.voices[id] || 0)), 0) + (c.tracker ? list.tracker.mb * (1 - st.tracker) : 0);
+      go.textContent = mb > 0.5 ? `Download about ${Math.max(1, Math.round(mb))} MB` : 'Download';
+      go.disabled = !(c.coaches.length || c.tracker);
+    }
+    sum();
+    go.onclick = async () => {
+      ctl = new AbortController();
+      go.hidden = true; stop.hidden = false; bar.hidden = false;
+      note.textContent = 'Starting… keep the app open, on Wi-Fi if you can.';
+      try {
+        const r = await OFF.download(choice(), ({ done, total, failed }) => {
+          bar.firstChild.style.width = (total ? (100 * done) / total : 100) + '%';
+          note.textContent = total ? `${done} of ${total} files${failed ? ` · ${failed} failed` : ''}` : 'Everything ticked is already stored.';
+        }, ctl.signal);
+        toast(ctl.signal.aborted ? 'Stopped. Press Download again to carry on.' : r.failed ? `${r.failed} files failed: press Download again to retry them.` : 'Stored. The coaches talk and the camera works with no signal.', 4000);
+      } catch (e) { toast(e.message || 'Download failed.', 4000); }
+      ctl = null;
+      draw();
+    };
+    stop.onclick = () => { if (ctl) ctl.abort(); };
+    const space = await OFF.used();
+    const anyStored = Object.values(st.voices).some((f) => f > 0) || st.tracker > 0;
+    box.replaceChildren(
+      h('h2', null, 'Use it offline'),
+      h('p', { class: 'muted small' }, 'The app, the drills and the 3D gym are already on your phone. The coach voices and the camera tracker download bit by bit the first time you use them. Store them now so everything works at a gym with no signal.'),
+      h('div', { class: 'off-list' }, ...rows),
+      bar, note,
+      h('div', { class: 'row mb-actions' }, go, stop,
+        anyStored ? h('button', { class: 'btn', onclick: async () => { if (!confirm('Remove all the stored voices and the camera tracker? They download again bit by bit as you use them.')) return; await OFF.remove({ coaches: Object.keys(list.voices), tracker: true }); toast('Space freed.'); draw(); } }, 'Free up the space') : null),
+      space ? h('p', { class: 'muted small' }, `This app uses ${space.mb} MB on this phone.`) : null);
+  };
+  draw();
+  return box;
+}
+
 // My boxer: your name on the sparring scorecards, and any colour for your own gloves and kit
 function myBoxer(s, set) {
   const box = h('div', { class: 'my-boxer' });
@@ -749,6 +810,7 @@ export function viewSettings() {
   el.append(myBoxer(s, set));
   el.append(h('h2', null, 'Technique'));
   el.append(select('catchHand', 'Catch and parry the jab with', [['auto', 'Auto: by my guard (long: lead, Philly: rear, high: either)'], ['lead', 'My lead hand'], ['rear', 'My rear hand']]));
+  el.append(offlineBox());
   el.append(h('h2', null, 'Back up progress'));
   const code = h('textarea', { class: 'code', readonly: true, 'aria-label': 'Backup code' });
   el.append(h('div', { class: 'info' }, h('p', null, 'Your progress lives on this device only. Copy this code somewhere safe; paste it on any device to restore.'),

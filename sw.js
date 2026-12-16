@@ -1,10 +1,11 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g38';
+const VERSION = 'corner-g39';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
   './assets/mh/human.b64.txt',
+  './assets/offline.json',
   './assets/voice/askar/index.json',
   './assets/voice/eli/index.json',
   './assets/voice/ilyas/index.json',
@@ -49,6 +50,7 @@ const FILES = [
   './js/core/cues.js',
   './js/core/feet.js',
   './js/core/notation.js',
+  './js/core/offline.js',
   './js/core/programmes.js',
   './js/core/rng.js',
   './js/core/store.js',
@@ -111,7 +113,7 @@ self.addEventListener('install', (e) => {
 // Big files that never change at the same URL (voice clips are named by a hash of their text, the
 // pose tracker by its version) live in their own cache, so an app update does not download them again.
 const STATIC = 'corner-static-1';
-const isStatic = (url) => /\/assets\/voice\/[^/]+\/[0-9a-f]+\.mp3$|\/vendor\/mediapipe\//.test(url);
+const isStatic = (url) => /\/assets\/voice\/[^/]+\/[0-9a-f]+(?:-\d)?\.mp3$|\/vendor\/mediapipe\//.test(url);
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== STATIC).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
