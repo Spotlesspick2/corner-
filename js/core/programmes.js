@@ -9,7 +9,7 @@ import { buildPlan } from './camp.js';
 export const programme = (id) => PROGRAMMES.find((p) => p.id === id) || null;
 export const sessionKey = (week, k) => `w${week}s${k + 1}`;
 export function parseKey(key) {
-  const m = /^w(\d+)s(\d)$/.exec(key || '');
+  const m = /^w([1-9]\d?)s([1-3])$/.exec(key || '');
   return m ? { week: +m[1], k: +m[2] - 1 } : null;
 }
 export const allKeys = (prog) => prog.plan.flatMap((_, i) => SESSION_LETTERS.map((__, k) => sessionKey(i + 1, k)));
