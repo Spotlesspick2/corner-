@@ -25,7 +25,7 @@ import { Post } from './post.js';
 				shadow *= 0.0625;`;
   ch.shadowmap_pars_fragment = src.slice(0, a) + body + src.slice(b + ') * 0.2;'.length);
 })();
-import { buildHall, buildPadRoom, RING } from './envs.js';
+import { buildHall, buildPadRoom, buildSportsHall, RING } from './envs.js';
 import { offsetRoot } from '../track/puppet.js';
 // the coach's mouth: a speech shape { jaw, round, spread, tuck, seal, tip } or just how open (0..1)
 function mouthTo(p, m) {
@@ -662,36 +662,6 @@ function buildRing(scene, low, opts = {}) {
   return grp;
 }
 
-function buildCamp(scene, low) {
-  const grp = new THREE.Group();
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), mat('#ffffff', { map: tex('wood'), rough: 0.8, lambert: low }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = !low; grp.add(floor);
-  const matM = mat('#1f3a8a', { rough: 0.9, lambert: low });
-  const m1 = new THREE.Mesh(new THREE.BoxGeometry(400, 4, 200), matM); m1.position.set(0, 2, 0); m1.receiveShadow = !low; grp.add(m1);
-  const wallM = mat('#ffffff', { map: tex('camp'), rough: 0.95, lambert: low });
-  const R = 700, H = 420;
-  for (const [x, z, ry] of [[0, -R, 0], [R, 0, -Math.PI / 2], [-R, 0, Math.PI / 2], [0, R, Math.PI]]) {
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(1400, H), wallM); w.position.set(x, H / 2, z); w.rotation.y = ry; grp.add(w);
-  }
-  // wall bars
-  const barM = mat('#c9a36a', { rough: 0.6, lambert: low });
-  for (let i = 0; i < 8; i++) {
-    const rail = new THREE.Mesh(geo('cyl'), barM); rail.scale.set(2, 260, 2); rail.position.set(-300 + i * 30, 0, -R + 15); grp.add(rail);
-  }
-  for (let j = 0; j < 10; j++) {
-    const rung = new THREE.Mesh(geo('box'), barM); rung.scale.set(220, 3, 3); rung.position.set(-195, 20 + j * 25, -R + 15); grp.add(rung);
-  }
-  // medicine balls
-  const ballM = mat('#2b2b2b', { rough: 0.6, lambert: low });
-  for (const [x, z] of [[260, -560], [300, -540], [340, -565]]) {
-    const b = new THREE.Mesh(geo('sphere'), ballM); b.scale.setScalar(14); b.position.set(x, 14, z); b.castShadow = !low; grp.add(b);
-  }
-  scene.add(grp);
-  scene.background = new THREE.Color('#1b0606');
-  scene.fog = new THREE.Fog('#1b0606', 900, 2000);
-  return grp;
-}
-
 // ---------- the renderer ----------
 export function webglAvailable() {
   try {
@@ -784,7 +754,7 @@ export class Stage3D {
     this.envName = name;
     let cfg = null;
     if (name === 'ring' || name === 'show') cfg = buildHall(this.scene, this.low, { show: name === 'show' });
-    else if (name === 'camp') this.env = buildCamp(this.scene, this.low);
+    else if (name === 'camp') cfg = buildSportsHall(this.scene, this.low);
     else cfg = buildPadRoom(this.scene, this.low);
     this.envCfg = cfg;
     if (cfg) this.env = cfg.group;

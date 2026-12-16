@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS = {
   sessionLength: 'compact', tvSuggested: false, age: '', padRed: true, comboCall: 'every', catchV: 2,
   schedule: { club: [1, 3, 5], gym: { 2: 'lower', 4: 'upper', 6: 'speed' }, run: [3], rest: [0], spar: [5] },
   fightCamp: { on: false, start: null },
-  jumpBudget: 250, gymJumps: 140,
+  jumpBudget: 250, gymJumps: 140, campHome: false, pulseCheck: true, ageNotes: true, ageNotesOff: {},
   eyesOpenLevel: 0.8,
   profile: { name: '', heightCm: '', weightKg: '' },
 };

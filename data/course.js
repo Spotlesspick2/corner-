@@ -113,7 +113,7 @@ export const MODULES = [
   { id: 'bots', title: 'Sparring Bots', icon: 'bots', coach: 'mack', view: 'spar', blurb: 'First-person ring sparring against seven original fighters: five levels, a corner in your ear, scouting reports and a full report after every spar.' },
   { id: 'footwork', title: 'Footwork', icon: 'footwork', coach: 'ramon', view: 'footwork', blurb: 'Floor arrows and calls for a small-ring-sized space: pivots, L-steps, cutting off, escaping corners.' },
   { id: 'rounds', title: 'Shadow & Bag Rounds', icon: 'rounds', coach: 'eli', view: 'rounds', blurb: 'Themed rounds for shadowboxing, the heavy bag and the reflex bag.' },
-  { id: 'conditioning', title: 'Conditioning Camp', icon: 'conditioning', coach: 'ilyas', phase: 3, blurb: 'Soviet-school conditioning: speed and reaction, speed-strength, circuits, coordination, hills, recovery.' },
+  { id: 'conditioning', title: 'Conditioning Camp', icon: 'conditioning', coach: 'ilyas', view: 'camp', blurb: 'Soviet-school conditioning: speed and reaction, speed-strength, circuits, coordination, hills, recovery. No-equipment home versions, matched to your age.' },
   { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', phase: 3, blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
   { id: 'mind', title: 'Mind & Calm', icon: 'mind', coach: 'eli', view: 'mind', blurb: 'Pre-spar breathing, between-round reset, journal and the eyes-open chart.' },
   {

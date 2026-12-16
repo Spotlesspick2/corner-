@@ -1457,3 +1457,179 @@ export function buildPadRoom(scene, low, opts = {}) {
     post: { bloom: 0, dof: 0, focus: 500, range: 900, vignette: 0.26, grain: 0.02, tint: [1.01, 1.0, 0.98], shadowTint: [0.97, 0.99, 1.03], sat: 1.02, contrast: 1.06 },
   };
 }
+
+// ---------- the Conditioning Camp: an old school sports hall ----------
+// Pale maple court boards with painted lines, a green-grey dado under cream walls, tall daylight windows,
+// wooden wall bars, a climbing rope, blue gym mats, medicine balls, plyo boxes and a red banner.
+function mapleTex() {
+  return cached('maple', () => {
+    const W = 1024, H = 1024, rand = rng(61);
+    const [c, g] = cvs(W, H);
+    const rows = 16, rh = H / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = -rand() * 400;
+      while (x < W) {
+        const len = 360 + rand() * 520, t = rand();
+        g.fillStyle = rgb(206 + t * 22, 168 + t * 20, 118 + t * 16); g.fillRect(x, r * rh, len, rh);
+        for (let k = 0; k < 18; k++) {
+          const gy = r * rh + rand() * rh;
+          g.strokeStyle = `rgba(${120 + rand() * 30},${80 + rand() * 20},40,${0.05 + rand() * 0.09})`; g.lineWidth = 0.5 + rand() * 1.2;
+          g.beginPath(); g.moveTo(x, gy); g.bezierCurveTo(x + len * 0.3, gy + (rand() - 0.5) * 5, x + len * 0.7, gy + (rand() - 0.5) * 5, x + len, gy + (rand() - 0.5) * 3); g.stroke();
+        }
+        g.fillStyle = 'rgba(70,45,20,0.45)'; g.fillRect(x + len - 1.2, r * rh, 1.2, rh);
+        x += len;
+      }
+      g.fillStyle = 'rgba(70,45,20,0.4)'; g.fillRect(0, r * rh + rh - 1, W, 1);
+    }
+    speckle(g, W, H, rand, 3000, 0.06, 0.03, 1);
+    blotches(g, W, H, rand, 18, 'rgba(90,60,30,A)', 0.06, 40, 140);
+    return toTex(c, { repeat: [1, 1] });
+  });
+}
+// court lines: a painted overlay (transparent canvas) laid over the boards
+function courtLinesTex() {
+  return cached('courtLines', () => {
+    const W = 2048, H = 1536;
+    const [c, g] = cvs(W, H);
+    g.clearRect(0, 0, W, H);
+    const s = W / 1800; // canvas px per cm (the hall is 1800 x 1350)
+    g.lineWidth = 5 * s;
+    g.strokeStyle = 'rgba(176,24,30,0.92)'; g.strokeRect(150 * s, 125 * s, 1500 * s, 1100 * s);
+    g.beginPath(); g.moveTo(900 * s, 125 * s); g.lineTo(900 * s, 1225 * s); g.stroke();
+    g.beginPath(); g.arc(900 * s, 675 * s, 180 * s, 0, 7); g.stroke();
+    g.strokeStyle = 'rgba(240,236,226,0.85)';
+    g.strokeRect(260 * s, 230 * s, 1280 * s, 890 * s);
+    g.beginPath(); g.arc(150 * s, 675 * s, 420 * s, -1.2, 1.2); g.stroke();
+    g.beginPath(); g.arc(1650 * s, 675 * s, 420 * s, Math.PI - 1.2, Math.PI + 1.2); g.stroke();
+    return toTex(c);
+  });
+}
+function campBannerTex() {
+  return cached('campBanner', () => {
+    const W = 2048, H = 256;
+    const [c, g] = cvs(W, H);
+    g.fillStyle = '#9d141b'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f1e6cf'; g.fillRect(0, 18, W, 6); g.fillRect(0, H - 24, W, 6);
+    g.font = `900 120px ${FONT_COND}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('SPEED  ·  REACTION  ·  COORDINATION', W / 2, H / 2 + 6);
+    return toTex(c);
+  });
+}
+function daylightTex() {
+  return cached('daylight', () => {
+    const W = 256, H = 512, rand = rng(17);
+    const [c, g] = cvs(W, H);
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#dfeaf7'); gr.addColorStop(0.6, '#c9dcef'); gr.addColorStop(1, '#a9bfa0');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    // a hint of trees outside, low down
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${60 + rand() * 40},${90 + rand() * 40},${60 + rand() * 30},0.35)`; g.beginPath(); g.arc(rand() * W, H * 0.8 + rand() * H * 0.2, 20 + rand() * 40, 0, 7); g.fill(); }
+    g.fillStyle = '#e8e4da';
+    for (let x = 1; x < 3; x++) g.fillRect(x * W / 3 - 4, 0, 8, H);
+    for (let y = 1; y < 4; y++) g.fillRect(0, y * H / 4 - 4, W, 8);
+    g.strokeStyle = '#e8e4da'; g.lineWidth = 18; g.strokeRect(0, 0, W, H);
+    return toTex(c);
+  });
+}
+export function buildSportsHall(scene, low) {
+  const grp = new THREE.Group();
+  const batch = new Batch();
+  const FLOOR = 0, HX = 900, HZ = 675, CEIL = 720;
+  const WALL_H = CEIL - FLOOR;
+  const ft = mapleTex().clone(); ft.repeat.set(HX * 2 / 240, HZ * 2 / 240); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.needsUpdate = true;
+  const floor = new THREE.Mesh(geo('plane'), std(low, { map: ft, rough: 0.32, envI: 0.9 }));
+  floor.scale.set(HX * 2, HZ * 2, 1); floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = !low; grp.add(floor);
+  const lines = new THREE.Mesh(geo('plane'), std(low, { map: courtLinesTex(), transparent: true, rough: 0.3, depthWrite: false }));
+  lines.scale.set(HX * 2, HZ * 2, 1); lines.rotation.x = -Math.PI / 2; lines.position.y = FLOOR + 0.15; lines.receiveShadow = !low; grp.add(lines);
+  // walls: green-grey dado, cream above, a red line between
+  const cream = std(low, { color: '#ebe3d2', rough: 0.92 });
+  const dado = std(low, { color: '#3d5149', rough: 0.7 });
+  const redM = std(low, { color: '#9d141b', rough: 0.6 });
+  const walls = [[0, -HZ, 0, HX * 2], [0, HZ, Math.PI, HX * 2], [-HX, 0, Math.PI / 2, HZ * 2], [HX, 0, -Math.PI / 2, HZ * 2]];
+  for (const [x, z, ry, w] of walls) {
+    const up = new THREE.Mesh(geo('plane'), cream); up.scale.set(w, WALL_H, 1); up.position.set(x, FLOOR + WALL_H / 2, z); up.rotation.y = ry; up.receiveShadow = !low; grp.add(up);
+    const nx = Math.sin(ry), nz = Math.cos(ry);
+    batch.put(geo('box'), dado, [x + nx * 1, FLOOR + 70, z + nz * 1], [0, ry, 0], [w, 140, 1.5]);
+    batch.put(geo('box'), redM, [x + nx * 1.4, FLOOR + 142, z + nz * 1.4], [0, ry, 0], [w, 5, 1.5]);
+  }
+  // the banner over the wall bars
+  const ban = new THREE.Mesh(geo('plane'), std(low, { map: campBannerTex(), rough: 0.85, bump: weaveTex(), bumpScale: 0.3 }));
+  ban.scale.set(900, 112, 1); ban.position.set(0, FLOOR + 470, -HZ + 2); grp.add(ban);
+  // wooden wall bars along the back wall (six sections)
+  const ash = std(low, { color: '#c89b62', rough: 0.45 });
+  for (let s = 0; s < 6; s++) {
+    const x0 = -435 + s * 150;
+    for (const dx of [0, 120]) batch.put(geo('box'), ash, [x0 + dx - 60, FLOOR + 135, -HZ + 9], [0, 0, 0], [7, 270, 10], { cast: true });
+    for (let j = 0; j < 16; j++) batch.put(geo('cyl8'), ash, [x0, FLOOR + 14 + j * 16.5, -HZ + 9], [0, 0, Math.PI / 2], [1.7, 118, 1.7]);
+  }
+  // tall windows down the left wall, radiators under them
+  const glass = basic({ map: daylightTex(), color: new THREE.Color(1.35, 1.35, 1.35) });
+  const frameM = std(low, { color: '#e8e4da', rough: 0.6 });
+  const radM = std(low, { color: '#d9d3c6', rough: 0.5, metal: 0.2 });
+  for (const z of [-450, -150, 150, 450]) {
+    const w = new THREE.Mesh(geo('plane'), glass); w.scale.set(190, 330, 1); w.position.set(-HX + 1.5, FLOOR + 380, z); w.rotation.y = Math.PI / 2; grp.add(w);
+    batch.put(geo('box'), frameM, [-HX + 3, FLOOR + 212, z], [0, 0, 0], [6, 8, 200]);
+    for (let k = 0; k < 14; k++) batch.put(geo('box'), radM, [-HX + 8, FLOOR + 75, z - 65 + k * 10], [0, 0, 0], [8, 60, 5]);
+  }
+  // ceiling: dark steel trusses and round lamp shades
+  const ceil = new THREE.Mesh(geo('plane'), std(low, { color: '#d8d2c4', rough: 0.95 }));
+  ceil.scale.set(HX * 2, HZ * 2, 1); ceil.rotation.x = Math.PI / 2; ceil.position.y = CEIL; grp.add(ceil);
+  const steel = std(low, { color: '#2c3033', rough: 0.5, metal: 0.6 });
+  const shade = std(low, { color: '#22302b', rough: 0.4, metal: 0.4, side: THREE.DoubleSide });
+  const bulb = basic({ color: new THREE.Color(2.2, 2.1, 1.85) });
+  for (const x of [-600, -200, 200, 600]) {
+    batch.put(geo('box'), steel, [x, CEIL - 30, 0], [0, 0, 0], [14, 12, HZ * 2]);
+    batch.put(geo('box'), steel, [x, CEIL - 70, 0], [0, 0, 0], [10, 8, HZ * 2]);
+    for (let z = -HZ + 60; z < HZ; z += 120) batch.put(geo('box'), steel, [x, CEIL - 50, z], [0.6, 0, 0], [4, 46, 4]);
+    for (const z of [-360, 0, 360]) {
+      batch.put(geo('cyl8'), steel, [x, CEIL - 110, z], [0, 0, 0], [0.5, 80, 0.5]);
+      batch.put(geo('dome'), shade, [x, CEIL - 168, z], [0, 0, 0], [34, 22, 34]);
+      batch.put(geo('sphereLo'), bulb, [x, CEIL - 170, z], [0, 0, 0], [9, 7, 9]);
+    }
+  }
+  // right wall: a climbing rope, a pull-up station, stacked blue mats, a medicine-ball rack, plyo boxes, a clock
+  const rope = std(low, { color: '#b49867', rough: 0.9, bump: weaveTex(), bumpScale: 0.5 });
+  batch.put(geo('cyl8'), rope, [HX - 160, (CEIL + FLOOR + 30) / 2, -330], [0, 0, 0], [2.4, CEIL - FLOOR - 30, 2.4], { cast: true });
+  batch.put(geo('box'), steel, [HX - 160, CEIL - 6, -330], [0, 0, 0], [8, 10, 8]);
+  for (const z of [80, 230]) batch.put(geo('box'), steel, [HX - 30, FLOOR + 232, z], [0, 0, 0], [60, 6, 6]);
+  batch.put(geo('cyl'), std(low, { color: '#c3c7cc', rough: 0.25, metal: 1 }), [HX - 58, FLOOR + 232, 155], [Math.PI / 2, 0, 0], [1.8, 160, 1.8], { cast: true });
+  const blueMat = std(low, { color: '#24479a', rough: 0.78 });
+  for (let i = 0; i < 5; i++) batch.put(geo('box'), blueMat, [HX - 110, FLOOR + 5 + i * 10.2, 420 + (i % 2) * 4], [0, (i % 3) * 0.02, 0], [200, 10, 120], { cast: true });
+  const rackM = std(low, { color: '#2a2d30', rough: 0.5, metal: 0.5 });
+  batch.put(geo('box'), rackM, [HX - 40, FLOOR + 40, -560], [0, 0, 0], [50, 4, 170]);
+  batch.put(geo('box'), rackM, [HX - 40, FLOOR + 80, -560], [0, 0, 0], [50, 4, 170]);
+  const ballCols = ['#2b2523', '#7a1a1f', '#1d2b44', '#3b2a20', '#232323', '#5a4630'];
+  ballCols.forEach((col, i) => batch.put(geo('sphereLo'), std(low, { color: col, rough: 0.7 }), [HX - 40, FLOOR + (i < 3 ? 54 : 94), -620 + (i % 3) * 58], [0, i, 0], [13, 13, 13], { cast: true }));
+  const plyo = std(low, { color: '#6e4d2e', rough: 0.6 });
+  batch.put(geo('box'), plyo, [HX - 260, FLOOR + 30, -590], [0, 0.2, 0], [76, 60, 60], { cast: true });
+  batch.put(geo('box'), plyo, [HX - 360, FLOOR + 22.5, -600], [0, -0.1, 0], [76, 45, 60], { cast: true });
+  const clock = new THREE.Mesh(geo('disc'), std(low, { map: clockTex(), rough: 0.5 }));
+  clock.scale.set(30, 30, 1); clock.position.set(HX - 1.5, FLOOR + 330, 0); clock.rotation.y = -Math.PI / 2; grp.add(clock);
+  // near wall: double doors and benches
+  const benchM = std(low, { color: '#a77a48', rough: 0.55 });
+  for (const x of [-520, 520]) {
+    batch.put(geo('box'), benchM, [x, FLOOR + 42, HZ - 30], [0, 0, 0], [300, 5, 34]);
+    for (const dx of [-130, 130]) batch.put(geo('box'), rackM, [x + dx, FLOOR + 20, HZ - 30], [0, 0, 0], [5, 40, 30]);
+  }
+  batch.put(geo('box'), std(low, { color: '#6f3a26', rough: 0.6 }), [0, FLOOR + 115, HZ - 1.5], [0, 0, 0], [180, 230, 2]);
+  batch.build(grp);
+  scene.add(grp);
+  scene.background = new THREE.Color('#d8d2c4');
+  scene.fog = null;
+  return {
+    group: grp,
+    probe: [0, 170, 0],
+    lights: {
+      hemi: ['#eef3fa', '#7a6247', 0.55],
+      key: { type: 'spot', color: '#fff7ea', intensity: 5.0, pos: [-160, 520, 260], target: [0, 0, 0], angle: 0.9, penumbra: 0.8 },
+      fill: { color: '#e6efff', intensity: 0.75 },
+      points: [
+        { pos: [-700, 360, -150], color: '#dce8ff', intensity: 1.1, distance: 1100 },
+        { pos: [-700, 360, 350], color: '#dce8ff', intensity: 0.9, distance: 1100 },
+        { pos: [400, 520, -300], color: '#fff1dc', intensity: 0.7, distance: 1000 },
+      ],
+      envIntensity: 1.0,
+      exposure: 1.02,
+    },
+    post: { bloom: 0, dof: 0, focus: 450, range: 900, vignette: 0.2, grain: 0.015, tint: [1.0, 1.0, 1.0], shadowTint: [0.98, 1.0, 1.02], sat: 1.04, contrast: 1.04 },
+  };
+}

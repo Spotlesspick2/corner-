@@ -3,6 +3,7 @@ import { h, icon, toast, fmtTime } from './dom.js';
 import { viewMind, calmCharts } from './mind.js';
 import { viewRounds } from './rounds.js';
 import { viewFootwork } from './footwork.js';
+import { viewCamp, viewCampSession } from './conditioning.js';
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
@@ -340,6 +341,7 @@ export function viewModule(id) {
   if (m.view === 'mind') return viewMind(m);
   if (m.view === 'rounds') return viewRounds(m);
   if (m.view === 'footwork') return viewFootwork(m);
+  if (m.view === 'camp') return viewCamp(m);
   const el = h('div');
   el.append(h('h1', null, m.title), h('p', { class: 'lead' }, m.blurb), coachLine(m.coach));
   if (m.phase) {
@@ -369,6 +371,7 @@ export function viewModule(id) {
 
 // ---------------- UNIT ----------------
 export function viewUnit(modId, unitId) {
+  if (modId === 'conditioning') return viewCampSession(unitId) || viewNotFound();
   if (MODULE_ALIAS[modId]) { unitId = modId === 'counter' ? 'counters' : { peekaboo: 'inside' }[unitId] || unitId; modId = MODULE_ALIAS[modId]; }
   const m = L.module(modId);
   const u = L.unit(modId, unitId) || (modId === 'library' ? L.unit('library', 'counters') : null);
@@ -631,7 +634,9 @@ export function viewSettings() {
     dispatchEvent(new HashChangeEvent('hashchange'));
   };
   ageIn.onchange = ageApply;
-  el.append(h('div', { class: 'field' }, h('label', null, 'My age', h('small', null, 'Sets the recommended pad speed, reaction time, round length and sparring level for your age. You can still change each one.')), ageIn));
+  el.append(h('div', { class: 'field' }, h('label', null, 'My age', h('small', null, 'Sets the recommended pad speed, reaction time, round length and sparring level for your age, and matches the conditioning sessions to it. You can still change each one.')), ageIn));
+  el.append(toggle('ageNotes', 'Age advice when a section opens', 'A short safety and advice card for your age, once a day per section'));
+  if (Object.keys(s.ageNotesOff || {}).length) el.append(h('div', { class: 'field' }, h('label', null, 'Sections with age advice turned off', h('small', null, Object.keys(s.ageNotesOff).map((k) => L.module(k)?.title || k).join(', '))), h('button', { class: 'btn small', onclick: () => { S.setSetting('ageNotesOff', {}); toast('Age advice back on for every section.'); dispatchEvent(new HashChangeEvent('hashchange')); } }, 'Turn back on')));
   el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
   el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));
   el.append(range('reaction', 'Reaction time for incoming punches', 0.35, 1.2, 0.05, (v) => v.toFixed(2) + ' s'));
@@ -730,7 +735,7 @@ export function applyDisplay() {
 
 // A task (drill, sparring, Learn first, perfect form, rounds, footwork, Mind & Calm) is open: body.task.
 // With the phone mirrored to a TV, that switches the layout to the TV one; menus stay the phone's.
-const TASKS = '.player, .studio, .feet-run, .rounds-run, .mind-run';
+const TASKS = '.player, .studio, .feet-run, .rounds-run, .mind-run, .camp-run';
 let taskWatch = null;
 function watchTasks() {
   if (taskWatch) return;

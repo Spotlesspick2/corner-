@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g33';
+const VERSION = 'corner-g34';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -11,8 +11,10 @@ const FILES = [
   './assets/voice/mack/index.json',
   './assets/voice/ramon/index.json',
   './css/app.css',
+  './data/age.js',
   './data/bots.js',
   './data/coaches.js',
+  './data/conditioning.js',
   './data/counters.js',
   './data/course.js',
   './data/cues.js',
@@ -25,6 +27,7 @@ const FILES = [
   './data/drills/philly.js',
   './data/drills/soviet.js',
   './data/drills/technique.js',
+  './data/exdemos.js',
   './data/footwork.js',
   './data/gloves.js',
   './data/mind.js',
@@ -40,6 +43,7 @@ const FILES = [
   './js/content/form.js',
   './js/content/library.js',
   './js/core/audio.js',
+  './js/core/camp.js',
   './js/core/cues.js',
   './js/core/feet.js',
   './js/core/notation.js',
@@ -54,6 +58,7 @@ const FILES = [
   './js/engine/choreo.js',
   './js/engine/emblem.js',
   './js/engine/envs.js',
+  './js/engine/exercise.js',
   './js/engine/human.js',
   './js/engine/loader.js',
   './js/engine/mhbase.js',
@@ -76,6 +81,9 @@ const FILES = [
   './js/track/pose.js',
   './js/track/poseworker.js',
   './js/track/puppet.js',
+  './js/ui/agenote.js',
+  './js/ui/campdemo.js',
+  './js/ui/conditioning.js',
   './js/ui/dom.js',
   './js/ui/footwork.js',
   './js/ui/mind.js',

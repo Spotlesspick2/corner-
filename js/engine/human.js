@@ -45,15 +45,16 @@ export function boneFrames(J, opt = {}, bindTw) {
   const hipX = V.norm(V.sub(J.lHip, J.rHip));
   const shX = V.norm(V.sub(J.lSh, J.rSh));
   const F = {};
-  F.pelvis = frYX(J.hip, V.norm(V.lerp(spineY, up, 0.5)), hipX);
+  // posed bodies that lie down, hang or turn over (exercise.js) say where their pelvis, head and feet point
+  F.pelvis = frYX(J.hip, J.pelvisUp || V.norm(V.lerp(spineY, up, 0.5)), hipX);
   F.spine = frYX(V.lerp(J.hip, J.neck, 0.32), spineY, V.add(hipX, shX));
   F.chest = frYX(V.lerp(J.hip, J.neck, 0.6), spineY, shX);
   const hUp = V.norm(V.sub(J.head, J.neck));
   F.neck = frYX(J.neck, hUp, shX);
-  const headY = V.norm(V.lerp(hUp, up, 0.4));
+  const headY = J.headUp || V.norm(V.lerp(hUp, up, 0.4));
   const bodyF = F.chest.Z;
   const look = opt.look ? orthN(V.sub(opt.look, J.head), [0, 1, 0]) : bodyF;
-  const hz = V.norm(V.add(V.mul(look, 0.65), V.mul(bodyF, 0.35)));
+  const hz = J.headFwd || V.norm(V.add(V.mul(look, 0.65), V.mul(bodyF, 0.35)));
   F.head = frYZ(J.head, headY, hz);
   const tw = {};
   for (const s of ['l', 'r']) {
@@ -76,7 +77,8 @@ export function boneFrames(J, opt = {}, bindTw) {
     if (dl < 0.6) down = V.add(down, V.mul(orthN(V.mul(F.chest.Z, -1), fY), (0.6 - dl) * 1.6));
     down = orthN(down, fY);
     const palm = V.norm(V.add(V.mul(med, Math.cos(roll)), V.mul(down, Math.sin(roll))));
-    F[s + 'Hand'] = frYZ(hd, fY, V.mul(palm, -1));
+    // a posed hand (flat on the floor, gripping a bar) says where the fingers and the back of the hand point
+    F[s + 'Hand'] = J[s + 'HandY'] ? frYZ(hd, J[s + 'HandY'], J[s + 'HandZ']) : frYZ(hd, fY, V.mul(palm, -1));
     // forearm carries half the twist between the elbow hinge and the hand
     const hz2 = F[s + 'Hand'].Z;
     const phi = Math.atan2(V.dot(V.cross(hinge.Z, hz2), fY), V.dot(hinge.Z, hz2));
@@ -87,11 +89,12 @@ export function boneFrames(J, opt = {}, bindTw) {
     const hp = J[s + 'Hip'], kn = J[s + 'Kn'], an = J[s + 'Ank'], toe = J[s + 'Toe'];
     const tY = V.norm(V.sub(kn, hp));
     const sY = V.norm(V.sub(an, kn));
-    const footF = V.norm([toe[0] - an[0], 0.0001, toe[2] - an[2]]);
+    const fUp = J[s + 'FootUp'];
+    const footF = fUp ? orthN(V.sub(toe, an), fUp) : V.norm([toe[0] - an[0], 0.0001, toe[2] - an[2]]);
     const kb = V.sub(sY, V.mul(tY, V.dot(sY, tY)));
     F[s + 'Thigh'] = frYZ(hp, tY, V.add(V.mul(kb, -1), V.mul(orthN(footF, tY), 0.25)));
     F[s + 'Shin'] = frYX(kn, sY, F[s + 'Thigh'].X);
-    F[s + 'Foot'] = frYZ(an, V.norm(V.sub(toe, an)), up);
+    F[s + 'Foot'] = frYZ(an, V.norm(V.sub(toe, an)), fUp || up);
   }
   F._tw = tw;
   return F;

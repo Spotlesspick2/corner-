@@ -2,6 +2,7 @@
 import { h, icon, clear, $ } from './ui/dom.js';
 import * as V from './ui/views.js';
 import { viewTimer } from './ui/timer.js';
+import { ageNotice } from './ui/agenote.js';
 import * as L from './content/library.js';
 import * as S from './core/store.js';
 import { unlockAudio, setVolume } from './core/audio.js';
@@ -218,6 +219,9 @@ function route() {
   else if (a === 'scout' && b) v = V.viewScout(b);
   else v = V.viewNotFound();
   renderView(v);
+  // the age notice for the section, like the health notice when a game loads
+  const sec = a === 'm' && b ? b : ['today', 'timer'].includes(a) ? a : null;
+  if (sec) { const m = L.module(sec); if (m && !m.phase) ageNotice(sec, m.title); }
 }
 
 addEventListener('hashchange', route);

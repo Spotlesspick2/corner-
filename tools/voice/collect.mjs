@@ -14,6 +14,8 @@ import { THEMES as RTHEMES, REFLEX as RREFLEX, SURGE_CALLS } from '../../data/ro
 import { FOOTWORK } from '../../data/footwork.js';
 import { parseSeq, flipTok, sayTok, tokKind } from '../../js/core/feet.js';
 import { PRE_SPAR, BOX_CALLS, CUE_WORDS, wordLine, RESET, RESET_TIPS } from '../../data/mind.js';
+import { SESSIONS, EXERCISES, CAMP_TALK, homeSession } from '../../data/conditioning.js';
+import { buildPlan, campSession } from '../../js/core/camp.js';
 
 const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
 const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
@@ -81,6 +83,14 @@ for (const B of Object.values(BRAINS)) {
   const cs = [...Object.values(B.attacks).flat(), ...Object.values(B.counters).flat()];
   for (const c of cs) add(speakCombo(c.split('-')), combos);
 }
+// Conditioning Camp: every line of every session, with and without equipment, over several random draws
+// every session with and without kit, at every age band (age changes sets, times and swaps)
+for (const s0 of SESSIONS) for (const home of [false, true]) for (const age of [0, 9, 12, 14, 16, 40, 55, 70]) for (let seed = 1; seed <= 8; seed++) {
+  const s = campSession(s0.id, home, age);
+  for (const c of buildPlan(s, { pulse: true, home, seed, rnd: Math.random }).calls) add(c.text, c.kind === 'signal' ? calls : lines);
+}
+for (const e of Object.values(EXERCISES)) { for (const c of e.cues) add(c); add(`Next up: ${e.name}.`); }
+for (const v of Object.values(CAMP_TALK)) for (const x of typeof v === 'string' ? [v] : Object.values(v)) add(x);
 const out = { tokens: [...tokens].sort(), calls: [...calls].sort(), combos: [...combos].sort(), lines: [...lines].sort(), long: [...long].sort() };
 writeFileSync(new URL('./corpus.json', import.meta.url), JSON.stringify(out, null, 1));
 const words = (a) => a.reduce((n, t) => n + t.split(/\s+/).length, 0);
