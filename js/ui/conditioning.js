@@ -485,5 +485,7 @@ export function runCamp(s, { demo = null, onDone } = {}) {
   const vis = () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); } };
   addEventListener('visibilitychange', vis);
   running = { stop: () => { finish(false); removeEventListener('visibilitychange', vis); }, seek: (x) => jump(x), plan };
+  // Back (or any move to another page) ends the session, as it ends the pad player
+  { const me = running; const onNav = () => { removeEventListener('hashchange', onNav); if (running === me) me.stop(); }; addEventListener('hashchange', onNav); }
   return running;
 }

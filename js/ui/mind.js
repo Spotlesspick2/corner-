@@ -139,6 +139,8 @@ export function runPlan(plan, onDone) {
   lock = holdAwake();
   raf = requestAnimationFrame(frame);
   running = { stop: () => finish(false) };
+  // Back (or any move to another page) ends the session, as it ends the pad player
+  { const me = running; const onNav = () => { removeEventListener('hashchange', onNav); if (running === me) me.stop(); }; addEventListener('hashchange', onNav); }
   return running;
 }
 

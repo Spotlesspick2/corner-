@@ -29,9 +29,12 @@ export function ageNotice(moduleId, title, { force = false } = {}) {
   if (document.querySelector('.age-note')) return null;
   const card = h('div', { class: 'an-card', role: 'document' });
   const root = h('div', { class: 'age-note', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Before you train: ${title}` }, card);
-  const close = () => { mark(moduleId); root.remove(); removeEventListener('keydown', onKey, true); };
+  const gone = () => { root.remove(); removeEventListener('keydown', onKey, true); removeEventListener('hashchange', gone); };
+  const close = () => { mark(moduleId); gone(); };
   const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') { e.stopPropagation(); if (e.key === 'Escape' || !card.querySelector('input:focus')) close(); } };
   addEventListener('keydown', onKey, true);
+  // leaving the section (Back) takes its notice with it, unread: it shows again next time
+  addEventListener('hashchange', gone);
   const draw = () => {
     const age = S.settings().age, band = ageBand(age);
     const off = h('input', { type: 'checkbox' });

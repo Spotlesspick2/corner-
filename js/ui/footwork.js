@@ -269,6 +269,8 @@ export function runFootwork(plan, { title, coach: coachId, space = 3, onDone } =
   raf = requestAnimationFrame(frame);
   addEventListener('visibilitychange', () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } });
   running = { stop: () => finish(false), t: () => t, view };
+  // Back (or any move to another page) ends the session, as it ends the pad player
+  { const me = running; const onNav = () => { removeEventListener('hashchange', onNav); if (running === me) me.stop(); }; addEventListener('hashchange', onNav); }
   return running;
 }
 
