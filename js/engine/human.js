@@ -396,7 +396,7 @@ function seeded(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525
 function strHash(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
 export function faceParams(style) {
-  const r = seeded(strHash(JSON.stringify([style.skin, style.hair, style.hairStyle, style.top, style.build, style.face || ''])));
+  const r = seeded(strHash(style.seed || JSON.stringify([style.skin, style.hair, style.hairStyle, style.top, style.build, style.face || ''])));
   const j = (a) => (r() * 2 - 1) * a;
   const f = style.face || {};
   return {

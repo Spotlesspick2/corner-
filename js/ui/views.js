@@ -17,7 +17,7 @@ import * as S from '../core/store.js';
 import { MODULES, QUICK_START, INFO, SCHOOLS, GUARDS, STYLES } from '../../data/course.js';
 import { DEF_LEVELS, DEF_PACES } from '../../data/defence.js';
 import { BOTS, BOT_ORDER, BRAINS, TIERS, SPAR_SESSIONS, STYLE_TAGS, STYLE_TIPS, SPAR_PUNCHES } from '../../data/bots.js';
-import { COACHES } from '../../data/coaches.js';
+import { COACHES, KIT_PARTS, myStyle, cleanName, NAME_MAX } from '../../data/coaches.js';
 // the coach whose voice the Settings test plays: the one swapped in for every drill, else the head coach
 const coachForTest = () => COACHES[(S.settings().coachSwap || {}).all] || COACHES.eli;
 import { mirrorText } from '../core/notation.js';
@@ -496,6 +496,39 @@ export function viewSearch(params) {
 
 // ---------------- MY WEEK (Settings) ----------------
 // what each day is: Today, Programmes and the Conditioning Camp all plan around it
+// My boxer: your name on the sparring scorecards, and any colour for your own gloves and kit
+function myBoxer(s, set) {
+  const box = h('div', { class: 'my-boxer' });
+  const colour = (label, value, onpick) => {
+    const i = h('input', { type: 'color', value, 'aria-label': label });
+    i.oninput = () => onpick(i.value);
+    return h('label', { class: 'mb-col' }, i, h('span', null, label));
+  };
+  const draw = () => {
+    const st = S.settings(), me = myStyle(st), kit = st.kit || {};
+    const name = h('input', { type: 'text', maxlength: NAME_MAX, value: cleanName(st.profile && st.profile.name), placeholder: 'You', autocomplete: 'nickname', 'aria-label': 'Your boxer\'s name' });
+    name.onchange = () => { const v = cleanName(name.value); name.value = v; set('profile', { ...(S.settings().profile || {}), name: v }); toast(v ? `Scorecards now say ${v}.` : 'Scorecards say You.'); };
+    const gm = h('select', { 'aria-label': 'Glove style' }, Object.entries(GLOVE_MODELS).map(([k, g]) => h('option', { value: k, selected: me.gloveModel === k }, g.name)));
+    // picking a style puts on that style's usual colour; the colour can still be changed after
+    gm.onchange = () => { set('gloveModel', gm.value); set('gloveColor', GLOVE_MODELS[gm.value].color); draw(); };
+    const setKit = (k, v) => set('kit', { ...(S.settings().kit || {}), [k]: v });
+    const changed = Object.keys(kit).length > 0;
+    box.replaceChildren(
+      h('h2', null, 'My boxer'),
+      h('p', { class: 'muted small' }, 'Only your boxer changes: the coaches and sparring partners keep their own kit. You see your gloves in first person, and the whole of you in the demos, side and coach views.'),
+      h('div', { class: 'field' }, h('label', null, 'Name', h('small', null, 'Shown in sparring and on the scorecards')), name),
+      h('div', { class: 'field' }, h('label', null, 'Gloves', h('small', null, 'Generic styles: no makers\' names or logos')), gm),
+      h('div', { class: 'mb-grid' },
+        colour('Gloves', me.gloves, (v) => set('gloveColor', v)),
+        ...KIT_PARTS.map(([k, label]) => colour(label, me[k], (v) => setKit(k, v)))),
+      h('div', { class: 'row mb-actions' },
+        h('a', { class: 'btn', href: '#/form/tq-1' }, 'See my boxer'),
+        changed ? h('button', { class: 'btn', onclick: () => { set('kit', {}); draw(); toast('Kit back to the default.'); } }, 'Default kit') : null));
+  };
+  draw();
+  return box;
+}
+
 function weekEditor() {
   const box = h('div', { class: 'field week-edit' });
   const order = [1, 2, 3, 4, 5, 6, 0], names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -713,13 +746,7 @@ export function viewSettings() {
   el.append(select('display', 'Phone or TV', [['phone', 'Phone'], ['mirror', 'TV (phone mirrored to the TV)'], ['tv', 'TV browser (app open on the TV or a laptop)'], ['auto', 'Automatic'], ['audio', 'Audio only (screen off / pocket)']]));
   el.append(h('p', { class: 'muted small' }, 'TV: menus stay exactly like the phone. As soon as you start a drill, sparring or any session the screen switches to a TV layout: big calls and clock, the buttons fade when you are not touching the phone (tap anywhere to bring them back). Turn the phone sideways to fill the TV (rotation lock off in Control Centre).'));
   el.append(toggle('lowPower', 'Low-power graphics', 'Flat 2D figures, fewer effects: smoother on older phones'));
-  const gc = h('input', { type: 'color', value: s.gloveColor, 'aria-label': 'Glove colour', style: { width: '64px', height: '40px', border: 0, background: 'none' } });
-  gc.oninput = () => set('gloveColor', gc.value);
-  const gm = h('select', { 'aria-label': 'Glove style' }, Object.entries(GLOVE_MODELS).map(([k, g]) => h('option', { value: k, selected: (s.gloveModel || 'pro') === k }, g.name)));
-  // picking a style puts on that style's usual colour; the colour can still be changed after
-  gm.onchange = () => { set('gloveModel', gm.value); set('gloveColor', GLOVE_MODELS[gm.value].color); gc.value = GLOVE_MODELS[gm.value].color; };
-  el.append(h('div', { class: 'field' }, h('label', null, 'My gloves', h('small', null, 'Generic styles: no makers\' names or logos')), gm));
-  el.append(h('div', { class: 'field' }, h('label', null, 'My glove colour'), gc));
+  el.append(myBoxer(s, set));
   el.append(h('h2', null, 'Technique'));
   el.append(select('catchHand', 'Catch and parry the jab with', [['auto', 'Auto: by my guard (long: lead, Philly: rear, high: either)'], ['lead', 'My lead hand'], ['rear', 'My rear hand']]));
   el.append(h('h2', null, 'Back up progress'));

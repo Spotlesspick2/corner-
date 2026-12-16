@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS = {
   fightCamp: { on: false, start: null },
   jumpBudget: 250, gymJumps: 140, campHome: false, pulseCheck: true, ageNotes: true, ageNotesOff: {},
   eyesOpenLevel: 0.8,
-  profile: { name: '', heightCm: '', weightKg: '' },
+  profile: { name: '', heightCm: '', weightKg: '' }, kit: {},
 };
 
 export const DEFAULT_PROGRESS = {

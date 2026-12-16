@@ -62,6 +62,22 @@ export const COACHES = {
 
 // The demo boxer (you) and the plain conditioning demonstrator.
 export const ME_STYLE = { skin: '#c99a74', hair: '#3a2a1a', hairStyle: 'short', top: '#2f3542', trim: '#9aa3b5', shorts: '#111318', shoes: '#ffffff', gloves: '#c41e2a' };
+// Your own boxer (Settings › My boxer): any colour for the kit, skin and hair; the coaches and bots never change.
+export const KIT_PARTS = [['top', 'Vest'], ['trim', 'Trim and stripes'], ['shorts', 'Shorts'], ['shoes', 'Boots'], ['skin', 'Skin'], ['hair', 'Hair']];
+const HEX = /^#[0-9a-f]{6}$/i;
+// the face and build come from this, so a new vest colour never gives you a new face
+const ME_SEED = JSON.stringify([ME_STYLE.skin, ME_STYLE.hair, ME_STYLE.hairStyle, ME_STYLE.top, ME_STYLE.build, '']);
+export function myStyle(s = {}) {
+  const kit = s.kit || {}, out = { ...ME_STYLE, seed: ME_SEED };
+  for (const [k] of KIT_PARTS) if (HEX.test(kit[k] || '')) out[k] = kit[k].toLowerCase();
+  out.gloves = HEX.test(s.gloveColor || '') ? s.gloveColor : ME_STYLE.gloves;
+  out.gloveModel = s.gloveModel || 'pro';
+  return out;
+}
+export const NAME_MAX = 16;
+export const cleanName = (v) => String(v || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+// your name on the scorecards, or "You"
+export const myName = (s = {}) => cleanName(s.profile && s.profile.name) || 'You';
 export const ATHLETE_STYLE = { skin: '#c9a27e', hair: '#c9a27e', hairStyle: 'bald', faceless: true, top: '#e8e8e8', trim: '#b3001b', shorts: '#222', shoes: '#fff', build: 0.98 };
 
 // Which coach leads each module by default (can be swapped in Settings).

@@ -15,6 +15,7 @@ import { play, now as audioNow } from '../core/audio.js';
 import { preloadVoice } from '../core/voice.js';
 import { SessionScore } from '../track/moves.js';
 import { GUARDS } from '../../data/course.js';
+import { myName } from '../../data/coaches.js';
 import { mirrorText } from '../core/notation.js';
 
 const ZONES = ['head-l', 'head-c', 'head-r', 'body-l', 'body-c', 'body-r'];
@@ -349,12 +350,15 @@ export class SparPlayer extends Player {
   }
 
   // ---------- between rounds ----------
+  // the names on the scorecards: yours from Settings › My boxer (or You), and his first name
+  names() { return { me: myName(this.s), him: this.bot.name.split(' ')[0] }; }
   restPanel(rs, lines) {
     const row = (a, b) => h('div', { class: 'srow' }, h('span', null, a), h('b', null, b));
+    const n = this.names();
     this.panel(h('h2', null, `Round ${this.roundNo} · your corner`),
       h('div', { class: 'sgrid' },
-        row('You landed', `${rs.mine.landed} of ${rs.mine.thrown}`),
-        row('He landed', `${rs.his.landed} of ${rs.his.thrown}`),
+        row(`${n.me} landed`, `${rs.mine.landed} of ${rs.mine.thrown}`),
+        row(`${n.him} landed`, `${rs.his.landed} of ${rs.his.thrown}`),
         row('Time on the ropes', rs.ropes ? `${rs.ropes} times` : 'never')),
       h('ul', { class: 'tips' }, ...lines.map((t) => h('li', null, this.mirror ? mirrorText(t) : t))),
       h('div', { class: 'row' }, h('button', { class: 'btn gold', onclick: () => { this.hidePanel(); this.skipSeg(); } }, 'Skip rest ▸')));
@@ -379,20 +383,21 @@ export class SparPlayer extends Player {
     this.setBar([['✕', () => this.close('done')]]);
     const f = this.fight, st = f.stats, B = this.brain, real = !!this.ghost;
     const g = this.sp.guard;
-    const kids = [h('h2', null, `Sparring done · ${this.bot.name}`), h('p', { class: 'muted' }, `${this.tier.name} · ${this.session.name} · ${GUARDS[g] || g}`)];
+    const n = this.names();
+    const kids = [h('h2', null, `Sparring done · ${n.me === 'You' ? 'you' : n.me} v ${this.bot.name}`), h('p', { class: 'muted' }, `${this.tier.name} · ${this.session.name} · ${GUARDS[g] || g}`)];
     const sc = real ? this.scoreCard() : null;
     if (sc) kids.push(sc);
     // scoreline
     const cardMine = st.mine.landed, cardHis = st.his.landed;
     kids.push(h('div', { class: 'sgrid' },
-      h('div', { class: 'srow' }, h('span', null, 'You landed'), h('b', null, `${st.mine.landed} of ${st.mine.thrown} (${pct(st.mine.landed, st.mine.thrown)}%)`)),
-      h('div', { class: 'srow' }, h('span', null, 'He landed'), h('b', null, `${st.his.landed} of ${st.his.thrown} (${pct(st.his.landed, st.his.thrown)}%)`)),
-      h('div', { class: 'srow' }, h('span', null, 'Clean-punch count'), h('b', null, cardMine > cardHis ? `You win ${cardMine}–${cardHis}` : cardMine < cardHis ? `He wins ${cardHis}–${cardMine}` : `Even ${cardMine}–${cardHis}`))));
+      h('div', { class: 'srow' }, h('span', null, `${n.me} landed`), h('b', null, `${st.mine.landed} of ${st.mine.thrown} (${pct(st.mine.landed, st.mine.thrown)}%)`)),
+      h('div', { class: 'srow' }, h('span', null, `${n.him} landed`), h('b', null, `${st.his.landed} of ${st.his.thrown} (${pct(st.his.landed, st.his.thrown)}%)`)),
+      h('div', { class: 'srow' }, h('span', null, 'Clean-punch count'), h('b', null, cardMine > cardHis ? `${n.me} ${n.me === 'You' ? 'win' : 'wins'} ${cardMine}–${cardHis}` : cardMine < cardHis ? `${n.him} wins ${cardHis}–${cardMine}` : `Even ${cardMine}–${cardHis}`))));
     if (!real) kids.push(h('p', { class: 'muted small' }, 'Automatic mode decides what lands, so these numbers are a simulation. Turn on Camera tracking (Settings › How you train) to score your real punches and your real defence.'));
     // heat maps
     kids.push(h('div', { class: 'heatmaps' }, heatMap('Where he hit you', 'front view, as he sees you', st.his.zones, '#ff5a5a', this.mirror), heatMap('Where you landed', 'front view, as you see him', st.mine.zones, '#ffc23a', this.mirror)));
     // rounds
-    kids.push(h('table', { class: 'rtable' }, h('tr', null, h('th', null, 'Round'), h('th', null, 'You'), h('th', null, 'Him')),
+    kids.push(h('table', { class: 'rtable' }, h('tr', null, h('th', null, 'Round'), h('th', null, n.me), h('th', null, n.him)),
       ...st.rounds.map((r, i) => h('tr', null, h('td', null, String(i + 1)), h('td', null, `${r.mine.landed}/${r.mine.thrown}`), h('td', null, `${r.his.landed}/${r.his.thrown}`)))));
     // what he did, and his mistakes
     const top = topKey(st.his.kinds);

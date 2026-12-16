@@ -12,6 +12,7 @@ Web Audio and the coach speaks with your device's built-in voice (en-GB preferre
 ## Use it
 - Open the GitHub Pages link on your phone, laptop or TV browser. Add it to your home screen to install it; it then works offline.
 - Tap once anywhere to unlock sound (mobile browsers require it).
+- **My boxer** in Settings: your name in sparring and on the scorecards, and any colours for your own boxer.
 - **Phone mode**, **TV mode** (big landscape screen, keyboard or remote: arrows to move, Enter/Space to start or pause, Esc to go back) and **audio-only mode** (screen off, phone in your pocket) are in Settings.
 - Southpaw mirrors everything.
 - Pad drills are *shadow pads*: punch the air in front of the screen, never toward the TV or a wall.
@@ -58,7 +59,8 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
 2. Cuban, Soviet and peek-a-boo drills; Schools, Guard Academies, Counter-Punching, Defence Lab, Footwork, Shadow & Bag Rounds.
 3. ✅ Programmes, mastery map, Conditioning Camp (with No equipment and age matching), reaction engine, pulse control, weekly load and jump counter, Mind & Calm, diary.
 4. First-person ring sparring against 6 bots, corner advice, scouting reports.
-5. ✅ Today (built from your week, programme and fight camp), 12-week fight camp in Soviet blocks, warm-up and cool-down on every session, training diary with trends, custom session builder. Still to come: final polish and character customisation.
+5. ✅ Today (built from your week, programme and fight camp), 12-week fight camp in Soviet blocks, warm-up and cool-down on every session, training diary with trends, custom session builder.
+6. ✅ My boxer (Settings): your name on the sparring scorecards, any colour for your gloves, vest, trim, shorts, boots, skin and hair. Coaches and sparring partners keep their own kit.
 
 ## Safety
 Warm up first. Drink water. Stop if you feel dizzy or have chest pain. If you get headaches,

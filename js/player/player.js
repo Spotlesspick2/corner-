@@ -4,7 +4,7 @@
 import { h, fmtTime } from '../ui/dom.js';
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
-import { COACHES, ME_STYLE } from '../../data/coaches.js';
+import { COACHES, myStyle } from '../../data/coaches.js';
 import { DEF_LEVELS, DEF_PACES, defenceSeq } from '../../data/defence.js';
 import { TIME_CALLS, CAM_TALK } from '../../data/cues.js';
 import { replyFor, POSITION_REPLIES } from '../../data/counters.js';
@@ -104,7 +104,7 @@ export class Player {
       else this.startSession(this.lessonTimeline());
     };
     if (this.view && this.view.use3d) {
-      const styles = [...this.view.stage.stylesFor({ coachStyle: this.figStyle, meStyle: { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel } }), ...this.view.stage.stylesFor({ coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel })];
+      const styles = this.view.stage.stylesFor({ coachStyle: this.figStyle, meStyle: myStyle(this.s) });
       if (this.view.stage.ready(styles)) go();
       else {
         this.loading = 0;
@@ -204,12 +204,12 @@ export class Player {
     }
   }
   render() {
-    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor, gloveModel: this.s.gloveModel };
+    const meStyle = myStyle(this.s);
     const mouth = this.o.figure || this.figureSilent ? 0 : mouthShape(this.coach && this.coach.id);
     const ang = this.phase === 'demo' ? this.demoAngle() : 'side';
     if (this.camMode === 'side' && ang !== 'side') this.view.angle(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth, angle: ang });
     else if (this.camMode === 'side') this.view.side(this.sc, this.st, { coachStyle: this.figStyle, meStyle, mirror: this.mirror, arrows: this.arrowsOn, mouth });
-    else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, gloveColor: this.s.gloveColor, gloveModel: this.s.gloveModel, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null, coachShift: this.ghost && !this.pinMe ? this.coachFollow() : null });
+    else this.view.fp(this.sc, this.st, { coachStyle: this.figStyle, meStyle, gloveColor: meStyle.gloves, gloveModel: meStyle.gloveModel, mySkin: meStyle.skin, mirror: this.mirror, labelsOff: this.labelsOff, mouth, live: this.ghost ? this.livePose : null, coachShift: this.ghost && !this.pinMe ? this.coachFollow() : null });
   }
   dispatch() {
     const sc = this.sc;

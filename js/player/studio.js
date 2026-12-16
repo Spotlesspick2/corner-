@@ -6,7 +6,7 @@
 //   slow it to ½ or ¼ speed, scrub, loop and jump between steps.
 import { h } from '../ui/dom.js';
 import * as S from '../core/store.js';
-import { COACHES, ME_STYLE } from '../../data/coaches.js';
+import { COACHES, myStyle } from '../../data/coaches.js';
 import { GUARDS } from '../../data/course.js';
 import { createScene, scheduleRep } from '../engine/choreo.js';
 import { parseSequence, splitAlternatives, mirrorText } from '../core/notation.js';
@@ -399,7 +399,7 @@ export class FormStudio {
   render(dt) {
     const v = this.view;
     if (!v || !this.sc) return;
-    const meStyle = { ...ME_STYLE, gloves: this.s.gloveColor || ME_STYLE.gloves, gloveModel: this.s.gloveModel };
+    const meStyle = myStyle(this.s);
     if (v.use3d && !v.gate(v.stage.stylesFor({ coachStyle: this.coach.style, meStyle }))) return;
     v.resize();
     v.clear2();

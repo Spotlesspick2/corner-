@@ -6,7 +6,7 @@ import { localJoints, toWorld, clamp, lerp, BONES, mittNormal } from './rig.js';
 import { fwdOf } from './choreo.js';
 import { Human, NEAR_FADE } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
-import { ME_STYLE } from '../../data/coaches.js';
+import { myStyle } from '../../data/coaches.js';
 import { Post } from './post.js';
 
 // Soft shadows without the per-pixel noise (three's PCF expects temporal AA to hide its dither).
@@ -841,7 +841,7 @@ export class Stage3D {
 
   // the characters a view needs (for prepare / ready)
   stylesFor(o) {
-    return [o.coachStyle, o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves, gloveModel: o.gloveModel || 'pro' }].filter(Boolean);
+    return [o.coachStyle, o.meStyle || myStyle({ gloveColor: o.gloveColor, gloveModel: o.gloveModel })].filter(Boolean);
   }
   ready(styles) { return this.low || this.classic || stylesReady(styles); }
   prepare(styles, onProgress) {
@@ -963,7 +963,7 @@ export class Stage3D {
     const rawC = cJ;
     const aspect = this.w / this.h;
     if (real) {
-      const me = this.person('me', o.meStyle || { ...ME_STYLE, gloves: o.gloveColor || ME_STYLE.gloves, gloveModel: o.gloveModel || 'pro' });
+      const me = this.person('me', o.meStyle || myStyle({ gloveColor: o.gloveColor, gloveModel: o.gloveModel }));
       me.setVisible(true);
       me.setHeadVisible(false);
       if (me.nearFade) me.nearFade();

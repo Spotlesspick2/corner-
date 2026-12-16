@@ -74,16 +74,16 @@ export class View {
 
   // First person: me looking at the coach
   fp(sc, t, o) {
-    if (this.use3d && !this.gate(this.stage.stylesFor({ coachStyle: o.coachStyle, gloveColor: o.gloveColor, gloveModel: o.gloveModel }))) return;
+    if (this.use3d && !this.gate(this.stage.stylesFor({ coachStyle: o.coachStyle, meStyle: o.meStyle, gloveColor: o.gloveColor, gloveModel: o.gloveModel }))) return;
     this.resize();
     this.clear2();
     const c = this.ctx2;
     if (this.use3d) {
-      const r = this.stage.renderFP(sc, t, { coachStyle: o.coachStyle, gloveColor: o.gloveColor, gloveModel: o.gloveModel, mirror: o.mirror, mouth: o.mouth, live: o.live, coachShift: o.coachShift });
+      const r = this.stage.renderFP(sc, t, { coachStyle: o.coachStyle, meStyle: o.meStyle, mySkin: o.mySkin, gloveColor: o.gloveColor, gloveModel: o.gloveModel, mirror: o.mirror, mouth: o.mouth, live: o.live, coachShift: o.coachShift });
       drawFloorArrows(c, this.stage.projector(o.mirror), sc, t);
       if (!o.labelsOff) this.mittLabels(sc, t, r.coachJ, r.projector);
     } else {
-      renderFP(c, this.vp(), sc, t, { coachStyle: o.coachStyle, gloveColor: o.gloveColor, mirror: o.mirror, lowPower: this.lowPower, labelsOff: o.labelsOff });
+      renderFP(c, this.vp(), sc, t, { coachStyle: o.coachStyle, mySkin: o.mySkin, gloveColor: o.gloveColor, mirror: o.mirror, lowPower: this.lowPower, labelsOff: o.labelsOff });
     }
   }
 

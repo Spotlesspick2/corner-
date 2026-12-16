@@ -17,7 +17,7 @@ function strHash(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.
 
 // ---------------- style -> target weights ----------------
 export function shapeWeights(style, fp) {
-  const r = seeded(strHash('mh' + JSON.stringify([style.skin, style.hair, style.hairStyle, style.top, style.build, style.face || ''])));
+  const r = seeded(strHash('mh' + (style.seed || JSON.stringify([style.skin, style.hair, style.hairStyle, style.top, style.build, style.face || '']))));
   const j = (a) => (r() * 2 - 1) * a;
   const skin = lin(style.skin || '#c99a74');
   const L = lum(skin);
