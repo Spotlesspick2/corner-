@@ -2,7 +2,7 @@
 // 2D renderer, but with real lighting, shadows, human proportions, faces, clothes and a proper
 // boxing ring. Everything is built in code: no models, no photos, no external textures.
 import * as THREE from '../../vendor/three.min.js';
-import { localJoints, toWorld, clamp, lerp, BONES, mittNormal, padStop } from './rig.js';
+import { localJoints, toWorld, clamp, lerp, BONES, mittNormal, padStop, gloveStop } from './rig.js';
 import { fwdOf } from './choreo.js';
 import { Human, NEAR_FADE } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
@@ -700,6 +700,13 @@ export class Stage3D {
     this.maxDpr = Math.min(globalThis.devicePixelRatio || 1, this.low ? 1 : 2);
     this.dpr = this.maxDpr;
     this.ft = { last: 0, acc: 0, n: 0, good: 0, need: 3, base: 1e9, lastUp: -1e9 };
+    // the quality ladder, best first: what goes first is what shows least (shadows drawn every other frame,
+    // then a lighter glow and no background blur), resolution last
+    this.ladder = [{ dpr: this.maxDpr, sh: 1, lite: false }, { dpr: this.maxDpr, sh: 2, lite: false }, { dpr: this.maxDpr, sh: 2, lite: true }];
+    for (let d = this.maxDpr - 0.25; d >= 1 - 1e-6; d -= 0.25) this.ladder.push({ dpr: d, sh: 2, lite: true });
+    if (this.maxDpr > 1) this.ladder.push({ dpr: 0.75, sh: 2, lite: true });
+    this.q = 0; this.shEvery = 1; this.frameN = 0;
+    this.health = null; // { avg, base } frame times (ms), for the tracker to know how the drawing is coping
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.shadowMap.enabled = !this.low;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -809,23 +816,27 @@ export class Stage3D {
     const now = performance.now(), F = this.ft;
     if (F.last) { const dt = now - F.last; if (dt < 200) { F.acc += dt; F.n++; } }
     F.last = now;
-    if (F.n < 40) return;
+    if (F.n < 30) return;
     const avg = F.acc / F.n; F.acc = 0; F.n = 0;
     F.base = Math.max(7, Math.min(F.base, avg));
+    this.health = { avg, base: F.base, q: this.q };
     const slow = avg > Math.max(F.base * 1.3, 19), fast = avg < F.base * 1.12;
     if (slow) {
       F.good = 0;
       if (now - F.lastUp < 8000) F.need = Math.min(24, F.need * 2); // it flapped: wait longer before trying again
-      if (this.dpr > 1) this.setDpr(Math.max(1, this.dpr - 0.25));
-      else if (this.post && !this.post.lite) this.post.lite = true;
-      else if (this.dpr > 0.75 && this.maxDpr > 1) this.setDpr(0.75);
+      // half the frame rate or worse: two rungs at once, so a struggling phone is smooth again in seconds
+      this.setQuality(this.q + (avg > F.base * 1.7 ? 2 : 1));
     } else if (fast) {
-      if (++F.good >= F.need) {
-        F.good = 0;
-        if (this.post && this.post.lite && this.dpr >= 1) this.post.lite = false;
-        else if (this.dpr < this.maxDpr) { this.setDpr(Math.min(this.maxDpr, this.dpr + 0.25)); F.lastUp = now; }
-      }
+      if (++F.good >= F.need) { F.good = 0; if (this.q > 0) { this.setQuality(this.q - 1); F.lastUp = now; } }
     } else F.good = 0;
+  }
+  setQuality(q) {
+    q = Math.max(0, Math.min(this.ladder.length - 1, q));
+    this.q = q;
+    const L = this.ladder[q];
+    this.setDpr(L.dpr);
+    this.shEvery = this.low ? 1 : L.sh;
+    if (this.post) this.post.lite = L.lite;
   }
   setDpr(d) {
     if (d === this.dpr) return;
@@ -846,6 +857,11 @@ export class Stage3D {
 
   _render() {
     if (!this.still) this._pace();
+    // shadows: drawn every frame, or every other frame when the phone needs the time (people move little in
+    // a 30th of a second, so the shadows still look attached)
+    const sm = this.renderer.shadowMap;
+    if (this.shEvery > 1 && !this.still) { sm.autoUpdate = false; sm.needsUpdate = (this.frameN++ % this.shEvery) === 0; }
+    else sm.autoUpdate = true;
     if (this.post) this.post.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
   }
@@ -944,7 +960,8 @@ export class Stage3D {
     sc.me.handBias = null;
     // camera tracking: my real body drives the boxer I see through
     if (o.live) {
-      const lp = o.live(ms.pose);
+      // my guard without the first-person offset: my real guard stands for it, the offset goes on after
+      const lp = o.live(real ? sc.me.poseAt(t).pose : ms.pose);
       if (lp) {
         // my real hands drive the gloves, held in the same lower, wider first-person guard as the drills so
         // the gloves frame the view instead of filling it; a punch going out takes the full line to the target
@@ -972,6 +989,8 @@ export class Stage3D {
     // his chest is eased just off it (a punch going out is left alone).
     if (real) ms = { ...ms, pose: clearSight(ms.pose, ms.root, cJ.head, o.lookDrop ?? 8) };
     const mJ = toWorld(localJoints(ms.pose), ms.root);
+    // camera tracking: his punch stops on my real glove (a catch, a block) instead of going through it
+    if (o.live && real) { const cs2 = gloveStop(cs, cJ, mJ); if (cs2 !== cs) { cs = cs2; cJ = toWorld(localJoints(cs.pose), cs.root); } }
     const rawC = cJ;
     const aspect = this.w / this.h;
     if (real) {

@@ -34,6 +34,8 @@ const d2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mid3 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 const mid2 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+// a soft dead zone: nothing below about z, everything well above it passes whole
+const softZone = (x, z) => Math.sign(x) * Math.max(0, Math.abs(x) - z * (1 - Math.min(1, Math.abs(x) / (z * 4))));
 const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const angle = (a, b, c) => { // angle at b, degrees
   const u = sub(a, b), v = sub(c, b);
@@ -223,6 +225,19 @@ export class MoveAnalyser {
     f.shYaw = Math.atan2(-(f.w.ls[2] - f.w.rs[2]), f.w.ls[0] - f.w.rs[0]);
     f.hipYaw = Math.atan2(-(f.w.lh[2] - f.w.rh[2]), f.w.lh[0] - f.w.rh[0]);
     f.swc = sw / Math.max(0.5, Math.abs(Math.cos(f.shYaw)));
+    // the trunk: the spine from the middle of my hips to the middle of my shoulders, in the frame the boxer
+    // leans in (facing the camera, which is his opponent). Across and up from the picture (precise), towards
+    // the camera from the tracker's depth (rough). Side bend + = towards my left, forward lean + = towards
+    // the camera; roll + = my left shoulder higher (a shrug behind a punch, or the body bending to my right).
+    f.roll = Math.atan2(rs[1] - ls[1], Math.max(1e-3, ls[0] - rs[0]));
+    if (hipsOk) {
+      const shW = mid3(f.w.ls, f.w.rs), hpW = mid3(f.w.lh, f.w.rh);
+      const up = Math.max(0.1, (hipMid[1] - shMid[1]) / s);
+      f.side = Math.atan2((shMid[0] - hipMid[0]) / s, up);
+      f.fl = Math.atan2(-(shW[2] - hpW[2]), up);
+    } else { f.side = null; f.fl = null; }
+    // the head forward of (+) or behind the shoulders, from the tracker's depth (a pull takes it back)
+    f.neckZ = -(FACE.reduce((a, i) => a + wl[i].z, 0) / FACE.length - (f.w.ls[2] + f.w.rs[2]) / 2);
     f.anklesOk = lm.length > 28 && v(27) > 0.5 && v(28) > 0.5;
     f.ankMid = f.anklesOk ? mid2(this.P(lm, 27), this.P(lm, 28)) : null;
     // metres in my own frame (x = my left = picture right, y = up, z = towards the camera) for a picture
@@ -379,6 +394,12 @@ export class MoveAnalyser {
       head: avg3((x) => sub(x.head3, x.hip3)),
       headSh: avg3((x) => sub(x.head3, x.sh3)),
       hip: [avg((x) => x.hipMid[0]), avg((x) => x.hipMid[1])],
+      // the trunk in my guard: its side bend, forward lean, the roll of my shoulders and their height
+      side: C.every((x) => x.side !== null) ? avg((x) => x.side) : null,
+      fl: C.every((x) => x.fl !== null) ? avg((x) => x.fl) : null,
+      roll: avg((x) => x.roll),
+      shY: avg((x) => x.sh3[1]),
+      neckZ: avg((x) => x.neckZ),
       torsoLen: avg((x) => x.torso / x.s),
       g: {}, ext: {}, elDrop: {},
     };
@@ -428,7 +449,7 @@ export class MoveAnalyser {
     this.recalibrate();
     return true;
   }
-  recalibrate() { this.base = null; this.calib = []; this.live = null; this.arm = { l: { state: 'idle' }, r: { state: 'idle' } }; }
+  recalibrate() { this.base = null; this.calib = []; this.live = null; this.gLive = null; this.arm = { l: { state: 'idle' }, r: { state: 'idle' } }; }
 
   // While I box, my guard drifts (tired arms, a different stance): every quiet moment nudges the guard
   // spots towards where my fists really rest.
@@ -469,12 +490,13 @@ export class MoveAnalyser {
     const B = this.base;
     const C = 100;
     const prev = this.live;
-    const out = { hand: {}, handZ: {}, fwd: {}, ext: {}, elbowUp: {}, scale: B.scale, mode: this.mode };
+    const out = { hand: {}, guard: {}, handZ: {}, fwd: {}, ext: {}, elbowUp: {}, scale: B.scale, mode: this.mode };
     for (const s of ['l', 'r']) {
       const a = f.arms[s];
       if (!a.ok) {
         out.hand[s] = prev ? prev.hand[s] : mul(B.g[s], C); out.handZ[s] = prev ? prev.handZ[s] * 0.8 : 0; out.fwd[s] = prev ? (prev.fwd[s] || 0) * 0.8 : 0;
         out.ext[s] = prev ? prev.ext[s] * 0.8 : 0; out.elbowUp[s] = prev ? prev.elbowUp[s] * 0.8 : 0;
+        out.guard[s] = prev && prev.guard[s] ? prev.guard[s] : mul(B.g[s], C);
         continue;
       }
       // One Euro on the rebuilt fist: steady in the guard, no lag on a punch
@@ -508,6 +530,10 @@ export class MoveAnalyser {
       if (!G.g) G.g = W.slice();
       const quiet = this.arm[s].state === 'idle' && prev && prev.hand[s] && d3(mul(prev.hand[s], 1 / C), W) < 0.012;
       if (quiet) { G.buf.push(W); if (G.buf.length > 120) G.buf.shift(); if (G.buf.length >= 8) G.g = [0, 1, 2].map((k) => median(G.buf.map((x) => x[k]))); }
+      // my own guard, the one the boxer's guard stands for: learnt over the first second of quiet after
+      // calibrating, then kept (so a guard that drops later shows as dropping)
+      if (!G.anchor && G.buf.length >= 30) G.anchor = G.g.slice();
+      out.guard[s] = mul(G.anchor || G.g, C);
       // how far forward of (or, covering up, back from) the guard: a soft dead zone so a guard that breathes
       // stays still, but every real reach comes through whole
       const fz = (W[2] - G.g[2]) * C;
@@ -524,8 +550,37 @@ export class MoveAnalyser {
     out.hipYaw = f.hipsOk && B.hipYaw !== null ? wrapA(f.hipYaw - B.hipYaw) : out.yaw * 0.6;
     const head = this.eur.head.f(sub(f.head3, f.sh3), dt);
     out.head = mul(sub(head, B.headSh), C);
-    // crouch: shoulders dropping toward the hips = knees bending (or bending at the waist)
-    out.crouch = f.hipsOk ? clamp((B.torsoLen - f.torso / f.s) * C, -6, 30) : 0;
+    // the trunk (radians, from my guard): side bend (+ = towards my left) and forward lean (+ = forward),
+    // and the neck (cm, + = head forward of the shoulders past what the lean explains). Without the hips in the picture the side bend comes from the roll of my shoulders (a body bent to my
+    // left drops my left shoulder), but only while both fists are home: behind a punch the roll is the
+    // shoulder lifting to cover the chin, not the body bending.
+    const quietArms = this.arm.l.state === 'idle' && this.arm.r.state === 'idle';
+    const roll = wrapA(f.roll - B.roll);
+    let tilt;
+    if (f.side !== null && B.side !== null) tilt = wrapA(f.side - B.side);
+    // (a turned body shows its shoulders shortened across the picture, which steepens their roll)
+    else tilt = quietArms ? -Math.atan(Math.tan(roll) * Math.max(0.3, Math.cos(f.shYaw))) : (prev ? this.tiltRaw ?? 0 : 0);
+    this.tiltRaw = tilt;
+    // (the tracker's depth reads about three quarters of a real lean, or of any depth)
+    const leanRaw = f.fl !== null && B.fl !== null ? wrapA(f.fl - B.fl) : null;
+    const nz = ((f.neckZ - B.neckZ) * C - 20 * Math.sin(leanRaw || 0)) * 1.2;
+    // All three are filtered together (in units like cm: 0.1 rad = 3), so a real slip, duck or pull, which
+    // moves them fast, comes through whole and at once while the tracker's slow wander is held still, and a
+    // soft dead zone keeps a still guard from swaying.
+    const tf = this.eur.trunk || (this.eur.trunk = new Euro(0.5, 0.12));
+    if (!prev) tf.reset();
+    const [tF, lF, nF] = tf.f([tilt * 30, leanRaw !== null ? leanRaw * 1.2 * 30 : 0, nz], dt);
+    out.bodyTilt = clamp(softZone(tF / 30, 0.03), -0.6, 0.6);
+    out.bodyLean = leanRaw !== null ? clamp(softZone(lF / 30, 0.06), -0.5, 0.7) : null;
+    out.neckZ = clamp(softZone(nF, 3), -14, 10);
+    // crouch (cm): knees bending drop my shoulders in the picture, as metres at my distance (the part a
+    // lean or a side bend explains is the trunk's, not the knees'). Before the hips are in the picture,
+    // the trunk shortening towards them.
+    const spine = clamp(B.torsoLen, 0.35, 0.7);
+    const bendDrop = spine * (1 - Math.cos(out.bodyLean || 0) * Math.cos(out.bodyTilt));
+    const drop = (B.shY - f.sh3[1] - bendDrop) * C;
+    const shrink = f.hipsOk ? (B.torsoLen - f.torso / f.s) * C : 0;
+    out.crouch = clamp(Math.abs(drop) < 2.5 ? Math.max(0, shrink) : Math.max(drop, shrink), -6, 30);
     if (this.mode === 'full' && f.anklesOk && B.feet) {
       const W = f.w, am = mid3(W.la, W.ra);
       const my = (a) => [a[0] * C, -a[1] * C, -a[2] * C];

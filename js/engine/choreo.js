@@ -18,9 +18,9 @@ const HOOK_RANGE = +(globalThis.HOOK_RANGE ?? 104), HOOK_SIDE = +(globalThis.HOO
 const ROLL_RANGE = 108; // (his right hook, from the back shoulder, needs 10 cm more)
 
 export const PACES = {
-  slow: { gap: 0.46, step: 0.55, lead: 0.8, counterLead: 0.38, repGap: [1.6, 2.2] },
-  medium: { gap: 0.32, step: 0.4, lead: 0.6, counterLead: 0.26, repGap: [1.1, 1.7] },
-  fast: { gap: 0.24, step: 0.28, lead: 0.45, counterLead: 0.18, repGap: [0.7, 1.1] },
+  slow: { gap: 0.4, step: 0.48, lead: 0.68, counterLead: 0.32, repGap: [1.35, 1.9] },
+  medium: { gap: 0.27, step: 0.34, lead: 0.5, counterLead: 0.22, repGap: [0.9, 1.4] },
+  fast: { gap: 0.21, step: 0.25, lead: 0.4, counterLead: 0.16, repGap: [0.6, 0.95] },
 };
 
 export function mirrorPose(p) {
@@ -135,12 +135,15 @@ function myMoveTarget(sc, move, root, t) {
     case 'l-step': shift(-24, 34); r.rot += 0.45; break;
     case 'l-step right': shift(-24, -34); r.rot -= 0.45; break;
     case 'step around': shift(12, 26); r.rot += 0.75; break;
-    case 'pivot left': case 'pivot right': case 'pivot 90': {
+    case 'pivot left': case 'pivot right': case 'pivot 90': case 'pivot 90 right': case 'check pivot': {
       const J = jointsAt(sc.me, t);
-      // turn on the ball of the lead foot: the heel swings, the ball stays put
+      // turn on the ball of the lead foot: the heel swings, the ball stays put. Pivot left (the usual one,
+      // orthodox) turns me anticlockwise: the rear foot swings out to the right and I end up outside his
+      // lead foot. The check hook turns the other way, clockwise, ~65°: the rear foot swings round behind me
+      // to the left, so I leave his line to my left as the hook lands and he carries on past my right side.
       const an = sc.switched ? J.rAnk : J.lAnk, toe = sc.switched ? J.rToe : J.lToe;
       const foot = [an[0] + (toe[0] - an[0]) * 0.72, 0, an[2] + (toe[2] - an[2]) * 0.72];
-      const d = move === 'pivot right' ? -1.0 : move === 'pivot 90' ? Math.PI / 2 : 1.15;
+      const d = { 'pivot right': -1.0, 'pivot 90': Math.PI / 2, 'pivot 90 right': -Math.PI / 2, 'check pivot': -1.15 }[move] ?? 1.15;
       pivotAbout(foot, d);
       break;
     }
@@ -160,7 +163,7 @@ function myMoveTarget(sc, move, root, t) {
 }
 
 const MOVE_DUR = {
-  'step back': 0.36, 'step in': 0.36, 'pivot left': 0.42, 'pivot right': 0.42, 'pivot 90': 0.5, 'l-step': 0.6, 'l-step right': 0.6,
+  'step back': 0.36, 'step in': 0.36, 'pivot left': 0.42, 'pivot right': 0.42, 'pivot 90': 0.5, 'pivot 90 right': 0.5, 'check pivot': 0.42, 'l-step': 0.6, 'l-step right': 0.6,
   'side-step left': 0.4, 'side-step right': 0.4, 'step off left': 0.42, 'step off right': 0.42, 'switch step': 0.32,
   'bounce in': 0.34, 'bounce out': 0.34, 'step across left': 0.55, 'step across right': 0.55, 'step left': 0.32, 'step right': 0.32, 'step around': 0.48,
 };
@@ -203,6 +206,8 @@ function padWrist(sc, hand, orient, t) {
   const n = mittNormal(orient, hand[0], J, cs.root.rot);
   return { wrist: v.add(mitt, v.mul(n, MITT_FACE - PAD_GIVE + GLOVE_REACH)), n };
 }
+// which of my hands (local joint name) throws a punch
+function myHandKey(p, switched) { return (['1', '3', '5'].includes(p[0]) !== !!switched) ? 'lHand' : 'rHand'; }
 // a world direction in an actor's local frame
 function dirToLocal(root, d) {
   const c = Math.cos(root.rot), s = Math.sin(root.rot);
@@ -219,6 +224,9 @@ function padImpact(sc, hand, n, tLand, punch) {
 // Schedule one repetition of a beat list starting at t0. Returns the end time.
 // Drill tempo (the 0.5x-2x speed selector): scales the gaps between punches and steps, not the punches
 // themselves, so a 2x drill is a faster feed, never a cartoon.
+// when the last root move scheduled on a track ends
+function moveEnd(tr) { let e = -1; for (const r of tr.roots) e = Math.max(e, r.t0 + r.dur); return e; }
+
 export function paceAt(pace, speed = 1) {
   const base = PACES[pace || 'medium'] || PACES.medium;
   const k = 1 / Math.max(0.5, Math.min(2, speed || 1));
@@ -244,6 +252,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
   let quickNext = false;
   let stepCallIdx = -1;
   let followEnd = -1; // when the holder has finished turning to my new angle
+  // when each of his mitts last took a punch: the same mitt can't go to its next spot before that one lands
+  const mittLand = { lh: -1, rh: -1 };
 
   const comboOfStep = (idx) => beats.filter((x) => x.step === idx && x.type === 'hit').map((x) => x.punch);
   // Pads up: he brings both mitts up to ready as he calls it (that's the boxer's cue), holds them there through
@@ -290,18 +300,26 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       // the holder works the range: in for hooks and uppercuts, back out for straight shots
       const close = isHook(b.punch) || isUpper(b.punch);
       if (close !== !!sc.coachIn) {
-        const ts = Math.max(tLight - 0.34, lastLand + 0.05);
+        // (never over the top of a step he's still making)
+        const ts = Math.max(tLight - 0.34, lastLand + 0.05, moveEnd(coach));
+        if (ts + 0.3 > tLand) { tLand = ts + 0.3; tLight = Math.min(tLight, tLand - 0.22); }
         const cr = coach.rootAt(ts);
         const cf = fwdOf(cr.rot);
         const dd = close ? CLOSE_STEP : -CLOSE_STEP;
         coach.moveRoot(ts, 0.26, { x: cr.x + cf[0] * dd, z: cr.z + cf[1] * dd, rot: cr.rot }, { lift: 5 });
         sc.coachIn = close;
       }
-      // coach presents the mitt
-      coach.add({ t0: tLight - 0.15, rise: 0.15, hold: tLand + 0.06 - tLight, fall: 0.2, pose: presentPose(b.punch, switched), ease: 'smooth', tag: 'present' });
+      // coach presents the mitt. The same mitt twice running (a 3b-3, a 2-2b, a double jab): he moves it to
+      // the new spot and turns it only once the last punch has landed on it (~0.2 s to get there), never before
+      const prevOnMitt = mittLand[info.hand];
+      if (prevOnMitt > 0 && tLand < prevOnMitt + 0.24) { tLand = prevOnMitt + 0.24; tLight = Math.min(tLight, tLand - 0.2); }
+      const tShow = Math.max(tLight - 0.15, prevOnMitt + 0.03);
+      const riseShow = Math.max(0.08, Math.min(0.15, tLand - 0.06 - tShow));
+      coach.add({ t0: tShow, rise: riseShow, hold: Math.max(0, tLand + 0.06 - tShow - riseShow), fall: 0.2, pose: presentPose(b.punch, switched), ease: 'smooth', tag: 'present' });
       coach.add({ t0: tLand - 0.07, rise: 0.07, hold: 0, fall: 0.12, add: { [info.hand]: [0, 0, 5] }, tag: 'meet' });
+      mittLand[info.hand] = tLand;
       const side = info.hand[0];
-      coach.addFx(tLight - 0.15, tLand + 0.3, side + 'Mitt', info.orient);
+      coach.addFx(tShow, tLand + 0.3, side + 'Mitt', info.orient);
       coach.addFx(tLight, tLand + 0.1, side + 'Glow', true);
       if (!labelsOff) coach.addFx(tLight, tLand + 0.1, side + 'Label', b.punch.toUpperCase());
       coach.addFx(tLand, tLand + 0.09, side + 'Pop', true);
@@ -322,17 +340,34 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: tLand - 0.18, b: tLand - 0.18 + dur, t0: tLand - 0.3, t1: tLand + 0.9, label: 'FEET' });
       }
       // my punch
-      const pw = padWrist(sc, info.hand, info.orient, tLand);
-      const cp = pw.wrist;
+      let pw = padWrist(sc, info.hand, info.orient, tLand);
+      let cp = pw.wrist;
       const myRootAtLand = me.rootAt(tLand);
       let local = worldToLocal(myRootAtLand, cp);
       const g = myGuardPose(sc);
-      let pp;
-      if (switched) {
-        const og = mirrorPose(g);
-        pp = punchPose(og, b.punch, [-local[0], local[1], local[2]]);
-        pp = { pose: mirrorPartial(pp.pose), arc: pp.arc ? mirrorPartial(pp.arc) : null };
-      } else pp = punchPose(g, b.punch, local);
+      const aim = () => {
+        if (!switched) return punchPose(g, b.punch, local);
+        const q = punchPose(mirrorPose(g), b.punch, [-local[0], local[1], local[2]]);
+        return { pose: mirrorPartial(q.pose), arc: q.arc ? mirrorPartial(q.arc) : null };
+      };
+      let pp = aim();
+      // A real pad man sets the mitt where the punch lands at full stretch: when my arm can't get there (the
+      // back hand from a bladed stance, a punch straight after a step), he reaches it in to meet it.
+      {
+        const reached = localJoints({ ...(switched ? mirrorPose(g) : g), ...pp.pose })[myHandKey(b.punch, switched)];
+        const short = Math.hypot(reached[0] - local[0], reached[1] - local[1], reached[2] - local[2]);
+        if (short > 1.5) {
+          const toMe = v.sub(toWorld({ x: reached }, myRootAtLand).x, cp);
+          const k = Math.min(1, 14 / short);
+          const cr = coach.rootAt(tLand);
+          const off = dirToLocal(cr, v.mul(toMe, k));
+          coach.add({ t0: tShow, rise: riseShow, hold: Math.max(0, tLand + 0.06 - tShow - riseShow), fall: 0.2, add: { [info.hand]: off }, ease: 'smooth', tag: 'reach' });
+          pw = padWrist(sc, info.hand, info.orient, tLand);
+          cp = pw.wrist;
+          local = worldToLocal(myRootAtLand, cp);
+          pp = aim();
+        }
+      }
       const rise = isHook(b.punch) || isUpper(b.punch) ? 0.17 : 0.13;
       const myHand = (['1', '3', '5'].includes(b.punch[0]) !== switched) ? 'l' : 'r';
       if (!ghost) {
@@ -468,7 +503,10 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       const late = rolling ? strike * 0.1 : 0;
       const windDur = Math.max(0.06, Math.min(0.14, tImpact - strike - tStart));
       coach.add({ t0: tStart, rise: windDur, hold: Math.max(0, tImpact - strike - tStart - windDur), fall: strike, pose: coachWindPose(b.punch), ease: 'smooth', tag: 'wind' });
-      coach.add({ t0: tImpact - strike + late, rise: strike, hold: rolling ? 0.03 : 0.06, fall: rolling ? 0.3 : 0.24, pose: ap.pose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
+      // (on a counter at the same time, the other mitt isn't in his guard: it's held out for my punch)
+      let atkPose = ap.pose;
+      if (b.type === 'sim') { const fh = ap.hand === 'lh' ? 'rh' : 'lh'; atkPose = { ...ap.pose }; delete atkPose[fh]; delete atkPose[fh === 'rh' ? 'rElb' : 'lElb']; }
+      coach.add({ t0: tImpact - strike + late, rise: strike, hold: rolling ? 0.03 : 0.06, fall: rolling ? 0.3 : 0.24, pose: atkPose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
       const side = ap.hand[0];
       // the red warning on his mitt can be switched off in Settings: then you read his shoulders and hands
       if (!opts.noRed) {
@@ -476,7 +514,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         coach.addFx(tStart, tImpact + 0.08, side + 'Glow', true);
       }
       coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Mitt', 0);
-      coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Atk', true); // his punch on its way (and back)
+      coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Atk', b.punch); // his punch on its way (and back)
       sound(sc, tImpact - 0.11, 'whoosh');
       const d = b.defence;
       const g = myGuardPose(sc);
@@ -531,31 +569,51 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
         if (!chainedNext) {
           if (!(d && d.startsWith('roll out'))) {
+            // ...or only back to hooking range when my answer is a hook or an uppercut
+            const nextClose = next && next.type === 'hit' && (isHook(next.punch) || isUpper(next.punch));
+            const back = nextClose ? Math.max(0, sc.rollIn - CLOSE_STEP) : sc.rollIn;
             const ts = tImpact + 0.12;
             const cr = coach.rootAt(ts);
             const cf = fwdOf(cr.rot);
-            coach.moveRoot(ts, 0.3, { x: cr.x - cf[0] * sc.rollIn, z: cr.z - cf[1] * sc.rollIn, rot: cr.rot }, { lift: 5 });
+            if (back > 1) coach.moveRoot(ts, 0.3, { x: cr.x - cf[0] * back, z: cr.z - cf[1] * back, rot: cr.rot }, { lift: 5 });
+            sc.coachIn = nextClose;
           }
           sc.rollIn = 0;
         }
       }
       if (arrows) sc.arrows.push({ kind: 'attack', actor: 'coach', joint: ap.hand === 'lh' ? 'lHand' : 'rHand', a: tImpact - strike, b: tImpact, t0: tImpact - strike, t1: tImpact + 0.35, label: '' });
       if (b.type === 'sim') {
-        // my simultaneous punch lands on his free mitt held at his face
+        // my simultaneous punch lands on his free mitt. If it's the mitt that normally takes that punch, he
+        // shows it the usual way; if that one is out on his own punch, the other takes it where my punch lands,
+        // facing it: for a check hook or slip-hook off his jab, his right mitt at his right cheek, turned out
+        // toward me as I come round.
         const freeHand = ap.hand === 'lh' ? 'rh' : 'lh';
-        const ppos = freeHand === 'rh' ? [-14, 146, 34] : [11, 146, 34];
-        coach.add({ t0: tStart, rise: 0.12, hold: tImpact - tStart, fall: 0.2, pose: { [freeHand]: ppos }, ease: 'smooth', tag: 'present' });
+        const std = presentInfo(b.mine, !!sc.switched);
+        let ppos, mo;
+        if (std.hand === freeHand) { ppos = std.pos; mo = std.orient; }
+        else if (isUpper(b.mine)) { ppos = [freeHand === 'rh' ? -5 : 5, 131, 50]; mo = 2; }
+        else if (isBody(b.mine)) { ppos = [freeHand === 'rh' ? -12 : 12, 113, 42]; mo = isHook(b.mine) ? 3 : 4; }
+        else if (isHook(b.mine)) { ppos = [freeHand === 'rh' ? -13 : 13, 144, 37]; mo = 5; }
+        else { ppos = freeHand === 'rh' ? [-14, 146, 34] : [11, 146, 34]; mo = 0; }
+        const shown = { t0: tStart, rise: 0.12, hold: tImpact - tStart, fall: 0.2 };
+        coach.add({ ...shown, pose: { [freeHand]: ppos }, ease: 'smooth', tag: 'present' });
         const fs = freeHand[0];
         coach.addFx(tStart, tImpact + 0.1, fs + 'Glow', true);
         if (!labelsOff) coach.addFx(tStart, tImpact + 0.1, fs + 'Label', b.mine.toUpperCase());
         coach.addFx(tImpact, tImpact + 0.09, fs + 'Pop', true);
-        coach.addFx(tStart, tImpact + 0.3, fs + 'Mitt', 0);
-        const pws = padWrist(sc, freeHand, 0, tImpact);
-        const local = worldToLocal(me.rootAt(tImpact), pws.wrist);
+        coach.addFx(tStart, tImpact + 0.3, fs + 'Mitt', mo);
+        const pws = padWrist(sc, freeHand, mo, tImpact);
+        const myR = me.rootAt(tImpact);
+        const local = worldToLocal(myR, pws.wrist);
         const pp = punchPose(g, b.mine, local);
         const rise = 0.15;
         if (!ghost) {
           me.add({ t0: tImpact - rise, rise, hold: 0.05, fall: 0.2, pose: pp.pose, arc: pp.arc, tag: 'punch', strike: ['1', '3', '5'].includes(b.mine[0]) ? 'lh' : 'rh' });
+          // he reaches the mitt in to meet it at full stretch, as for any punch (my slip or dip at the same
+          // moment takes the shoulder it comes from away)
+          const H = toWorld(localJoints(me.poseAt(tImpact).pose), myR)[myHandKey(b.mine, false)];
+          const short = Math.hypot(H[0] - pws.wrist[0], H[1] - pws.wrist[1], H[2] - pws.wrist[2]);
+          if (short > 1.5) coach.add({ ...shown, add: { [freeHand]: dirToLocal(coach.rootAt(tImpact), v.mul(v.sub(H, pws.wrist), Math.min(1, 14 / short))) }, ease: 'smooth', tag: 'reach' });
           padImpact(sc, freeHand, pws.n, tImpact, b.mine);
           const myHand = ['1', '3', '5'].includes(b.mine[0]) ? 'l' : 'r';
           sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, hold: 0.04, fall: 0.18 });

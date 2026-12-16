@@ -229,6 +229,7 @@ export class SimBoxer {
     for (const [k, v] of Object.entries(P)) if (Array.isArray(v) && v.length === 3 && typeof v[0] === 'number') room[k] = R(v);
     room.headFwd = rotY(hR([0, 0, 1]), ryaw);
     room.root = { x: rx, z: rz, yaw: ryaw };
+    room.trunk = { tilt, lean, crouch }; // radians, radians, metres (+ = my left, forward, down)
     return room;
   }
 

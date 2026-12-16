@@ -20,13 +20,27 @@ export function puppetPose(guard, live, { southpaw = false } = {}) {
   // torso and hips turn exactly as mine do (from my calibrated guard)
   p.yaw = clamp(guard.yaw + live.yaw * sx, -0.6, 1.5);
   p.hipYaw = clamp(guard.hipYaw + live.hipYaw * sx, -0.5, 1.3);
-  // head movement: slips tilt the spine, ducks bend the knees and fold forward, pulls lean back
-  const hx = live.head[0] * sx * k, hy = live.head[1] * k, hz = live.head[2] * k;
-  p.tilt = clamp((guard.tilt || 0) + hx / 55, -0.5, 0.5);
+  // the trunk and the head. My spine bends his (side bend from a slip or a roll, a lean forward into a duck
+  // or back on a pull), my knees bend his, my shoulders lift his; my head moving past where my trunk
+  // carries it (the neck) moves his head on his neck. With no trunk measured (hips out of the picture,
+  // an older analyser) the head alone steers the spine, as before.
+  const hx = live.head[0] * sx * k, hy = live.head[1] * k;
   const down = clamp(-hy, 0, 45), up = clamp(hy, 0, 20);
   const crouch = clamp((live.crouch || 0) * k, -6, 32);
-  p.hip = [guard.hip[0] + hx * 0.12, guard.hip[1] - Math.max(crouch, down * 0.55), guard.hip[2]];
-  p.lean = clamp(guard.lean + down * 0.006 - up * 0.01 + hz * 0.007, -0.4, 0.65);
+  const trunk = typeof live.bodyTilt === 'number';
+  if (trunk) {
+    const bt = clamp(live.bodyTilt * sx, -0.55, 0.55);
+    p.tilt = clamp((guard.tilt || 0) + bt, -0.6, 0.6);
+    p.lean = clamp(guard.lean + (typeof live.bodyLean === 'number' ? live.bodyLean : down * 0.006 - up * 0.01), -0.45, 0.7);
+    // the neck: what my head did beyond the bend (the head sits ~20 cm above the middle of the shoulders)
+    const nx = clamp(hx - 20 * Math.sin(bt), -10, 10), ny = clamp(hy, -10, 4);
+    const gh = guard.head || [0, 0, 0];
+    p.head = [gh[0] + nx, gh[1] + ny, gh[2] + clamp((live.neckZ || 0) * k, -12, 8)];
+  } else {
+    p.tilt = clamp((guard.tilt || 0) + hx / 55, -0.5, 0.5);
+    p.lean = clamp(guard.lean + down * 0.006 - up * 0.01, -0.4, 0.65);
+  }
+  p.hip = [guard.hip[0] + hx * 0.12, guard.hip[1] - Math.max(crouch, trunk ? 0 : down * 0.55), guard.hip[2]];
   // full body: my feet and my weight over them
   if (live.feet) {
     const F = live.feet;
@@ -43,10 +57,13 @@ export function puppetPose(guard, live, { southpaw = false } = {}) {
   const hand = (key, side) => {
     const h = live.hand[side] || [0, 0, 0];
     const g = guard[key];
-    // left/right and up/down straight from my body; forward from how far my wrist has moved, so the
-    // guard depth stays his and a punch reaches as far as mine did
-    const x = shM[0] + h[0] * sx * k;
-    const y = shM[1] + h[1] * k;
+    // left/right and up/down: how far my hand is from my own guard, from his guard (my guard IS his guard,
+    // whatever height I hold mine at), carried with his shoulders when my body moves; without a learnt
+    // guard yet, straight from my body. Forward from how far my wrist has moved, so the guard depth stays
+    // his and a punch reaches as far as mine did
+    const hg = live.guard && live.guard[side];
+    const x = hg ? g[0] + (shM[0] - g0[0]) + (h[0] - hg[0]) * sx * k : shM[0] + h[0] * sx * k;
+    const y = hg ? g[1] + (shM[1] - g0[1]) + (h[1] - hg[1]) * k : shM[1] + h[1] * k;
     // forward/back from the guard as measured (a dead zone keeps a breathing guard still; covering up pulls
     // the gloves back to the face). Never a guess from how straight the arm looks: that flickers.
     const fwdP = (live.fwd ? live.fwd[side] || 0 : Math.max(live.handZ[side] || 0, (live.ext[side] || 0) * 46)) * k;
@@ -59,6 +76,9 @@ export function puppetPose(guard, live, { southpaw = false } = {}) {
   p.lElb = clamp(Math.max(guard.lElb || 0, (live.elbowUp[lead] || 0) * 0.95), 0, 1);
   p.rElb = clamp(Math.max(guard.rElb || 0, (live.elbowUp[rear] || 0) * 0.95), 0, 1);
   const eL = live.ext[lead] || 0, eR = live.ext[rear] || 0;
+  // the punching shoulder lifts to cover the chin (as in his own punches: 3 cm on a straight, 4 on a hook)
+  p.lSh = Math.min(10, (guard.lSh || 0) + Math.max(eL * 3, p.lElb * 4));
+  p.rSh = Math.min(10, (guard.rSh || 0) + Math.max(eR * 3, p.rElb * 4));
   p.lRoll = guard.lRoll + (1.45 - guard.lRoll) * eL;
   p.rRoll = guard.rRoll + (1.45 - guard.rRoll) * eR;
   const r = live.root || [0, 0];
@@ -76,8 +96,9 @@ export function offsetRoot(root, off) {
 // screen draws 60: without this the boxer moves in little steps. Each part eases toward its latest target
 // with a time constant that shrinks as the gap grows, so a still guard is calm and a punch still arrives
 // within a frame or two.
-const VEC = ['lh', 'rh', 'hip', 'lf', 'rf'];
+const VEC = ['lh', 'rh', 'hip', 'lf', 'rf', 'head'];
 const SCAL = ['yaw', 'hipYaw', 'tilt', 'lean', 'lElb', 'rElb', 'lRoll', 'rRoll'];
+const CM = ['lSh', 'rSh'];
 export class PoseSmoother {
   constructor({ tau = 0.06, gap = 8 } = {}) { Object.assign(this, { tau, gap }); this.p = null; this.root = null; this.t = null; }
   reset() { this.p = null; this.root = null; this.t = null; }
@@ -100,6 +121,11 @@ export class PoseSmoother {
       const a = this.p[k], b = r.pose[k];
       if (typeof a !== 'number' || typeof b !== 'number') continue;
       out[k] = a + (b - a) * ease(Math.abs(b - a) * 40); // 0.1 rad counts like 4 cm
+    }
+    for (const k of CM) {
+      const a = this.p[k], b = r.pose[k];
+      if (typeof a !== 'number' || typeof b !== 'number') continue;
+      out[k] = a + (b - a) * ease(Math.abs(b - a));
     }
     let root = r.root;
     if (root && this.root) {

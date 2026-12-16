@@ -777,6 +777,13 @@ export function viewSettings() {
   el.append(h('div', { class: 'field' }, h('label', null, 'Camera tracking: what it follows', tbNote),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, tbBtn('upper', 'Upper body'), tbBtn('full', 'Full body'))));
   el.append(toggle('liveFixes', 'Live corrections', 'Camera tracking: after each combination the coach calls the one thing to fix, or says when it was clean'));
+  // how the last camera session ran on this phone: if it felt slow, a screenshot of this says why
+  const cs = s.camStats;
+  if (cs && cs.fps) {
+    const tr = `tracker ${cs.rate}/s (${cs.model}, ${cs.gpu === 'page' ? 'on page' : cs.gpu ? 'GPU' : 'CPU'}, ${cs.ms} ms a frame${cs.cam ? ', camera ' + cs.cam : ''})`;
+    el.append(h('div', { class: 'field' }, h('label', null, 'Last camera session'),
+      h('small', { class: 'cam-stats' }, `${cs.date}: 3D picture ${cs.fps} fps (screen ${cs.hz} Hz, quality step ${cs.q}) · ${tr}. Under 40 fps feels laggy: Low Power Mode caps a phone at 30.`)));
+  }
   // TV: the phone stands back and tracks you, its screen is mirrored to the TV, and you never touch it
   const tvB = h('button', { class: 'switch' + (s.tvMirror ? ' on' : ''), role: 'switch', 'aria-checked': String(!!s.tvMirror), 'aria-label': 'Phone tracks me, TV shows the fight',
     onclick: () => {

@@ -24,14 +24,14 @@ export const DEFENCES = [
   'block', 'shoulder roll', 'elbow', 'shell', 'dip', 'lean right', 'lean left', 'forearm',
   // movement used as defence
   'step back', 'pivot left', 'pivot right', 'step off left', 'step off right',
-  'side-step left', 'side-step right', 'l-step', 'l-step right',
+  'side-step left', 'side-step right', 'l-step', 'l-step right', 'check pivot',
 ];
 
 export const MOVES = [
   'step back', 'step in', 'pivot left', 'pivot right', 'l-step', 'l-step right',
   'side-step left', 'side-step right', 'step off left', 'step off right', 'switch step',
   'bounce in', 'bounce out', 'step across left', 'step across right', 'step left', 'step right',
-  'step around', 'pivot 90',
+  'step around', 'pivot 90', 'pivot 90 right', 'check pivot',
 ];
 
 export const COACH_ACTIONS = ['shell up', 'lateral left', 'lateral right', 'to ropes', 'retreat', 'advance'];
@@ -43,9 +43,9 @@ export const RHYTHMS = ['slow', 'fast', 'pause', 'bounce', 'break'];
 // Allowed defences for each kind of incoming punch (orthodox vs orthodox, my point of view).
 export const ALLOWED_DEFENCE = {
   1: ['catch', 'parry', 'slip right', 'slip left', 'pull', 'step back', 'dip', 'block', 'shoulder roll', 'lean right', 'shell',
-      'pivot left', 'pivot right', 'step off left', 'step off right', 'side-step left', 'side-step right', 'l-step', 'l-step right'],
+      'pivot left', 'pivot right', 'step off left', 'step off right', 'side-step left', 'side-step right', 'l-step', 'l-step right', 'check pivot'],
   2: ['block', 'shoulder roll', 'slip left', 'slip right', 'pull', 'step back', 'parry', 'catch', 'shell', 'roll', 'roll left', 'roll right', 'roll out left', 'roll out right',
-      'pivot left', 'pivot right', 'step off left', 'step off right', 'side-step left', 'side-step right', 'l-step', 'l-step right'],
+      'pivot left', 'pivot right', 'step off left', 'step off right', 'side-step left', 'side-step right', 'l-step', 'l-step right', 'check pivot'],
   3: ['block', 'catch', 'roll', 'roll left', 'roll out left', 'pull', 'step back', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'l-step'],
   4: ['block', 'roll', 'roll right', 'roll out right', 'shoulder roll', 'pull', 'step back', 'shell', 'pivot left', 'pivot right', 'step off left', 'step off right', 'l-step'],
   5: ['forearm', 'catch', 'block', 'pull', 'step back', 'shell', 'parry'],
@@ -119,8 +119,12 @@ function canonMove(word) {
   const w = word.trim();
   if (/^step back/.test(w) || /^step out/.test(w)) return 'step back';
   if (/^step in/.test(w)) return 'step in';
+  // the check hook's turn: on the lead foot the other way, clockwise, so the rear foot swings round behind
+  // you to the left and you leave his line to your left as the hook lands
+  if (/^check (pivot|turn)/.test(w)) return 'check pivot';
   if (/^pivot (out|left)/.test(w) || w === 'pivot') return 'pivot left';
   if (/^pivot right/.test(w)) return 'pivot right';
+  if (/^pivot 90 right/.test(w)) return 'pivot 90 right';
   if (/^pivot 90/.test(w)) return 'pivot 90';
   if (/^l-step right/.test(w)) return 'l-step right';
   if (/^l-step/.test(w)) return 'l-step';
@@ -254,7 +258,7 @@ const SIM_NAMES = {
   'slip right|1': 'SLIP-JAB', 'slip left|1': 'INSIDE SLIP-JAB', 'parry|1': 'PARRY-JAB', 'catch|1': 'CATCH-JAB',
   'dip|1b': 'DIP-JAB', 'step back|1': 'STEP-BACK JAB', 'slip left|2': 'CROSS-COUNTER',
   'slip right|2': 'SLIP-CROSS', 'lean right|5': 'LEAN-UPPERCUT', 'pull|2': 'PULL-COUNTER',
-  'shoulder roll|2': 'ROLL-FIRE', 'roll|3': 'ROLL-HOOK', 'slip right|3': 'SLIP-HOOK',
+  'shoulder roll|2': 'ROLL-FIRE', 'roll|3': 'ROLL-HOOK', 'slip right|3': 'SLIP-HOOK', 'check pivot|3': 'CHECK HOOK',
 };
 
 export function simName(defence, mine) {
@@ -439,12 +443,12 @@ export const DEF_CALL = {
   shell: 'SHELL UP', dip: 'DIP', 'lean right': 'LEAN', 'lean left': 'LEAN', forearm: 'FOREARM',
   'step back': 'STEP BACK', 'pivot left': 'PIVOT', 'pivot right': 'PIVOT RIGHT', 'step off left': 'STEP OFF',
   'step off right': 'STEP OFF RIGHT', 'side-step left': 'SIDE-STEP LEFT', 'side-step right': 'SIDE-STEP RIGHT',
-  'l-step': 'L-STEP', 'l-step right': 'L-STEP RIGHT',
+  'l-step': 'L-STEP', 'l-step right': 'L-STEP RIGHT', 'check pivot': 'CHECK HOOK',
 };
 export function defenceCall(d) { return DEF_CALL[d] || String(d).toUpperCase(); }
 
 export const MOVE_CALL = {
-  'step back': 'STEP BACK', 'step in': 'STEP IN', 'pivot left': 'PIVOT', 'pivot right': 'PIVOT RIGHT', 'pivot 90': 'PIVOT 90',
+  'step back': 'STEP BACK', 'step in': 'STEP IN', 'pivot left': 'PIVOT', 'pivot right': 'PIVOT RIGHT', 'pivot 90': 'PIVOT 90', 'pivot 90 right': 'PIVOT 90 RIGHT', 'check pivot': 'CHECK HOOK',
   'l-step': 'L-STEP', 'l-step right': 'L-STEP RIGHT', 'side-step left': 'SIDE-STEP LEFT', 'side-step right': 'SIDE-STEP RIGHT',
   'step off left': 'STEP OFF 45', 'step off right': 'STEP OFF 45 RIGHT', 'switch step': 'SWITCH', 'bounce in': 'BOUNCE IN',
   'bounce out': 'BOUNCE OUT', 'step across left': 'CUT HIM OFF', 'step across right': 'CUT HIM OFF', 'step left': 'STEP LEFT',

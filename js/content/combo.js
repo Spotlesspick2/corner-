@@ -2,6 +2,7 @@
 //   "1 2 shoulder roll 2"            → "1-2 → C: 2 → shoulder roll → 2"   (Philly shell)
 //   "jab cross slip left hook"       → "1-2 → C: 2 → slip left → 3"
 //   "one two, pivot, three two"      → "1-2 → pivot left → 3-2"
+//   "he jabs, check hook, two"       → "C: lunging 1 → check pivot + 3 → 2"
 // When you name a defence without saying what he throws, the coach throws the punch that
 // defence is really used against (realism rule), e.g. a shoulder roll is for his right hand.
 import { parseSequence, ALLOWED_DEFENCE, mirrorText } from '../core/notation.js';
@@ -19,9 +20,9 @@ const PHRASES = [
   // coach / his punches
   [/^(?:c:|coach:?|he throws|his|he|opponent throws|they throw)$/, { kind: 'coach' }],
   // punches by name
-  [/^(?:straight right|right straight|right hand|rear straight|cross)$/, { kind: 'punch', p: '2' }],
-  [/^(?:jab|left jab|lead jab)$/, { kind: 'punch', p: '1' }],
-  [/^(?:lead hook|left hook|hook)$/, { kind: 'punch', p: '3' }],
+  [/^(?:straight right|right straight|right hand|rear straight|cross|crosses)$/, { kind: 'punch', p: '2' }],
+  [/^(?:jab|jabs|left jab|lead jab)$/, { kind: 'punch', p: '1' }],
+  [/^(?:lead hook|left hook|hook|hooks)$/, { kind: 'punch', p: '3' }],
   [/^(?:rear hook|right hook)$/, { kind: 'punch', p: '4' }],
   [/^(?:lead uppercut|left uppercut|lead upper|left upper)$/, { kind: 'punch', p: '5' }],
   [/^(?:rear uppercut|right uppercut|rear upper|right upper|uppercut|upper)$/, { kind: 'punch', p: '6' }],
@@ -43,6 +44,9 @@ const PHRASES = [
   [/^(?:shell up|shell)$/, { kind: 'def', d: 'shell' }],
   [/^(?:dip)$/, { kind: 'def', d: 'dip' }],
   [/^(?:lean right|lean)$/, { kind: 'def', d: 'lean right' }],
+  // the check hook: the hook thrown as he rushes in, turning right on the lead foot (rear foot round behind
+  // to the left) so he carries on past
+  [/^(?:check hook|check-hook|check pivot)$/, { kind: 'check' }],
   // footwork
   [/^(?:pivot left|pivot)$/, { kind: 'move', m: 'pivot left' }],
   [/^(?:pivot right)$/, { kind: 'move', m: 'pivot right' }],
@@ -128,6 +132,7 @@ export function comboToNotation(text, { guard: defGuard = 'high', southpaw = fal
     coachNext = false;
     if (t.kind === 'def') steps.push({ kind: 'def', d: t.d });
     else if (t.kind === 'move') steps.push({ kind: 'move', m: t.m });
+    else if (t.kind === 'check') steps.push({ kind: 'check' });
     else if (t.kind === 'feint') steps.push({ kind: 'feint', f: t.f });
   }
   flush();
@@ -154,6 +159,12 @@ export function comboToNotation(text, { guard: defGuard = 'high', southpaw = fal
       const p = d === 'slip' ? '1' : DEF_ATTACK[d] || '1';
       if (d === 'slip') d = 'slip right';
       parts.push(`C: ${p} → ${d}`);
+    } else if (s.kind === 'check') {
+      // only works on a man coming forward: his punches before it become a rush (no defence: the turn is it)
+      const prev = steps[i - 1];
+      if (prev && prev.kind === 'coach' && parts.length && parts[parts.length - 1].startsWith('C: ')) parts[parts.length - 1] = `C: lunging ${prev.punches.join('-')}`;
+      else parts.push('C: lunging 1');
+      parts.push('check pivot + 3');
     } else if (s.kind === 'move') parts.push(s.m);
     else if (s.kind === 'feint') parts.push(s.f);
   }

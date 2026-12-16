@@ -69,14 +69,23 @@ export const PAD_GIVE = 1.5;     // how far a glove sinks into the pad on impact
 // orient: 0 a straight (the face turned a little across his body, toward the hand that throws it),
 // 1 a head hook (turned across his face to meet a hook from the other side: his left mitt takes the
 // boxer's lead hook), 2 an uppercut (face down), 3 a body hook (turned out at his own ribs),
-// 4 a body straight (turned a little outward).
+// 4 a body straight (turned a little outward), 5 a head hook on the other mitt (turned out at his cheek).
+const HOOK_TURN = 1;
+const UP_TILT = 0.8;
 export function mittNormal(orient, side, J, rootRot) {
   const fwd = [Math.sin(rootRot), 0, Math.cos(rootRot)];
-  if (orient === 2) return v.norm([fwd[0] * 0.45, -1, fwd[2] * 0.45]);
+  if (orient === 2) return v.norm([fwd[0] * UP_TILT, -1, fwd[2] * UP_TILT]);
   const left = v.norm([J.lSh[0] - J.rSh[0], 0, J.lSh[2] - J.rSh[2]]);
   const inward = side === 'l' ? v.mul(left, -1) : left; // across his own body
-  if (orient === 1) return v.norm(v.add(inward, v.mul(fwd, 0.55)));
-  if (orient === 3) return v.norm(v.add(v.mul(inward, -1), v.mul(fwd, 0.55)));
+  // hook mitts are turned ~45° off his facing (not off his bladed shoulder line, which would turn the left
+  // mitt flatter than the right): square to a hook landing from the side and a little in front, as it does
+  const lr = [Math.cos(rootRot), 0, -Math.sin(rootRot)];
+  const inR = side === 'l' ? v.mul(lr, -1) : lr;
+  if (orient === 1) return v.norm(v.add(inR, v.mul(fwd, HOOK_TURN)));
+  if (orient === 3) return v.norm(v.add(v.mul(inR, -1), v.mul(fwd, HOOK_TURN)));
+  // 5: a head hook taken on the other mitt, turned out at his own cheek (his jab hand is busy: the check
+  // hook or slip-hook comes round onto his right mitt from where I've moved to)
+  if (orient === 5) return v.norm(v.add(v.mul(inward, -1), v.mul(fwd, 1.2)));
   // straights (head or body) face a little across, toward the hand they come from
   return v.norm(v.add(fwd, v.mul(inward, 0.3)));
 }
@@ -94,7 +103,9 @@ export function padStop(pose, root, cJ, cs) {
   let out = null;
   for (const s of ['l', 'r']) {
     if (cs.fx && (cs.fx[s + 'Atk'] || cs.fx[s + 'Red'])) continue; // his punch on its way (my counter goes past it)
-    const nW = mittNormal((cs.fx && cs.fx[s + 'Mitt']) || 0, s, cJ, cs.root.rot);
+    const orient = (cs.fx && cs.fx[s + 'Mitt']) || 0;
+    const hookPad = orient === 1 || orient === 3 || orient === 5;
+    const nW = mittNormal(orient, s, cJ, cs.root.rot);
     const hW = cJ[s + 'Hand'];
     const F = toL([hW[0] + nW[0] * MITT_FACE, hW[1] + nW[1] * MITT_FACE, hW[2] + nW[2] * MITT_FACE]);
     const n = dirL(nW);
@@ -116,8 +127,12 @@ export function padStop(pose, root, cJ, cs) {
       // a straight is held back along the line it came in on (shoulder to fist); a hook comes round across
       // the pad's face, so it is pushed straight back out of it
       let P;
-      if (dS > gap + 10) { const u = (gap - dS) / (dH - dS); P = [S[0] + (H[0] - S[0]) * u, S[1] + (H[1] - S[1]) * u, S[2] + (H[2] - S[2]) * u]; }
-      else P = [H[0] + n[0] * (gap - dH), H[1] + n[1] * (gap - dH), H[2] + n[2] * (gap - dH)];
+      if (!hookPad && dS > gap + 10) { const u = (gap - dS) / (dH - dS); P = [S[0] + (H[0] - S[0]) * u, S[1] + (H[1] - S[1]) * u, S[2] + (H[2] - S[2]) * u]; }
+      else if (Math.abs(n[0]) > 0.3) {
+        // a hook comes round level across me: held back the way it came (sideways) until it's at the pad face
+        const back = (gap - dH) / Math.abs(n[0]);
+        P = [H[0] + Math.sign(n[0]) * back, H[1], H[2]];
+      } else P = [H[0] + n[0] * (gap - dH), H[1] + n[1] * (gap - dH), H[2] + n[2] * (gap - dH)];
       const K = [P[0] + fd[0] * GLOVE_REACH * 0.6 - F[0], P[1] + fd[1] * GLOVE_REACH * 0.6 - F[1], P[2] + fd[2] * GLOVE_REACH * 0.6 - F[2]];
       const kn = dot(K, n);
       if (Math.hypot(K[0] - n[0] * kn, K[1] - n[1] * kn, K[2] - n[2] * kn) > BONES.mittR + 5) continue;
@@ -126,6 +141,53 @@ export function padStop(pose, root, cJ, cs) {
     }
   }
   return out || pose;
+}
+
+// Camera tracking: his punch stops on my real glove. A jab I catch, or a hook I block, with the glove where it
+// really is: his mitt is held where it meets my glove, on its way in from his shoulder, instead of carrying
+// on through it into my face. View-only. cs: his pose ({ pose, root, fx }); cJ: his world joints; mJ: mine.
+// Returns cs itself when nothing touches, else a copy with the punching hand held at the glove.
+export function gloveStop(cs, cJ, mJ) {
+  if (!cs.fx) return cs;
+  let out = cs;
+  for (const s of ['l', 'r']) {
+    const p = cs.fx[s + 'Atk'];
+    // straight punches only: a hook comes round the side of my guard (the drill lands it on the glove I
+    // block it with), an uppercut comes up under it
+    if (!p || (typeof p === 'string' && /^[3-6]/.test(p))) continue;
+    const n = mittNormal(0, s, cJ, cs.root.rot);
+    const H = cJ[s + 'Hand'], S = cJ[s + 'Sh'];
+    const M = [H[0] + n[0] * MITT_FACE, H[1] + n[1] * MITT_FACE, H[2] + n[2] * MITT_FACE];
+    const D = [M[0] - S[0], M[1] - S[1], M[2] - S[2]];
+    const a = D[0] * D[0] + D[1] * D[1] + D[2] * D[2];
+    if (a < 1) continue;
+    let best = 1;
+    const len = Math.sqrt(a), d = [D[0] / len, D[1] / len, D[2] / len];
+    const disc = BONES.mittR * 0.7; // the padded face of the mitt
+    for (const g of ['l', 'r']) {
+      // my glove: its middle, a little past the wrist along the forearm
+      const W = mJ[g + 'Hand'], E = mJ[g + 'El'];
+      const fl = Math.hypot(W[0] - E[0], W[1] - E[1], W[2] - E[2]) || 1;
+      const G = [W[0] + (W[0] - E[0]) / fl * 5, W[1] + (W[1] - E[1]) / fl * 5, W[2] + (W[2] - E[2]) / fl * 5];
+      // where my glove sits along his punch, and how far off its line
+      const sG = (G[0] - S[0]) * d[0] + (G[1] - S[1]) * d[1] + (G[2] - S[2]) * d[2];
+      const lat = Math.hypot(G[0] - S[0] - d[0] * sG, G[1] - S[1] - d[1] * sG, G[2] - S[2] - d[2] * sG);
+      if (lat >= disc + BONES.gloveR) continue; // the pad goes past it
+      const over = Math.max(0, lat - disc);
+      const stop = sG - Math.sqrt(BONES.gloveR * BONES.gloveR - over * over) + PAD_GIVE; // the face meets the glove
+      const u = stop / len;
+      if (u > 0.3 && u < best) best = u;
+    }
+    if (best >= 1) continue;
+    const M2 = [S[0] + D[0] * best, S[1] + D[1] * best, S[2] + D[2] * best];
+    const H2 = [M2[0] - n[0] * MITT_FACE, M2[1] - n[1] * MITT_FACE, M2[2] - n[2] * MITT_FACE];
+    // into his own pose space (the hand target the arm reaches for)
+    const r = cs.root, c = Math.cos(r.rot), sn = Math.sin(r.rot);
+    const dX = H2[0] - r.x, dZ = H2[2] - r.z;
+    if (out === cs) out = { ...cs, pose: { ...cs.pose } };
+    out.pose[s + 'h'] = [dX * c - dZ * sn, H2[1], dX * sn + dZ * c];
+  }
+  return out;
 }
 
 export function localJoints(p, scale = 1) {

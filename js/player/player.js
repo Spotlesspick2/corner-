@@ -197,6 +197,7 @@ export class Player {
     this.st += this.dt;
     // camera tracking: my body for this frame, played back smoothly between camera frames
     this.liveCur = this.ghost && this.tracker ? this.liveNow() : null;
+    if (this.ghost && this.tracker && ms - (this.healthAt || 0) > 2000) this.camHealth(ms);
     if (this.ghost && this.tracker) this.gestureTick();
     if (this.sc) {
       if (this.phase === 'demo') this.updateDemo();
@@ -490,7 +491,24 @@ export class Player {
     if (an.live !== it.lastBody) it.add(an.live, an.live.t ?? now, an.arrived ?? now);
     return it.at(now);
   }
-  stopTracking() { if (this.tracker) { try { this.tracker.stop(); } catch (e) { /* */ } } this.tracker = null; }
+  stopTracking() {
+    const H = this.camDiag;
+    if (H && H.n >= 3) {
+      S.setSetting('camStats', { date: S.todayStr(), fps: Math.round(H.fps / H.n), hz: H.last.hz, rate: Math.round(H.rate / H.n), ms: Math.round(H.ms / H.n), model: H.last.model, gpu: H.last.gpu, cam: H.last.cam, q: H.last.q });
+    }
+    this.camDiag = null;
+    if (this.tracker) { try { this.tracker.stop(); } catch (e) { /* */ } } this.tracker = null;
+  }
+  // Every 2 s with the camera on: tell the tracker how the 3D picture is coping (it shares the phone's GPU and
+  // gives some back when the picture slows), and keep a note of both for Settings.
+  camHealth(ms) {
+    this.healthAt = ms;
+    const st = this.view && this.view.stage, hl = st && st.health;
+    if (hl) this.tracker.renderHealth(hl);
+    const ts = this.tracker.stats();
+    const H = this.camDiag || (this.camDiag = { n: 0, fps: 0, rate: 0, ms: 0, last: null });
+    if (hl && ts.rate > 0) { H.n++; H.fps += 1000 / hl.avg; H.rate += ts.rate; H.ms += ts.ms; H.last = { ...ts, q: hl.q, hz: Math.round(1000 / hl.base) }; }
+  }
   get fullBody() { return this.s.trackBody === 'full' || this.tvMirror; }
   // Start again from where you stand now (after a pause you may have walked off for a drink): the round
   // holds until the camera has your guard again, and your next step is measured from this new spot.

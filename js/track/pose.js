@@ -33,7 +33,7 @@ function startWorker() {
     const tm = setTimeout(() => fail(new Error('pose worker timed out')), 60000);
     w.onerror = (e) => { e.preventDefault && e.preventDefault(); fail(new Error(e.message || 'pose worker error')); };
     w.onmessage = (e) => {
-      if (e.data.type === 'ready') { clearTimeout(tm); w.onerror = null; resolve(w); }
+      if (e.data.type === 'ready') { clearTimeout(tm); w.onerror = null; w.info = { file: e.data.file, gpu: e.data.gpu }; resolve(w); }
       else if (e.data.type === 'error') fail(new Error(e.data.message));
     };
     w.postMessage({ type: 'init' });
@@ -83,7 +83,7 @@ export class PoseTracker {
     this.onStatus('Loading the tracker (first time only, about 30 MB: store it in Settings › Use it offline)…');
     // off the main thread where the phone can (the drawing never waits for the tracker), else on it
     this.worker = this.noWorker ? null : await startWorker().catch(() => null);
-    if (this.worker) this.worker.onmessage = (e) => this.onWorker(e.data);
+    if (this.worker) { this.worker.onmessage = (e) => this.onWorker(e.data); if (this.worker.info) { this.modelFile = this.worker.info.file; this.gpu = this.worker.info.gpu; } }
     else this.model = await loadModel();
     await new Promise((r) => { if (video.readyState >= 2) r(); else video.onloadeddata = () => r(); });
     const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
@@ -98,9 +98,28 @@ export class PoseTracker {
 
   now() { return performance.now() / 1000; }
 
+  // how the page's 3D picture is coping ({ avg, base } frame times in ms): the worker gives the picture
+  // GPU time back when it slows down (a lighter model, or reading on the CPU)
+  renderHealth(h) {
+    if (!h || !h.base) return;
+    this.lastHealth = h;
+    if (this.worker) try { this.worker.postMessage({ type: 'load', ratio: h.avg / h.base, base: h.base }); } catch (e) { /* */ }
+  }
+  // what the tracker is doing, for Settings (so a problem on a phone can be read off a screenshot)
+  stats() {
+    const now = performance.now();
+    const S = this.statT || (this.statT = { t: now, n: this.nRead || 0, rate: 0 });
+    if (now - S.t > 1500) { S.rate = ((this.nRead || 0) - S.n) / ((now - S.t) / 1000); S.t = now; S.n = this.nRead || 0; }
+    const v = this.video;
+    return {
+      model: /full/.test(this.modelFile || '') ? 'full' : 'lite', gpu: this.worker ? this.gpu !== false : 'page',
+      ms: Math.round(this.ms || 0), rate: Math.round(S.rate), cam: v ? v.videoWidth + 'x' + v.videoHeight : '',
+    };
+  }
+
   // a pose back from the worker, for the frame captured at d.ts
   onWorker(d) {
-    if (d.type === 'model') { this.modelFile = d.file; return; }
+    if (d.type === 'model') { this.modelFile = d.file; this.gpu = d.gpu; return; }
     if (d.type === 'blank') {
       // this browser can't pass camera frames to a worker: run the tracker here instead
       try { this.worker.terminate(); } catch (e) { /* */ }
@@ -110,6 +129,7 @@ export class PoseTracker {
     }
     if (d.type !== 'pose') return;
     this.inflight = false;
+    this.nRead = (this.nRead || 0) + 1;
     if (!this.running) return;
     this.ms = this.ms ? this.ms * 0.9 + d.ms * 0.1 : d.ms;
     if (typeof d.luma === 'number') this.luma = d.luma;
@@ -144,6 +164,7 @@ export class PoseTracker {
       try {
         this.sizeIs(v.videoWidth, v.videoHeight);
         const res = this.model.detectForVideo(v, tMs);
+        this.nRead = (this.nRead || 0) + 1;
         const lm = res.landmarks && res.landmarks[0];
         const wl = res.worldLandmarks && res.worldLandmarks[0];
         this.last = lm || null;

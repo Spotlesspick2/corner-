@@ -387,7 +387,7 @@ export default [
   },
   {
     id: 'sv-12-check', name: '1-2-1, check the walk-in', school: 'soviet', guard: 'high', level: 3, coach: 'askar',
-    seq: '1-2-1 → C: walks forward with 2 → pivot left + 3 → 2', tags: ['check hook', 'pivot', 'pressure', 'counter'], units: ['check-hook', 'angles'],
+    seq: '1-2-1 → C: walks forward with 2 → check pivot + 3 → 2', tags: ['check hook', 'pivot', 'pressure', 'counter'], units: ['check-hook', 'angles'],
     timing: 'Score the 1-2-1. As he walks through it with his right hand, turn the check hook into him and finish with the 2.',
     key: ['Plant the lead foot and turn on its ball: the hook lands during the turn.', 'Keep the rear hand on the chin: his right hand is coming.', 'Stop the turn at about 45 to 90 degrees, facing him.'],
     mistake: 'Throwing the hook flat-footed with no turn, still in front of his right hand.',
@@ -396,7 +396,7 @@ export default [
     fight: 'Against a walk-in fighter who ignores the jab.',
     bd: {
       purpose: 'Answer pressure with an angle and a hook.',
-      feet: 'Lead foot planted, rear foot swings round. Balanced at the end.',
+      feet: 'Lead foot planted, turn right on its ball: the rear foot swings round behind you to the left. Balanced at the end.',
       hands: 'Short hook, elbow behind it.',
       head: 'Off the line with the turn.',
       setup: 'The 1-2-1 must score so he wants to walk through.',

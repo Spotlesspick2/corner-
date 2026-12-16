@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { MoveAnalyser, SessionScore } from '../js/track/moves.js';
 import { puppetPose, PoseSmoother } from '../js/track/puppet.js';
 import { guardPose } from '../js/engine/poses.js';
+import { localJoints } from '../js/engine/rig.js';
 import { SimBoxer, evaluate } from './capsim.js';
 
 // A boxer facing the camera in guard. Image coords 0..1 (x grows to the boxer's left), world metres.
@@ -173,4 +174,71 @@ test('the real picture shape is followed: a wrong size at the start is put right
   assert.ok(r.recall >= 0.6 && r.hand >= 0.9, `recall ${r.recall}, hand ${r.hand}`);
   const an = new MoveAnalyser({ aspect: 0.75 });
   assert.equal(an.setAspect(0.751), false, 'a rounding change does nothing');
+});
+
+test('camera mode: my guard is shown where the app puts that guard, not where the camera saw my wrists', () => {
+  for (const gname of ['high', 'philly']) {
+    const s = new SimBoxer({ seed: 7, guard: gname }).script(30);
+    const an = new MoveAnalyser({ aspect: 0.75 });
+    const g = guardPose(gname);
+    const busy = (t) => s.truth.punches.some((p) => t > p.t0 - 0.2 && t < p.t0 + 1.2) || (s.truth.defences || []).some((d) => t > d.t0 - 0.2 && t < d.t0 + 1.2);
+    const err = [];
+    for (const fr of s.frames()) {
+      if (fr.lm) an.push(fr.t, fr.lm, fr.wl);
+      if (!an.ready || !an.live || fr.t < 4 || busy(fr.t)) continue;
+      const p = puppetPose(g, an.live).pose;
+      for (const k of ['lh', 'rh']) err.push(Math.hypot(p[k][0] - g[k][0], p[k][1] - g[k][1]));
+    }
+    err.sort((a, b) => a - b);
+    assert.ok(err.length > 200, gname + ' frames ' + err.length);
+    assert.ok(err[err.length >> 1] < 4, `${gname}: a still guard sits on the rig guard (median ${err[err.length >> 1].toFixed(1)} cm)`);
+  }
+});
+
+// My whole upper body drives his: the spine bends with mine (side bend on a slip, forward into a duck,
+// back on a pull), the knees with mine, the head on the neck. Scored on where his head (the first-person
+// camera) goes against where mine really went, both from the guard.
+test('camera mode: my trunk moves his: slips bend him the right way, pulls lean him back, ducks fold him forward', () => {
+  for (const hips of [true, false]) {
+    const res = {};
+    for (const [guard, seed] of [['high', 1], ['philly', 2], ['high', 3]]) {
+      const s = new SimBoxer({ seed, guard });
+      const kinds = ['slip left', 'slip right', 'duck', 'pull', 'roll'];
+      let t = 3; const acts = [];
+      while (t < 38) { const k = kinds[Math.floor(s.rng() * kinds.length)]; s.defence(t, k); acts.push({ k, t }); t += 1.6 + s.rng(); }
+      const an = new MoveAnalyser({ aspect: 0.75 });
+      const g = guardPose(guard), J0 = localJoints(g);
+      let h0 = null;
+      for (const fr of s.frames(40)) {
+        if (fr.lm) { if (!hips) { fr.lm[23].visibility = 0.1; fr.lm[24].visibility = 0.1; } an.push(fr.t, fr.lm, fr.wl); }
+        const L = an.liveBody(); if (!L || fr.t < 2.5) continue;
+        if (!h0) h0 = fr.P.headC;
+        const a = acts.find((x) => fr.t >= x.t + 0.2 && fr.t < x.t + 0.35);
+        const key = a ? a.k : acts.some((x) => fr.t >= x.t - 0.1 && fr.t < x.t + 1.5) ? null : 'still';
+        if (!key) continue;
+        const pp = puppetPose(g, L).pose, J = localJoints(pp);
+        const r = res[key] || (res[key] = { me: [0, 0, 0], his: [0, 0, 0], n: 0, tilt: 0, his2: [] });
+        const me = fr.P.headC.map((x, i) => (x - h0[i]) * 100), his = J.head.map((x, i) => x - J0.head[i]);
+        for (let i = 0; i < 3; i++) { r.me[i] += me[i]; r.his[i] += his[i]; }
+        r.tilt += pp.tilt - g.tilt; r.n++; r.his2.push(his);
+      }
+    }
+    const M = (r, k) => r[k].map((x) => x / r.n);
+    const tag = hips ? 'hips in view: ' : 'no hips: ';
+    const sl = res['slip left'], sr = res['slip right'], pu = res.pull, du = res.duck, st = res.still;
+    assert.ok(sl.tilt / sl.n > 0.1 && sr.tilt / sr.n < -0.1, tag + 'slips bend him to their side');
+    for (const [k, r] of [['slip left', sl], ['slip right', sr]]) {
+      const me = M(r, 'me'), his = M(r, 'his');
+      assert.ok(Math.sign(his[0]) === Math.sign(me[0]) && Math.abs(his[0] - me[0]) < 7, tag + k + ': head across ' + his[0].toFixed(1) + ' vs mine ' + me[0].toFixed(1));
+    }
+    assert.ok(M(pu, 'his')[2] < -8, tag + 'a pull takes his head back ' + M(pu, 'his')[2].toFixed(1));
+    assert.ok(M(du, 'his')[1] < -12, tag + 'a duck takes his head down ' + M(du, 'his')[1].toFixed(1));
+    if (hips) {
+      assert.ok(M(du, 'his')[2] > 3, 'a duck folds him forward ' + M(du, 'his')[2].toFixed(1));
+      assert.ok(Math.abs(M(pu, 'his')[2] - M(pu, 'me')[2]) < 9, 'pull: head back ' + M(pu, 'his')[2].toFixed(1) + ' vs mine ' + M(pu, 'me')[2].toFixed(1));
+    }
+    // a still guard stays still (his head is the first-person camera)
+    const sd = [0, 1, 2].map((i) => { const m = st.his2.reduce((a, x) => a + x[i], 0) / st.n; return Math.sqrt(st.his2.reduce((a, x) => a + (x[i] - m) ** 2, 0) / st.n); });
+    assert.ok(Math.max(...sd) < 2.2, tag + 'still guard sway ' + sd.map((x) => x.toFixed(2)).join(' '));
+  }
 });

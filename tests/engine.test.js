@@ -132,9 +132,91 @@ test('camera tracking: my glove stops at the pad instead of going through it', a
         assert.ok(gap(padStop({ ...ms.pose, [k]: round }, ms.root, cJ, cs)[k], H) < 9, `${id} ${m.punch}: a hook carried on round is held at the pad`);
       }
       const wide = [H[0] + (k === 'lh' ? 30 : -30), H[1], H[2]];
-      assert.equal(padStop({ ...ms.pose, [k]: wide }, ms.root, cJ, cs)[k], wide, `${id} ${m.punch}: a miss wide of the pad goes on`);
+      // (at a quick pace the next pad is already up beside it, and a miss may just brush that one)
+      assert.ok(gap(padStop({ ...ms.pose, [k]: wide }, ms.root, cJ, cs)[k], wide) < 1.5, `${id} ${m.punch}: a miss wide of the pad goes on`);
       checked++;
     }
   }
   assert.ok(checked >= 6, 'hits checked: ' + checked);
+});
+
+test('check hook: I turn right on the lead foot and leave his line to my LEFT, the normal pivot goes the other way', async () => {
+  const { fwdOf, leftOf } = await import('../js/engine/choreo.js');
+  const ids = lessons().filter((l) => /check pivot/.test(l.seq || '') || (l.alts || []).some((a) => a.some((b) => b.move === 'check pivot' || b.defence === 'check pivot')));
+  assert.ok(ids.length >= 8, 'check hook drills: ' + ids.length);
+  for (const l of ids) {
+    const sc = createScene({ guard: l.guard || 'high' });
+    scheduleRep(sc, l.alts[0], 1, { reaction: 0.6 });
+    const m = sc.marks.find((k) => (k.kind === 'hit' && k.move === 'check pivot') || (k.kind === 'sim' && k.defence === 'check pivot'));
+    assert.ok(m, l.id + ': the check hook is thrown');
+    const r0 = sc.me.rootAt(m.t - 0.4), r1 = sc.me.rootAt(m.t + 0.6);
+    const L = leftOf(r0.rot);
+    const side = (r1.x - r0.x) * L[0] + (r1.z - r0.z) * L[1];
+    assert.ok(side > 15, `${l.id}: I go left off his line (${side.toFixed(0)} cm)`);
+    const turn = r1.rot - r0.rot;
+    assert.ok(turn < -0.7 && turn > -1.6, `${l.id}: turned right 40-90° (${(turn * 57.3).toFixed(0)}°)`);
+    const F = fwdOf(r0.rot);
+    assert.ok(Math.abs((r1.x - r0.x) * F[0] + (r1.z - r0.z) * F[1]) < 30, l.id + ': a turn on the spot, not a walk');
+  }
+  // the usual pivot (pivot left: turning left, outside his lead foot) still goes right
+  const sc = createScene({ guard: 'high' });
+  scheduleRep(sc, [{ type: 'hit', punch: '1', step: 0 }, { type: 'hit', punch: '2', step: 0 }, { type: 'move', actor: 'me', move: 'pivot left', step: 1 }], 1, { reaction: 0.6 });
+  const r0 = sc.me.rootAt(0.5), r1 = sc.me.rootAt(4);
+  const L = leftOf(r0.rot);
+  assert.ok((r1.x - r0.x) * L[0] + (r1.z - r0.z) * L[1] < -10, 'pivot left takes me to my right');
+  assert.ok(r1.rot - r0.rot > 0.7, 'and turns me to my left');
+});
+
+test('pads: every punch of every drill lands on its pad, on the face of it and square to it', async () => {
+  const { localJoints, toWorld, mittNormal } = await import('../js/engine/rig.js');
+  let n = 0;
+  const bad = [];
+  for (const l of lessons()) {
+    for (const beats of (l.alts || []).slice(0, 2)) {
+      const sc = createScene({ guard: l.guard || 'high' });
+      scheduleRep(sc, beats, 1, { reaction: 0.6 });
+      for (const m of sc.marks.filter((k) => (k.kind === 'hit' || k.kind === 'sim') && k.coachHand)) {
+        const p = m.kind === 'sim' ? m.mine : m.punch;
+        const hk = (/^[135]/.test(p) !== !!m.switched) ? 'lHand' : 'rHand';
+        const ms = sc.me.poseAt(m.t), cs = sc.coach.poseAt(m.t);
+        const cJ = toWorld(localJoints(cs.pose), cs.root);
+        const s = m.coachHand[0];
+        const nrm = mittNormal(cs.fx[s + 'Mitt'] ?? 0, s, cJ, cs.root.rot);
+        const M = cJ[s + 'Hand'], F = [M[0] + nrm[0] * 4, M[1] + nrm[1] * 4, M[2] + nrm[2] * 4];
+        const H = toWorld(localJoints(ms.pose), ms.root)[hk];
+        const gap = Math.hypot(H[0] - F[0], H[1] - F[1], H[2] - F[2]);
+        // the glove's travel from my own arm (not my feet: a step-back jab still goes forward off the body)
+        const a = localJoints(sc.me.poseAt(m.t - 0.03).pose)[hk], b = localJoints(ms.pose)[hk];
+        const d = toWorld({ d: [b[0] - a[0], b[1] - a[1], b[2] - a[2]] }, { x: 0, z: 0, rot: ms.root.rot }).d;
+        const cos = -(d[0] * nrm[0] + d[1] * nrm[1] + d[2] * nrm[2]) / (Math.hypot(...d) || 1);
+        if (gap > 11 || cos < 0.7) bad.push(`${l.id} ${p}: ${gap.toFixed(1)} cm, square ${cos.toFixed(2)}`);
+        n++;
+      }
+    }
+  }
+  assert.ok(n > 1000, 'punches checked ' + n);
+  assert.deepEqual(bad.slice(0, 10), [], `${bad.length} punches off their pad`);
+});
+
+test('camera mode: his jab stops on my real catching glove; with no glove there, or on a hook, nothing changes', async () => {
+  const { localJoints, toWorld, gloveStop, mittNormal, MITT_FACE } = await import('../js/engine/rig.js');
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (const id of ['ph-catch-shoot', 'hg-hook-block']) {
+    const l = lessons().find((x) => x.id === id);
+    const auto = createScene({ guard: l.guard || 'high' }); scheduleRep(auto, l.alts[0], 1, { reaction: 0.6 });
+    const gh = createScene({ guard: l.guard || 'high' }); scheduleRep(gh, l.alts[0], 1, { reaction: 0.6, ghost: true });
+    const t = auto.sounds.find((x) => x.name === 'hitMe').t;
+    const msA = auto.me.poseAt(t), cs = gh.coach.poseAt(t), cJ = toWorld(localJoints(cs.pose), cs.root), msG = gh.me.poseAt(t);
+    const side = cs.fx.lAtk ? 'l' : 'r';
+    const face = (c, J) => { const n = mittNormal(0, side, J, c.root.rot); return J[side + 'Hand'].map((x, i) => x + n[i] * MITT_FACE); };
+    const defending = toWorld(localJoints({ ...msG.pose, lh: msA.pose.lh, rh: msA.pose.rh }), msG.root);
+    const idle = toWorld(localJoints(msG.pose), msG.root);
+    const r0 = gloveStop(cs, cJ, idle);
+    assert.ok(dist(face(r0, toWorld(localJoints(r0.pose), r0.root)), face(cs, cJ)) < 0.5, id + ': nothing to stop it on, it goes on');
+    if (id === 'hg-hook-block') { const r = gloveStop(cs, cJ, defending); assert.equal(r, cs, 'a hook is not stopped like a straight'); continue; }
+    const r = gloveStop(cs, cJ, defending);
+    const gl = (J, g) => { const W = J[g + 'Hand'], E = J[g + 'El'], f = dist(W, E); return W.map((x, i) => x + (x - E[i]) / f * 5); };
+    const F = face(r, toWorld(localJoints(r.pose), r.root));
+    assert.ok(Math.min(dist(F, gl(defending, 'l')), dist(F, gl(defending, 'r'))) < 8, id + ': the pad meets the catching glove');
+  }
 });

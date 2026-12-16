@@ -124,9 +124,9 @@ export default [
   },
   {
     id: 'ph-check-hook', name: 'Check hook', school: 'philly', guard: 'philly', level: 4, coach: 'eli',
-    seq: 'C: steps in with 1-2 → catch 1, shoulder roll 2 → pivot left + 3', tags: ['check hook', 'pivot', 'counter', 'catch', 'shoulder roll'], units: ['check-hook'],
+    seq: 'C: steps in with 1-2 → catch 1, shoulder roll 2 → check pivot + 3', tags: ['check hook', 'pivot', 'counter', 'catch', 'shoulder roll'], units: ['check-hook'],
     timing: 'Catch the 1, roll the 2, then the hook lands as he steps in while you pivot on the lead foot. Do it all in one movement as he rushes.',
-    key: ['Catch the 1 on the rear glove, roll the 2 off the lead shoulder.', 'Pivot on the ball of the lead foot, rear foot swings round behind you.', 'The 3 is short and tight. It lands as he walks into it, then he stumbles past.'],
+    key: ['Catch the 1 on the rear glove, roll the 2 off the lead shoulder.', 'Lead foot planted: turn right on its ball, rear foot swings round behind you to the left.', 'The 3 is short and tight. It lands as he walks into it, then he stumbles past.'],
     mistake: 'Throwing a wide hook without pivoting. Then you are still in front of him and his next punch lands.',
     cue: 'Catch — roll — check!',
     why: 'He is rushing forward with momentum. His chin comes onto your hook, and the pivot takes you off his line so his forward motion carries him into empty space.',
@@ -134,7 +134,7 @@ export default [
     bd: {
       purpose: 'Punish forward rushes and change the angle at the same time.',
       timing: 'Catch the 1, roll the 2. As his back foot lands on the step, pivot + 3. The hook should land just before his weight settles.',
-      feet: 'Pivot on the ball of the lead foot about 60–90°; the rear foot swings anticlockwise behind you. You end at an angle.',
+      feet: 'Pivot on the ball of the lead foot about 45–90°, turning to your right (clockwise from above): the rear foot swings round behind you to the left. You leave his line to your left and he goes past your right side.',
       hips: 'The pivot turns the hips; the hook rides that turn. No extra wind-up.',
       hands: 'Hook with the elbow up level with the glove, short. The rear glove stays on the cheek.',
       head: 'Head moves with the pivot, off his line.',
@@ -144,7 +144,7 @@ export default [
       setup: 'Back up a step or two to invite the rush, then plant and pivot.',
       reactions: 'He will turn to find you. Be first: 2 or 1-2 as he turns.',
     },
-    vars: ['fast', { suf: 'follow', name: 'Check hook · finish as he turns', seq: 'C: steps in with 1-2 → catch 1, shoulder roll 2 → pivot left + 3 → 2', note: 'He turns to find you after the pivot: the 2 meets him as he squares up.' }],
+    vars: ['fast', { suf: 'follow', name: 'Check hook · finish as he turns', seq: 'C: steps in with 1-2 → catch 1, shoulder roll 2 → check pivot + 3 → 2', note: 'He turns to find you after the pivot: the 2 meets him as he squares up.' }],
   },
   {
     id: 'ph-lead-upper', name: 'Lead uppercut counter', school: 'philly', guard: 'philly', level: 3, coach: 'eli',

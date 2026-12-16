@@ -195,7 +195,7 @@ const FEET = [
     'Every round, all the time.',
     { purpose: 'Clean in and out steps.', timing: 'Short, quick steps.', setup: 'Bounce lightly between steps.', reactions: 'He follows you out: jab as he comes.' }, ['footwork']),
   t('pivot-l', 'Pivot left', 2, 'pivot left', 'high', 'ramon', ['tq-feet'],
-    ['Turn on the ball of the lead foot.', 'Rear foot swings round to the left.', 'Hands up as you turn.'],
+    ['Turn left on the ball of the lead foot.', 'Rear foot swings out round to the right.', 'Hands up as you turn.'],
     'Pivoting on the heel or dropping the hands.', 'Ball of the foot, swing round!',
     'You end up at his side, he has to turn to find you.',
     'Off the ropes or after a combination.',

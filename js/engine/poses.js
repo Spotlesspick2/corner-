@@ -103,6 +103,7 @@ export function isBody(p) { return p.endsWith('b'); }
 // Every punch is driven from the floor: the feet and hips turn first, the shoulders follow and the fist
 // arrives last, turning over at the end (see Track: the 'punch' tag staggers these channels in time).
 // target: where the WRIST must be at impact (the glove's knuckles are GLOVE_REACH further on).
+const BODY_HOOK_ARC = [13, -12, -3];
 export function punchPose(g, punch, target) {
   const body = isBody(punch);
   const k = punch[0];
@@ -142,17 +143,21 @@ export function punchPose(g, punch, target) {
     // lead uppercut: sit down over the lead leg, then drive up through the legs; palm toward yourself
     o = { yaw: g.yaw + 0.18, hipYaw: g.hipYaw + 0.12, lean: g.lean + 0.02, lh: tgt, lElb: 0, rh: rearGuard, lRoll: -1.1,
       head: [g.head[0] - 2, g.head[1] - 3, g.head[2] + 4], hip: [g.hip[0], g.hip[1] - 1, g.hip[2] + 2] };
-    arc = { lh: [2, -16, -6], hip: [2, -7, 0], head: [2, -5, 0] };
+    arc = { lh: [2, -24, -6], hip: [2, -7, 0], head: [2, -5, 0] };
   } else {
     o = { yaw: -0.2, hipYaw: 0.05, lean: g.lean + 0.04, rh: tgt, rElb: 0, lh: leadGuard, rRoll: -1.1, lRoll: 0.4,
       head: [g.head[0] + 5, g.head[1] - 4, g.head[2] + 5], rf: [g.rf[0], 3, g.rf[2]], rfa: 0.4 };
-    arc = { rh: [-2, -16, -6], hip: [-2, -7, 0], head: [-2, -5, 0] };
+    arc = { rh: [-2, -24, -6], hip: [-2, -7, 0], head: [-2, -5, 0] };
   }
   if (body) {
     // level change with the legs, not by bending over
     o.hip = add3(o.hip || g.hip, [0, -11, 0]);
     o.lean = (o.lean ?? g.lean) + 0.13;
     o.head = add3(o.head || g.head, [0, -7, 0]);
+    // a body hook doesn't drop onto the ribs from the guard: the legs take the shoulder down, the fist comes
+    // round from the side and digs in level to slightly upward
+    if (k === '3') arc = { lh: BODY_HOOK_ARC };
+    if (k === '4') arc = { rh: [-BODY_HOOK_ARC[0], BODY_HOOK_ARC[1], BODY_HOOK_ARC[2]] };
   }
   return { pose: o, arc };
 }

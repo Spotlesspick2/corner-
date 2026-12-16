@@ -27,6 +27,11 @@ async function load(file, cpuOk = true) {
 }
 
 let cur = null, lastTs = 0, times = [], upgrading = false, allowFull = true, checks = 0, blanks = 0;
+// How the page's 3D picture is coping (sent every 2 s): the tracker and the picture share the phone's GPU,
+// so the tracker only takes more of it while the picture keeps its full frame rate, and gives some back
+// when the picture slows down.
+const render = { good: 0, bad: 0 };
+let gpuMed = null, triedCpu = false;
 // Some browsers hand a worker an empty picture for a video frame. The first frames are checked: if every
 // one is fully transparent the page goes back to running the tracker itself.
 function blank(bmp) {
@@ -56,19 +61,34 @@ function luma(bmp, ts) {
 }
 // The full model finds fast, blurred fists and crossed arms better than the lite one but costs about
 // twice the time. Once the lite one has shown how fast this phone is, a fast phone moves up to it.
-async function maybeUpgrade() {
-  if (upgrading || !allowFull || !cur || !cur.gpu || cur.file !== 'pose_landmarker_lite.task' || times.length < 90) return;
-  const s = times.slice(30).sort((a, b) => a - b);
-  const med = s[s.length >> 1];
-  if (med > 12) { allowFull = false; return; }
+const median = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
+async function swap(file, delegate) {
   upgrading = true;
   try {
-    const full = await load('pose_landmarker_full.task', false);
-    const old = cur; cur = full; lastTs = 0; times = [];
+    const next = delegate === 'CPU' ? { m: await make(file, 'CPU'), gpu: false, file } : await load(file, false);
+    const old = cur; cur = next; lastTs = 0; times = [];
     try { old.m.close(); } catch (e) { /* */ }
     self.postMessage({ type: 'model', file: cur.file, gpu: cur.gpu });
-  } catch (e) { allowFull = false; }
-  upgrading = false;
+    upgrading = false;
+    return true;
+  } catch (e) { upgrading = false; return false; }
+}
+async function maybeUpgrade() {
+  if (upgrading || !cur || times.length < 60) return;
+  const med = median(times.slice(20));
+  const lite = cur.file === 'pose_landmarker_lite.task';
+  if (lite && cur.gpu) gpuMed = med;
+  // the full model on a fast phone, only while the 3D picture keeps its frame rate
+  if (allowFull && lite && cur.gpu && times.length >= 90) {
+    if (med > 12) allowFull = false;
+    else if (render.good >= 2) { if (!(await swap('pose_landmarker_full.task', 'GPU'))) allowFull = false; return; }
+  }
+  // the picture is struggling: the full model goes back to the lite one for good
+  if (!lite && render.bad >= 2) { allowFull = false; render.bad = 0; await swap('pose_landmarker_lite.task', 'GPU'); return; }
+  // still struggling on the lite one: try reading on the CPU, leaving the GPU to the picture (once)
+  if (lite && cur.gpu && render.bad >= 3 && !triedCpu) { triedCpu = true; allowFull = false; render.bad = 0; await swap('pose_landmarker_lite.task', 'CPU'); return; }
+  // on the CPU: too slow to keep up with the camera, or no help to the picture while much slower: back to the GPU
+  if (lite && !cur.gpu && triedCpu && gpuMed !== null && (med > 28 || (render.bad >= 3 && med > gpuMed * 1.5))) { gpuMed = null; await swap('pose_landmarker_lite.task', 'GPU'); }
 }
 
 self.onmessage = async (e) => {
@@ -109,6 +129,10 @@ self.onmessage = async (e) => {
     if (times.length > 200) times.shift();
     self.postMessage({ type: 'pose', ts: d.ts, lm, wl, ms, luma: lu, w: bw, h: bh });
     maybeUpgrade();
+  }
+  if (d.type === 'load') {
+    const r = d.ratio;
+    if (r > 1.3) { render.bad++; render.good = 0; } else if (r < 1.12) { render.good++; render.bad = 0; } else { render.good = 0; }
   }
   if (d.type === 'close') { try { cur && cur.m.close(); } catch (err) { /* */ } cur = null; self.close(); }
 };
