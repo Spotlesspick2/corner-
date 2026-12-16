@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g35';
+const VERSION = 'corner-g36';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -34,6 +34,7 @@ const FILES = [
   './data/programmes.js',
   './data/rounds.js',
   './data/technique.js',
+  './data/today.js',
   './icons/corner-glove-180.png',
   './icons/corner-glove-192.png',
   './icons/corner-glove-512.png',
@@ -52,6 +53,7 @@ const FILES = [
   './js/core/rng.js',
   './js/core/store.js',
   './js/core/timer.js',
+  './js/core/today.js',
   './js/core/version.js',
   './js/core/visemes.js',
   './js/core/voice.js',
@@ -86,12 +88,15 @@ const FILES = [
   './js/ui/agenote.js',
   './js/ui/campdemo.js',
   './js/ui/conditioning.js',
+  './js/ui/diary.js',
   './js/ui/dom.js',
   './js/ui/footwork.js',
   './js/ui/mind.js',
+  './js/ui/parts.js',
   './js/ui/programmes.js',
   './js/ui/rounds.js',
   './js/ui/timer.js',
+  './js/ui/today.js',
   './js/ui/views.js',
   './manifest.webmanifest',
   './vendor/THREE-LICENSE.txt',

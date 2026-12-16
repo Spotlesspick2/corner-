@@ -34,7 +34,7 @@ export const LEVELS = { 1: 'Level 1', 2: 'Level 2', 3: 'Level 3', 4: 'Level 4' }
 const lvlSections = (base) => [1, 2, 3, 4].map((l) => ({ title: `Level ${l}`, match: { ...base, level: l } }));
 
 export const MODULES = [
-  { id: 'today', title: 'Today', icon: 'today', coach: 'eli', view: 'today', blurb: 'A session built from your week: club nights, gym days and rest days.' },
+  { id: 'today', title: 'Today', icon: 'today', coach: 'eli', view: 'today', blurb: 'A session built from your week, your programme and your fight camp: club nights, gym days and rest days.' },
   { id: 'auto', title: 'Auto Coach', icon: 'rounds', coach: 'eli', view: 'auto', blurb: 'Pick a style and the coach runs the pads: random drills from that style, 3-minute rounds, 1-minute rest you can skip.' },
   {
     id: 'library', title: 'Drill Library', icon: 'library', coach: 'eli', view: 'library', blurb: 'Every pad drill, easiest first: start with the basics, then by style: Philly shell, high guard, Soviet-Kazakh, Cuban, inside work and counters.',
@@ -117,10 +117,12 @@ export const MODULES = [
   { id: 'programmes', title: 'Programmes', icon: 'programmes', coach: 'eli', view: 'programmes', blurb: 'Multi-week plans: Philly Shell Mastery, High Guard & Volume, Cuban Rhythm, The Counter-Puncher, Eyes Open & Calm, The Complete Boxer.' },
   { id: 'mind', title: 'Mind & Calm', icon: 'mind', coach: 'eli', view: 'mind', blurb: 'Pre-spar breathing, between-round reset, journal and the eyes-open chart.' },
   {
-    id: 'timer', title: 'Timer, Diary & Progress', icon: 'timer', coach: 'ilyas', blurb: 'Boxing timer, mastery, needs-work list and stats.',
+    id: 'timer', title: 'Timer, Diary & Progress', icon: 'timer', coach: 'ilyas', blurb: 'Boxing timer, training diary, build your own session, mastery, needs-work list and stats.',
     units: [
       { id: 'clock', title: 'Boxing timer', view: 'timer' },
       { id: 'progress', title: 'Progress & mastery', view: 'progress' },
+      { id: 'diary', title: 'Training diary', view: 'diary' },
+      { id: 'builder', title: 'Build a session', view: 'builder' },
       { id: 'needs', title: 'Needs work', sections: [{ title: 'Drills rated 1–3, due for review', match: { needsWork: true } }] },
       { id: 'favourites', title: 'Favourites', sections: [{ title: 'Your favourites', match: { fav: true } }] },
     ],

@@ -9,15 +9,9 @@ import * as P from '../core/programmes.js';
 import { PROGRAMMES, SESSION_LETTERS } from '../../data/programmes.js';
 import { GUARDS } from '../../data/course.js';
 import { COACHES } from '../../data/coaches.js';
-import { homeSession } from '../../data/conditioning.js';
 import { DEF_LEVELS, DEF_PACES } from '../../data/defence.js';
-import { allRoundThemes } from '../../data/rounds.js';
 import { CUE_WORDS } from '../../data/mind.js';
-import { ageSession } from '../core/camp.js';
-import { ageBand } from '../../data/age.js';
-import { runCamp } from './conditioning.js';
-import { runRounds, roundsPlan } from './rounds.js';
-import { runPlan, prePlan } from './mind.js';
+import { launch as launch_, settle, inFlow, themeFor, equipOf } from './parts.js';
 
 const put = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const MOD = 'programmes';
@@ -25,14 +19,7 @@ const href = (id, key) => `#/m/${MOD}/${id}${key ? '.' + key : ''}`;
 const rerender = () => dispatchEvent(new HashChangeEvent('hashchange'));
 let running = null;
 
-// ---------- the flow: a part that runs in the player (drills, pads, defence) comes back here when it ends ----------
-const FLOW = 'corner.progflow';
-function readFlow() {
-  try { const f = JSON.parse(sessionStorage.getItem(FLOW) || 'null'); return f && Date.now() - f.t < 3 * 3600e3 ? f : null; } catch (e) { return null; }
-}
-function setFlow(f) { try { sessionStorage.setItem(FLOW, JSON.stringify({ ...f, t: Date.now() })); } catch (e) { /* */ } }
-function clearFlow() { try { sessionStorage.removeItem(FLOW); } catch (e) { /* */ } }
-export const inProgrammeFlow = () => !!readFlow();
+export const inProgrammeFlow = inFlow;
 
 const rec = (id) => P.progOf(S.progress(), id);
 function sessionFor(prog, key) {
@@ -69,40 +56,14 @@ function unmarkPart(prog, key, i) {
 }
 // back from the player: did the part get done?
 function settleFlow(prog, key) {
-  const f = readFlow();
-  if (!f || f.prog !== prog.id || f.key !== key) return null;
-  clearFlow();
-  const log = S.progress().log.filter((e) => (e.time || 0) >= f.t);
-  const parts = P.partsOf(prog), i = parts.findIndex((x) => x.id === f.part);
+  const got = settle(prog.id, key);
+  if (!got) return null;
+  const parts = P.partsOf(prog), i = parts.findIndex((x) => x.id === got.part);
   if (i < 0) return null;
-  let ok = false;
-  if (f.part === 'tech') ok = log.some((e) => e.id === f.lesson);
-  else if (f.part === 'pads') ok = log.some((e) => e.id === f.done);
-  else if (f.part === 'def') ok = log.some((e) => String(e.id).startsWith('defence:'));
-  if (ok) markPart(prog, key, i, { lesson: f.part === 'tech' ? f.lesson : null });
-  return ok ? parts[i] : null;
+  markPart(prog, key, i, { lesson: got.lesson });
+  return parts[i];
 }
-
-// a programme's camp parts get No equipment and your age, like every Conditioning Camp session
-function partCamp(s) {
-  const st = S.settings();
-  let x = s;
-  if (st.campHome) x = homeSession(x);
-  if (st.age) {
-    x = ageSession(x, st.age);
-    const band = ageBand(st.age);
-    if (band && band.warmExtra && x.id === 'prog-warm') x = { ...x, blocks: x.blocks.map((b, i) => (i ? b : { ...b, list: b.list.map((e, j) => (j ? e : [e[0], e[1] + band.warmExtra, ...e.slice(2)])) })) };
-  }
-  return x;
-}
-const equipOf = () => (S.settings().campHome ? 'shadow' : S.settings().progEquip || 'bag');
-function roundsTheme(plan) {
-  const all = allRoundThemes();
-  let id = plan.rounds;
-  // no reflex bag with No equipment ticked: the shadow version of the same idea
-  if (id.startsWith('reflex') && S.settings().campHome) id = id === 'reflex-slip' ? 'counter' : 'jab';
-  return all.find((t) => t.id === id) || all[0];
-}
+const roundsTheme = (plan) => themeFor(plan.rounds);
 const mmss = (s) => (s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s / 60} min`);
 
 // ---------- what each part says and does ----------
@@ -124,29 +85,19 @@ function partInfo(prog, plan, part) {
 
 function launch(prog, plan, part, i, { lesson } = {}) {
   const st = S.settings(), { work, rest } = P.roundTimes(st, plan.short);
-  const key = plan.key;
+  const key = plan.key, where = { scope: prog.id, key, part: part.id };
   const after = (ok) => { running = null; if (ok) { markPart(prog, key, i); toast(`${part.title.split(':')[0]} done.`); } rerender(); };
-  if (part.id === 'warm') running = runCamp(partCamp(P.warmSession(plan.short)), { onDone: after });
-  else if (part.id === 'cool') running = runCamp(partCamp(P.coolSession(plan.short)), { onDone: after });
-  else if (part.id === 'fin') running = runCamp(partCamp(P.finSession(plan.fin, plan.short)), { onDone: after });
-  else if (part.id === 'calm') running = runPlan(prePlan(CUE_WORDS[(plan.week + plan.k) % CUE_WORDS.length]), () => after(true));
-  else if (part.id === 'rounds') {
-    const t = roundsTheme(plan), equip = t.id.startsWith('reflex') ? 'shadow' : equipOf();
-    running = runRounds(roundsPlan(t.id, equip, { rounds: 3, work, rest, level: plan.level }), { equip, onDone: after });
-  } else if (part.id === 'tech') {
-    const l = lesson || plan.tech.find((x) => !(rec(prog.id).done[key]?.tech || []).includes(x.id)) || plan.tech[0];
-    setFlow({ prog: prog.id, key, part: 'tech', lesson: l.id });
-    location.hash = '#/learn/' + l.id;
-  } else if (part.id === 'pads') {
-    const done = `prog:${prog.id}:${key}:pads`;
-    setFlow({ prog: prog.id, key, part: 'pads', done });
-    const q = new URLSearchParams({ ids: plan.pads.join(','), rounds: '3', work: String(work), rest: String(rest), title: `${prog.title} · pads`, done });
-    location.hash = '#/free?' + q.toString();
-  } else if (part.id === 'def') {
-    setFlow({ prog: prog.id, key, part: 'def' });
-    const q = new URLSearchParams({ guard: plan.def.guard, level: plan.def.level, pace: plan.def.pace, rounds: '2', work: String(work), rest: String(rest), title: `${prog.title} · defence` });
-    location.hash = '#/defence/go?' + q.toString();
-  }
+  const spec = {
+    warm: () => ({ kind: 'camp', session: P.warmSession(plan.short) }),
+    cool: () => ({ kind: 'camp', session: P.coolSession(plan.short) }),
+    fin: () => ({ kind: 'camp', session: P.finSession(plan.fin, plan.short) }),
+    calm: () => ({ kind: 'calm', word: CUE_WORDS[(plan.week + plan.k) % CUE_WORDS.length] }),
+    rounds: () => ({ kind: 'rounds', theme: plan.rounds, rounds: 3, work, rest, level: plan.level }),
+    tech: () => ({ kind: 'tech', lesson: lesson || plan.tech.find((x) => !(rec(prog.id).done[key]?.tech || []).includes(x.id)) || plan.tech[0] }),
+    pads: () => ({ kind: 'pads', ids: plan.pads, rounds: 3, work, rest, title: `${prog.title} · pads` }),
+    def: () => ({ kind: 'def', def: plan.def, rounds: 2, work, rest, title: `${prog.title} · defence` }),
+  }[part.id];
+  if (spec) running = launch_(spec(), where, after);
 }
 
 // ---------- the module page: every programme ----------

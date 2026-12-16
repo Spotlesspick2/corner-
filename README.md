@@ -34,6 +34,7 @@ All content lives in `data/` and the course map is generated from it, so adding 
 - `data/course.js` — modules, units, sections, quick start, school and guard info
 - `data/technique.js` — technique notes used to build every full breakdown
 - `data/coaches.js`, `data/cues.js` — the five coaches and the constant cues
+- `data/today.js` — fight-camp blocks and what each kind of day is for
 - `data/programmes.js` — the six multi-week programmes: each week's theme, drills, rounds and defence settings
 - `data/conditioning.js`, `data/age.js` — Conditioning Camp sessions, the No equipment swaps, and what changes with age
 
@@ -57,7 +58,7 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
 2. Cuban, Soviet and peek-a-boo drills; Schools, Guard Academies, Counter-Punching, Defence Lab, Footwork, Shadow & Bag Rounds.
 3. ✅ Programmes, mastery map, Conditioning Camp (with No equipment and age matching), reaction engine, pulse control, weekly load and jump counter, Mind & Calm, diary.
 4. First-person ring sparring against 6 bots, corner advice, scouting reports.
-5. Today / fight-camp periodisation, session builder, final polish.
+5. ✅ Today (built from your week, programme and fight camp), 12-week fight camp in Soviet blocks, warm-up and cool-down on every session, training diary with trends, custom session builder. Still to come: final polish and character customisation.
 
 ## Safety
 Warm up first. Drink water. Stop if you feel dizzy or have chest pain. If you get headaches,

@@ -637,3 +637,54 @@ body.mirror.task.idle .camp-run:not(.paused) .cr-bar { opacity: 0; pointer-event
 .pp-drill { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line); }
 .pp-drill.got { border-color: #1f5a37; }
 .pp-drill a { color: var(--text); }
+
+/* ---------- today, fight camp, diary, builder, my week ---------- */
+.today-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 10px; }
+.today-sess > p { margin: 6px 0; }
+.today-cond .camp-card { display: grid; gap: 4px; max-width: 520px; }
+.week-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.ws-day { display: grid; justify-items: center; gap: 2px; padding: 8px 2px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); text-align: center; }
+.ws-day small { font-size: 11px; color: var(--dim); }
+.ws-day.today { border-color: var(--gold); }
+.ws-day.club, .ws-day.spar { box-shadow: inset 0 3px 0 var(--red); }
+.ws-day.gym { box-shadow: inset 0 3px 0 var(--blue); }
+.ws-day.rest { box-shadow: inset 0 3px 0 var(--dim); }
+.ws-day.free { box-shadow: inset 0 3px 0 var(--green); }
+.ws-tick { color: var(--green); font-weight: 900; min-height: 1.2em; }
+.today-campset { margin: 16px 0; padding: 0 14px 12px; border-radius: var(--radius); background: var(--bg2); border: 1px solid var(--line); }
+.today-campset summary { min-height: 52px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.camp-bar { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin: 8px 0; }
+.cb-wk { display: grid; place-items: center; height: 28px; border-radius: 6px; font-size: 12px; font-weight: 800; color: #0b0d11; opacity: .55; }
+.cb-wk.deload { background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.25) 0 3px, transparent 3px 7px) !important; }
+.cb-wk.now { opacity: 1; outline: 2px solid var(--text); outline-offset: 1px; }
+.cb-legend { display: flex; flex-wrap: wrap; gap: 10px; }
+.cb-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+.diary-form { display: grid; gap: 10px; }
+.df-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.df-field { display: grid; gap: 4px; font-size: 14px; }
+.df-in { display: flex; align-items: center; gap: 6px; }
+.df-in input { width: 100%; max-width: 110px; min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 17px; }
+.diary-form textarea { width: 100%; border-radius: 10px; border: 1px solid var(--line); background: var(--card); padding: 10px; font: inherit; }
+.df-felt { justify-content: flex-start; }
+.df-did { font-size: 14px; }
+.diary-form > .btn { justify-self: start; }
+.diary-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.diary-chart h3 { margin: 0 0 4px; font-size: 15px; }
+.diary-list { display: grid; gap: 8px; }
+.diary-row { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); cursor: pointer; }
+.diary-row.on { border-color: var(--gold); }
+.warn-box { border-color: var(--amber); }
+.builder-page input[type=search] { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); padding: 0 14px; font-size: 17px; margin: 10px 0; }
+.bld-results { margin-bottom: 10px; }
+.we-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; width: 100%; margin-top: 6px; }
+.we-day { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 4px 8px; padding: 8px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+.we-day select { min-height: 40px; min-width: 0; }
+.we-run { grid-column: 2; display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.week-edit { flex-direction: column; align-items: stretch; }
+.bests { margin: 0; padding-left: 20px; }
+.tbl-wrap { overflow-x: auto; }
+.bot-tiers { border-collapse: collapse; font-size: 14px; }
+.bot-tiers th, .bot-tiers td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: center; }
+.bot-tiers td:first-child, .bot-tiers th:first-child { text-align: left; }
+.we-day select { width: 100%; max-width: none; }
+.today-campset input[type=date] { min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); min-width: 150px; }

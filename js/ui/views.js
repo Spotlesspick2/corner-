@@ -4,7 +4,13 @@ import { viewMind, calmCharts } from './mind.js';
 import { viewRounds } from './rounds.js';
 import { viewFootwork } from './footwork.js';
 import { viewCamp, viewCampSession } from './conditioning.js';
-import { viewProgrammes, viewProgramme, viewProgSession, todayProgramme, inProgrammeFlow } from './programmes.js';
+import { viewProgrammes, viewProgramme, viewProgSession, inProgrammeFlow } from './programmes.js';
+import { viewToday } from './today.js';
+import { DAY_KINDS } from '../../data/today.js';
+import { PROGRAMMES } from '../../data/programmes.js';
+import * as PP from '../core/programmes.js';
+import { viewDiary, viewBuilder } from './diary.js';
+export { viewToday };
 export { inProgrammeFlow };
 import * as L from '../content/library.js';
 import * as S from '../core/store.js';
@@ -382,6 +388,8 @@ export function viewUnit(modId, unitId) {
   if (!m || !u) return viewNotFound();
   if (u.view === 'timer') return { ...viewTimerStub(), crumbs: [[m.title, '#/m/' + m.id], [u.title]] };
   if (u.view === 'progress') return { ...viewProgress(), crumbs: [[m.title, '#/m/' + m.id], [u.title]] };
+  if (u.view === 'diary') return viewDiary(m, u);
+  if (u.view === 'builder') return viewBuilder(m);
   S.setLast(`m/${modId}/${unitId}`, `${m.title} › ${u.title}`);
   lastUnit = { modId, unitId };
   const el = h('div');
@@ -486,38 +494,35 @@ export function viewSearch(params) {
   return { title: 'Search', crumbs: [['Drill Library', '#/m/library'], ['Search']], el };
 }
 
-// ---------------- TODAY (phase 1 version; fight camp arrives in phase 5) ----------------
-export function viewToday() {
-  const s = S.settings();
-  const d = new Date().getDay();
-  const sch = s.schedule;
-  const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d];
-  const el = h('div');
-  el.append(h('h1', null, `Today · ${day}`), coachLine('eli'));
-  const pr = todayProgramme();
-  if (pr) el.append(h('h2', null, 'Your programme'), pr);
-  const c = ctx();
-  const nw = S.needsWork().map((id) => L.lesson(id)).filter(Boolean);
-  const focus = (g) => L.select({ guard: g, base: true, kind: 'pads' }).filter((l) => l.level >= 2 && l.level <= s.level + 1);
-  const pick = (arr, n, seed) => { const a = [...arr]; let x = seed; const out = []; while (a.length && out.length < n) { x = (x * 9301 + 49297) % 233280; out.push(a.splice(x % a.length, 1)[0]); } return out; };
-  const seed = Number(S.todayStr().replace(/-/g, ''));
-  let plan, items;
-  if (sch.club.includes(d)) {
-    plan = 'Club night: a short technical session before you go, then mobility. Keep it sharp, not tiring.';
-    items = [...nw.slice(0, 1), ...pick(focus('philly'), 1, seed), ...pick(focus('high'), 1, seed + 1)].slice(0, 2);
-  } else if (sch.gym[d]) {
-    plan = `Gym day (${sch.gym[d]}): a 15-minute pads or defence session after the gym.`;
-    items = [...nw.slice(0, 1), ...pick([...focus('philly'), ...focus('high')], 2, seed)].slice(0, 2);
-  } else {
-    plan = 'Rest day: light shadowboxing, footwork and your mobility routine. Nothing hard.';
-    items = pick(L.select({ school: 'course', level: 1 }), 2, seed);
-  }
-  el.append(h('div', { class: 'info' }, h('h3', null, 'The plan'), h('p', null, plan),
-    h('p', { class: 'muted small' }, 'Warm up first (2–3 minutes of skipping or shadowboxing plus dynamic mobility). Fight-camp periodisation, full warm-ups and cool-downs arrive in phase 5.')));
-  el.append(h('h2', null, 'Technique'), cardList(items, 4));
-  if (!sch.rest.includes(d)) el.append(h('h2', null, 'Pads'), h('a', { class: 'btn play', href: '#/free?rounds=3', style: { maxWidth: '360px' } }, 'Free pads · 3 rounds'));
-  void c;
-  return { title: 'Today', crumbs: [['Today']], el };
+// ---------------- MY WEEK (Settings) ----------------
+// what each day is: Today, Programmes and the Conditioning Camp all plan around it
+function weekEditor() {
+  const box = h('div', { class: 'field week-edit' });
+  const order = [1, 2, 3, 4, 5, 6, 0], names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const valueOf = (sch, d) => (sch.spar || []).includes(d) ? 'spar' : (sch.club || []).includes(d) ? 'club' : sch.gym && sch.gym[d] ? 'gym:' + (['lower', 'upper', 'speed'].includes(sch.gym[d]) ? sch.gym[d] : 'full') : (sch.rest || []).includes(d) ? 'rest' : 'free';
+  const draw = () => {
+    const sch = S.settings().schedule;
+    const write = (d, v, run) => {
+      const cur = S.settings().schedule;
+      const nx = { club: (cur.club || []).filter((x) => x !== d), gym: { ...(cur.gym || {}) }, run: (cur.run || []).filter((x) => x !== d), rest: (cur.rest || []).filter((x) => x !== d), spar: (cur.spar || []).filter((x) => x !== d) };
+      delete nx.gym[d];
+      if (v === 'club') nx.club.push(d);
+      else if (v === 'spar') { nx.club.push(d); nx.spar.push(d); } else if (v.startsWith('gym:')) nx.gym[d] = v.slice(4);
+      else if (v === 'rest') nx.rest.push(d);
+      if (run) nx.run.push(d);
+      S.setSetting('schedule', nx);
+    };
+    box.replaceChildren(h('label', null, 'My week', h('small', null, 'Club nights, gym days and rest days. Today, the programmes and the Conditioning Camp plan around them.')),
+      h('div', { class: 'we-grid' }, order.map((d) => {
+        const sel = h('select', { 'aria-label': names[d] }, DAY_KINDS.map(([v, t]) => h('option', { value: v, selected: valueOf(sch, d) === v }, t)));
+        const run = h('input', { type: 'checkbox', checked: (sch.run || []).includes(d), 'aria-label': `${names[d]}: run` });
+        sel.onchange = () => write(d, sel.value, run.checked);
+        run.onchange = () => write(d, sel.value, run.checked);
+        return h('div', { class: 'we-day' }, h('b', null, names[d].slice(0, 3)), sel, h('label', { class: 'we-run small' }, run, ' run'));
+      })));
+  };
+  draw();
+  return box;
 }
 
 // ---------------- PROGRESS ----------------
@@ -539,6 +544,21 @@ export function viewProgress() {
     const pct = list.length ? Math.round((100 * rated) / list.length) : 0;
     return h('div', { class: 'mbar' }, h('span', { class: 'lbl' }, label), h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })), h('span', { class: 'small muted' }, `${rated}/${list.length}`));
   };
+  // bests: the reaction test, the eyes-open defence score
+  const eo = (p.eyesOpen || []).reduce((a, e) => (e.pct > (a ? a.pct : -1) ? e : a), null);
+  const bests = [p.reactionBest ? `Fastest reaction: ${p.reactionBest.ms} ms (${p.reactionBest.date})` : null, eo ? `Best eyes-open defence: ${eo.pct}% (${eo.made}/${eo.of}, ${eo.pace}, ${eo.date})` : null].filter(Boolean);
+  if (bests.length) el.append(h('h2', null, 'Bests'), h('ul', { class: 'bests' }, bests.map((x) => h('li', null, x))));
+  // sparring bots completed at each tier
+  const botIds = BOT_ORDER.filter((id) => BOTS[id]);
+  if (Object.keys(p.bots || {}).length) {
+    el.append(h('h2', null, 'Sparring bots completed'), h('div', { class: 'tbl-wrap' }, h('table', { class: 'bot-tiers' },
+      h('thead', null, h('tr', null, h('th', null, 'Bot'), TIERS.map((t) => h('th', null, t.name)))),
+      h('tbody', null, botIds.map((id) => { const res = (p.bots[id] || {}).results || []; return h('tr', null, h('td', null, BOTS[id].name), TIERS.map((t) => h('td', { 'aria-label': res.some((r) => r.tier === t.id) ? 'done' : 'not yet' }, res.some((r) => r.tier === t.id) ? '✓' : '·'))); })))));
+  }
+  // programmes
+  const pst = p.programme && p.programme.list ? p.programme.list : {};
+  const progs = PROGRAMMES.filter((x) => pst[x.id] && pst[x.id].start);
+  if (progs.length) el.append(h('h2', null, 'Programmes'), progs.map((x) => { const pct = PP.progressPct(pst[x.id], x); return h('div', { class: 'mbar' }, h('span', { class: 'lbl' }, x.title), h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })), h('span', { class: 'small muted' }, pct + '%')); }));
   el.append(h('h2', null, 'Mastery map (drills rated 4–5)'));
   for (const [k, v] of Object.entries(SCHOOLS)) { const ls = L.select({ school: k, base: true }); if (ls.length) el.append(bar(v.short, ls)); }
   for (const [k, v] of Object.entries(GUARDS)) { const ls = L.select({ guard: k, base: true }); if (ls.length) el.append(bar(v + ' (guard)', ls)); }
@@ -641,6 +661,7 @@ export function viewSettings() {
   };
   ageIn.onchange = ageApply;
   el.append(h('div', { class: 'field' }, h('label', null, 'My age', h('small', null, 'Sets the recommended pad speed, reaction time, round length and sparring level for your age, and matches the conditioning sessions to it. You can still change each one.')), ageIn));
+  el.append(weekEditor());
   el.append(toggle('ageNotes', 'Age advice when a section opens', 'A short safety and advice card for your age, once a day per section'));
   if (Object.keys(s.ageNotesOff || {}).length) el.append(h('div', { class: 'field' }, h('label', null, 'Sections with age advice turned off', h('small', null, Object.keys(s.ageNotesOff).map((k) => L.module(k)?.title || k).join(', '))), h('button', { class: 'btn small', onclick: () => { S.setSetting('ageNotesOff', {}); toast('Age advice back on for every section.'); dispatchEvent(new HashChangeEvent('hashchange')); } }, 'Turn back on')));
   el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));

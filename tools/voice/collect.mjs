@@ -18,6 +18,7 @@ import { SESSIONS, EXERCISES, CAMP_TALK, homeSession } from '../../data/conditio
 import { buildPlan, campSession, ageSession } from '../../js/core/camp.js';
 import { warmSession, coolSession, finSession } from '../../js/core/programmes.js';
 import { FINISHERS } from '../../data/programmes.js';
+import { deloaded } from '../../js/core/today.js';
 
 const tokens = new Set(), calls = new Set(), lines = new Set(), long = new Set(), combos = new Set();
 const add = (t, set = lines) => { t = String(t || '').trim(); if (t) set.add(t); };
@@ -90,6 +91,14 @@ for (const B of Object.values(BRAINS)) {
 for (const s0 of SESSIONS) for (const home of [false, true]) for (const age of [0, 9, 12, 14, 16, 40, 55, 70]) for (let seed = 1; seed <= 8; seed++) {
   const s = campSession(s0.id, home, age);
   for (const c of buildPlan(s, { pulse: true, home, seed, rnd: Math.random }).calls) add(c.text, c.kind === 'signal' ? calls : lines);
+}
+// Today: deload weeks (sets cut by a third) and sessions run without their own warm-up and cool-down
+for (const s0 of SESSIONS) for (const home of [false, true]) for (const age of [0, 12, 16, 40, 55]) for (let seed = 1; seed <= 3; seed++) {
+  for (const base of [deloaded(s0), { ...s0, warm: 'none', cool: 'none' }]) {
+    let s = home ? homeSession(base) : base;
+    if (age) s = ageSession(s, age);
+    for (const c of buildPlan(s, { pulse: true, seed, rnd: Math.random }).calls) add(c.text, c.kind === 'signal' ? calls : lines);
+  }
 }
 // Programmes: the warm-up, finisher and cool-down parts, short and full, with and without kit, at every age band
 for (const short of [false, true]) for (const base of [warmSession(short), coolSession(short), ...FINISHERS.map((f) => finSession(f, short))]) for (const home of [false, true]) for (const age of [0, 9, 12, 14, 16, 40, 55, 70]) for (let seed = 1; seed <= 3; seed++) {
