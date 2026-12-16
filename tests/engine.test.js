@@ -88,3 +88,53 @@ test('pads: the holder rests his pads between combos and brings them up as the c
   assert.ok(y(1.5) - y(0.4) > 12, `pads up ${y(1.5).toFixed(0)} vs rest ${y(0.4).toFixed(0)}`);
   assert.ok(y(end + 1.2) < y(1.5) - 10, 'pads down again after the combo');
 });
+
+// From the user's camera-tracking recording: the pad man's hook hung a foot in front of my face and never
+// met the glove I blocked it with, and my own hook carried on through his mitt to the edge of the screen.
+test('a blocked hook lands on the blocking glove, and he steps back out after', async () => {
+  const { worldToLocal } = await import('../js/engine/choreo.js');
+  const l = lessons().find((x) => x.id === 'hg-hook-block');
+  const sc = createScene({ guard: 'high' });
+  scheduleRep(sc, l.alts[0], 1, { reaction: 0.6 });
+  const t = sc.sounds.find((s) => s.name === 'hitMe').t;
+  const me = sc.me.rootAt(t), cJ = jointsAt(sc.coach, t), mJ = jointsAt(sc.me, t);
+  const mitt = worldToLocal(me, cJ.lHand), glove = worldToLocal(me, mJ.rHand), head = worldToLocal(me, mJ.head);
+  const d = Math.hypot(...mitt.map((x, i) => x - glove[i]));
+  assert.ok(d < 20, `mitt ${d.toFixed(1)} cm from the blocking glove`);
+  assert.ok(mitt[0] < head[0] - 15, 'the hook comes round to the side of my head');
+  const dist = (tt) => { const c = sc.coach.rootAt(tt), m = sc.me.rootAt(tt); return Math.hypot(c.x - m.x, c.z - m.z); };
+  assert.ok(dist(t) < 115, 'he is in hook range when it lands: ' + dist(t).toFixed(0));
+  assert.ok(Math.abs(dist(sc.end || 6) - dist(0)) < 6, 'back at pad range at the end');
+});
+
+test('camera tracking: my glove stops at the pad instead of going through it', async () => {
+  const { padStop, localJoints, toWorld } = await import('../js/engine/rig.js');
+  const L = lessons();
+  let checked = 0;
+  for (const id of ['hg-hook-block', 'hg-three-roll', 'co-c12']) {
+    const l = L.find((x) => x.id === id);
+    const sc = createScene({ guard: l.guard || 'high' });
+    scheduleRep(sc, l.alts[0], 1, { reaction: 0.6 });
+    for (const m of sc.marks.filter((k) => k.kind === 'hit')) {
+      const ms = sc.me.poseAt(m.t), cs = sc.coach.poseAt(m.t);
+      const cJ = toWorld(localJoints(cs.pose), cs.root);
+      const k = m.coachHand ? (/^[135]/.test(m.punch) ? 'lh' : 'rh') : null;
+      if (!k) continue;
+      const H = ms.pose[k], S = localJoints(ms.pose)[k === 'lh' ? 'lSh' : 'rSh'];
+      const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      assert.ok(gap(padStop(ms.pose, ms.root, cJ, cs)[k], H) < 0.5, `${id} ${m.punch}: a clean hit is left alone`);
+      if (m.orient === 0) {
+        const far = H.map((x, i) => S[i] + (x - S[i]) * 1.4);
+        assert.ok(gap(padStop({ ...ms.pose, [k]: far }, ms.root, cJ, cs)[k], H) < 9, `${id} ${m.punch}: a straight through the pad is held at it`);
+      }
+      if (m.orient === 1) {
+        const round = [H[0] + (k === 'lh' ? -25 : 25), H[1], H[2]];
+        assert.ok(gap(padStop({ ...ms.pose, [k]: round }, ms.root, cJ, cs)[k], H) < 9, `${id} ${m.punch}: a hook carried on round is held at the pad`);
+      }
+      const wide = [H[0] + (k === 'lh' ? 30 : -30), H[1], H[2]];
+      assert.equal(padStop({ ...ms.pose, [k]: wide }, ms.root, cJ, cs)[k], wide, `${id} ${m.punch}: a miss wide of the pad goes on`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 6, 'hits checked: ' + checked);
+});

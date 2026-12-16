@@ -156,3 +156,21 @@ test('motion capture: a real step to my left moves me left; stepping in moves me
   const r2 = an.liveBody().root;
   assert.ok(r2[1] > 15, 'moved forward: ' + JSON.stringify(r2));
 });
+
+// An iPhone can report the camera's size before it has turned the picture upright: picture x and y in
+// different units stretch every reach. The tracker follows the real shape of the frames it reads.
+test('the real picture shape is followed: a wrong size at the start is put right', () => {
+  const wide = sim({ guard: 'high', aspect: 4 / 3 });
+  const mk = (switchAt) => () => {
+    const an = new MoveAnalyser({ aspect: 0.75 });
+    const push = an.push.bind(an);
+    let n = 0;
+    an.push = (t, lm, wl) => { if (++n === switchAt) assert.equal(an.setAspect(4 / 3), true); return push(t, lm, wl); };
+    return an;
+  };
+  const r = evaluate(mk(45), wide);
+  assert.ok(r.ready, 'calibrated again on the real shape');
+  assert.ok(r.recall >= 0.6 && r.hand >= 0.9, `recall ${r.recall}, hand ${r.hand}`);
+  const an = new MoveAnalyser({ aspect: 0.75 });
+  assert.equal(an.setAspect(0.751), false, 'a rounding change does nothing');
+});

@@ -14,6 +14,7 @@ import { speakCombo, defenceCall, moveCall, feintCall, simName } from '../core/n
 export const RANGE = { pad: 142, out: 200, in: 96 };
 export const CLOSE_STEP = 18;
 // how close (root to root) the pad man comes to throw a hook that really goes over a rolling head
+const HOOK_RANGE = +(globalThis.HOOK_RANGE ?? 104), HOOK_SIDE = +(globalThis.HOOK_SIDE ?? 12), HOOK_DEPTH = +(globalThis.HOOK_DEPTH ?? -6);
 const ROLL_RANGE = 108; // (his right hook, from the back shoulder, needs 10 cm more)
 
 export const PACES = {
@@ -372,6 +373,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const reRoll = rolling && /^roll/.test(prev.defence || '');
         tImpact = lastImpact + Math.max(reRoll ? 0.52 : 0.3, pc.gap + 0.05);
         tStart = Math.max(lastStart + 0.12, tImpact - reaction * 0.75);
+        // the same hand again (a double hook, a double jab): it can't go again before the first has landed
+        if (prev.punch && b.punch && (+prev.punch[0]) % 2 === (+b.punch[0]) % 2) tStart = Math.max(tStart, lastImpact + 0.02);
       } else if (b.short && prev && prev.type === 'move' && sc.lastMove && sc.lastMove.i === i - 1) {
         // he fires back the moment my combo ends: the punch is already on its way while I step out,
         // and it falls short just as I land out of range
@@ -414,6 +417,21 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           sc.rollIn = (sc.rollIn || 0) + dIn;
         }
       }
+      // A head hook I block (or cover, or shell up for): he steps in and throws it for real, so the mitt comes
+      // round and taps the glove at my temple. From pad range his arm can't reach, and a hook that stops a
+      // foot in front of my face looks like nothing (and fills the first-person view with a hanging mitt).
+      const hookIn = !rolling && !b.short && isHook(b.punch) && !isBody(b.punch) && /^(block|shell|cover|elbow|forearm|catch|high guard)/.test(b.defence || '');
+      if (hookIn) {
+        const cr = coach.rootAt(tStart);
+        const myR = me.rootAt(tImpact);
+        const dIn = Math.max(0, Math.min(34, Math.hypot(myR.x - cr.x, myR.z - cr.z) - HOOK_RANGE + (b.punch[0] === '4' ? 10 : 0)));
+        if (dIn > 3) {
+          const cf = fwdOf(cr.rot);
+          const ts = Math.max(tStart - 0.06, tImpact - 0.4);
+          coach.moveRoot(ts, Math.min(0.3, tImpact - 0.06 - ts), { x: cr.x + cf[0] * dIn, z: cr.z + cf[1] * dIn, rot: cr.rot }, { lift: 5 });
+          sc.rollIn = (sc.rollIn || 0) + dIn;
+        }
+      }
       // aim: my head (or body) as it is when he starts the punch
       const myJ = jointsAt(me, tStart);
       let aimW = myJ.head;
@@ -429,6 +447,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       // he throws it where my head is in my guard (not where it is half way through the last roll)
       const aimHead = worldToLocal(cRoot, rolling ? toWorld(localJoints(myGuardPose(sc)), me.rootAt(tImpact)).head : myJ.head);
       if (rolling && !isHook(b.punch)) aim = [aimHead[0], aimHead[1] + 2, aimHead[2] + 2]; // a straight goes over the top
+      else if (hookIn) aim = [aim[0] + (b.punch[0] === '3' ? HOOK_SIDE : -HOOK_SIDE), aim[1] + 1, aim[2] + HOOK_DEPTH]; // round to the side of my head, where the blocking glove is
       else if (!rolling) aim = [aim[0], aim[1], aim[2] - (atGlove ? 33 : 12)];
       const ap = attackPose(b.punch, aim);
       if (rolling && isHook(b.punch)) {
@@ -457,6 +476,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         coach.addFx(tStart, tImpact + 0.08, side + 'Glow', true);
       }
       coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Mitt', 0);
+      coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Atk', true); // his punch on its way (and back)
       sound(sc, tImpact - 0.11, 'whoosh');
       const d = b.defence;
       const g = myGuardPose(sc);

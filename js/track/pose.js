@@ -66,7 +66,11 @@ export class PoseTracker {
     video.srcObject = this.stream;
     await video.play().catch(() => {});
     this.video = video;
-    // small mirrored preview with the tracked skeleton on top, so you can see you are in frame
+    // Small mirrored preview with the tracked skeleton on top, so you can see you are in frame. The picture
+    // is drawn on the canvas from the very frames the tracker reads, with the skeleton in the same mirror:
+    // a <video> on show is turned and mirrored by the browser its own way (iPhone Safari mirrors a front
+    // camera itself), and then the skeleton lands on the wrong side of you. The video stays in the page,
+    // all but invisible, so the phone keeps it playing.
     this.box = document.createElement('div');
     this.box.className = 'cam-box';
     video.className = 'cam-video';
@@ -84,6 +88,7 @@ export class PoseTracker {
     await new Promise((r) => { if (video.readyState >= 2) r(); else video.onloadeddata = () => r(); });
     const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
     this.box.style.aspectRatio = String(aspect); // phone held sideways (the TV set-up): a wide picture
+    this.aspect = aspect;
     this.analyser = new MoveAnalyser({ southpaw: this.southpaw, aspect, mode: this.capture });
     this.running = true;
     this.lastVideoT = -1;
@@ -108,6 +113,7 @@ export class PoseTracker {
     if (!this.running) return;
     this.ms = this.ms ? this.ms * 0.9 + d.ms * 0.1 : d.ms;
     if (typeof d.luma === 'number') this.luma = d.luma;
+    if (d.w && d.h) this.sizeIs(d.w, d.h);
     this.last = d.lm || null;
     if (d.lm && d.wl) { this.analyser.push(d.ts / 1000, d.lm, d.wl); this.analyser.arrived = performance.now() / 1000; }
     this.draw(d.lm);
@@ -136,6 +142,7 @@ export class PoseTracker {
       this.lastVideoT = v.currentTime;
       const tMs = performance.now();
       try {
+        this.sizeIs(v.videoWidth, v.videoHeight);
         const res = this.model.detectForVideo(v, tMs);
         const lm = res.landmarks && res.landmarks[0];
         const wl = res.worldLandmarks && res.worldLandmarks[0];
@@ -147,6 +154,8 @@ export class PoseTracker {
       this.ms = this.ms ? this.ms * 0.9 + ms * 0.1 : ms;
       this.detEnd = performance.now();
     }
+    // the picture in the preview keeps the camera's pace even when the tracker reads fewer frames
+    if (performance.now() - (this.drawnAt || 0) > 30) this.draw(this.last);
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => this.loop());
     else requestAnimationFrame(() => this.loop());
   }
@@ -170,13 +179,45 @@ export class PoseTracker {
     return performance.now() - (this.detEnd || 0) >= Math.min(60, ms * 1.1);
   }
 
+  // the size of the frames the tracker reads (the only true one: a phone can report the camera's size
+  // before it has turned the picture upright, or turn it later)
+  sizeIs(w, h) {
+    if (!(w > 0 && h > 0)) return;
+    const a = w / h;
+    if (this.aspect && Math.abs(a / this.aspect - 1) < 0.02) return;
+    this.aspect = a;
+    if (this.box) this.box.style.aspectRatio = String(a);
+    if (this.analyser && this.analyser.setAspect(a)) this.onStatus('Stand in your guard where the camera sees you from head to hips.');
+  }
+
   draw(lm) {
     const c = this.canvas;
     if (!c) return;
+    this.drawnAt = performance.now();
     const w = c.clientWidth || 96, h = c.clientHeight || 128;
     if (c.width !== w * 2) { c.width = w * 2; c.height = h * 2; }
     const g = c.getContext('2d');
-    g.clearRect(0, 0, c.width, c.height);
+    const v = this.video;
+    if (v && v.readyState >= 2 && !this.noPicture) {
+      // the camera frame, mirrored like a mirror (the same flip as the skeleton below)
+      try {
+        g.setTransform(-1, 0, 0, 1, c.width, 0);
+        g.globalAlpha = 0.6;
+        g.drawImage(v, 0, 0, c.width, c.height);
+        // a browser that draws camera frames as black: show the plain video underneath instead
+        this.nDrawn = (this.nDrawn || 0) + 1;
+        if (this.nDrawn === 20 || this.nDrawn === 60) {
+          const px = g.getImageData(c.width / 2 - 8, c.height / 2 - 8, 16, 16).data;
+          let sum = 0;
+          for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+          if (sum === 0) this.blackN = (this.blackN || 0) + 1;
+          if (this.blackN === 2) this.noPicture = true;
+        }
+      } catch (e) { this.noPicture = true; } // fall back to the plain video underneath
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1;
+      if (this.noPicture) { v.style.opacity = '0.55'; g.clearRect(0, 0, c.width, c.height); }
+    } else g.clearRect(0, 0, c.width, c.height);
     const ok = !!lm && this.analyser && this.analyser.ready;
     this.dot.style.background = !lm ? '#ff4d4f' : ok ? '#3ccf7a' : '#ffb02e';
     if (!lm) return;

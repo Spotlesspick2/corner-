@@ -103,10 +103,11 @@ self.onmessage = async (e) => {
     } catch (err) { /* a dropped frame is fine */ }
     const ms = performance.now() - t0;
     const lu = luma(bmp, d.ts);
+    const bw = bmp.width, bh = bmp.height;
     bmp.close();
     times.push(ms);
     if (times.length > 200) times.shift();
-    self.postMessage({ type: 'pose', ts: d.ts, lm, wl, ms, luma: lu });
+    self.postMessage({ type: 'pose', ts: d.ts, lm, wl, ms, luma: lu, w: bw, h: bh });
     maybeUpgrade();
   }
   if (d.type === 'close') { try { cur && cur.m.close(); } catch (err) { /* */ } cur = null; self.close(); }

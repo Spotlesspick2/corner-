@@ -115,6 +115,7 @@ export class MoveAnalyser {
     this.aspect = aspect; // video width / height, so picture x and y are in the same units
     // focal length in picture heights: a phone front camera sees about 65 degrees along its long side
     this.F = focal || (aspect >= 1 ? 0.78 * aspect : 0.78);
+    this.focalSet = !!focal;
     this.frames = [];
     this.punches = [];
     this.base = null;
@@ -415,6 +416,18 @@ export class MoveAnalyser {
     this.idleSince = { l: f.t, r: f.t };
   }
   get ready() { return !!this.base; }
+  // The camera picture changed shape: a phone turned, or a browser (iPhone Safari) that gives the size of
+  // the picture before it has turned it upright. Picture x and y must stay in the same units, else every
+  // reach across the picture is stretched (or squashed) and the guard learned so far is wrong: learn again.
+  setAspect(a) {
+    if (!(a > 0) || Math.abs(a / this.aspect - 1) < 0.02) return false;
+    this.aspect = a;
+    if (!this.focalSet) this.F = a >= 1 ? 0.78 * a : 0.78;
+    this.frames = []; this.prevLm = null;
+    for (const s of ['l', 'r']) { this.bone[s].u2 = []; this.bone[s].f2 = []; } // bone lengths seen in the picture
+    this.recalibrate();
+    return true;
+  }
   recalibrate() { this.base = null; this.calib = []; this.live = null; this.arm = { l: { state: 'idle' }, r: { state: 'idle' } }; }
 
   // While I box, my guard drifts (tired arms, a different stance): every quiet moment nudges the guard

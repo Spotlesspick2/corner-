@@ -2,7 +2,7 @@
 // 2D renderer, but with real lighting, shadows, human proportions, faces, clothes and a proper
 // boxing ring. Everything is built in code: no models, no photos, no external textures.
 import * as THREE from '../../vendor/three.min.js';
-import { localJoints, toWorld, clamp, lerp, BONES, mittNormal } from './rig.js';
+import { localJoints, toWorld, clamp, lerp, BONES, mittNormal, padStop } from './rig.js';
 import { fwdOf } from './choreo.js';
 import { Human, NEAR_FADE } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
@@ -964,6 +964,7 @@ export class Stage3D {
           lp.pose = P;
         }
         ms = { ...ms, pose: lp.pose, root: offsetRoot(ms.root, lp.root) };
+        if (coach.style && coach.style.mitts) ms = { ...ms, pose: padStop(ms.pose, ms.root, cJ, cs) };
       }
     }
     // You always watch him: whatever the defence (roll, slip, shell, catch), the gloves sit beside the face,
