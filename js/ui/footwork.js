@@ -8,8 +8,8 @@ import { freshSeed } from '../core/rng.js';
 import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
 import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
-import { footPlan, poseAt, rot } from '../core/feet.js';
-import { TIME_CALLS } from '../../data/cues.js';
+import { roundCursor } from '../core/rounds.js';
+import { footPlan, footSummary, keyAt, poseAt, rot } from '../core/feet.js';
 import { COACHES } from '../../data/coaches.js';
 import { FOOTWORK, FOOT_CATS } from '../../data/footwork.js';
 
@@ -64,7 +64,7 @@ export class FloorView {
     for (const [cx, cy] of [[-hs, -hs], [hs, -hs], [hs, hs], [-hs, hs]]) ctx.fillRect(X(cx) - 6 * dpr, Y(cy) - 6 * dpr, 12 * dpr, 12 * dpr);
     line(ctx, X(-10), Y(0), X(10), Y(0), '#3b414d', 2 * dpr); line(ctx, X(0), Y(-10), X(0), Y(10), '#3b414d', 2 * dpr);
     // ropes or a corner behind you, for those drills
-    const rp = this.plan.ropes.filter((r) => r.t <= t + 0.3).pop();
+    const rp = this.plan.ropes[keyAt(this.plan.ropes, t + 0.3)];
     if (rp && t - rp.t < 6) {
       const st = rp.st, c = [st.x, st.y];
       const seg = (a, b) => { const A = add(c, rot(a, st.h)), B = add(c, rot(b, st.h)); line(ctx, X(A[0]), Y(A[1]), X(B[0]), Y(B[1]), 'rgba(224,53,63,.75)', 5 * dpr); };
@@ -203,74 +203,122 @@ export function runFootwork(plan, { title, coach: coachId, space = 3, onDone } =
   const coach = COACHES[(s.coachSwap || {}).all] || COACHES[coachId] || COACHES.ramon;
   const say = (text, priority = 'call') => speak(text, { priority, coach });
   const cv = h('canvas', { class: 'fr-canvas', 'aria-label': 'Your feet, from above. Gold is your lead foot; the outlined feet show where the next move takes them.' });
-  const callEl = h('div', { class: 'fr-call' });
+  const callEl = h('div', { class: 'fr-call', role: 'status' });
   const clockEl = h('b', { class: 'fr-clock' }), stateEl = h('span', { class: 'fr-state muted' });
   const pauseBtn = h('button', { class: 'btn primary' }, 'Pause');
   const stopBtn = h('button', { class: 'btn' }, 'Stop');
-  const root = h('div', { class: 'feet-run', role: 'dialog', 'aria-label': title },
+  const root = h('dialog', { class: 'feet-run', 'aria-label': title },
     h('div', { class: 'fr-top' }, h('div', { class: 'fr-title' }, h('b', null, title), stateEl), clockEl),
     h('div', { class: 'fr-stage' }, cv, callEl),
     h('div', { class: 'fr-key muted' }, h('span', { class: 'sw lead' }), 'lead foot ', h('span', { class: 'sw rear' }), 'rear foot ', h('span', { class: 'sw ghost' }), 'next move'),
     h('div', { class: 'fr-bar' }, pauseBtn, stopBtn));
   document.body.append(root);
+  root.showModal();
   const view = new FloorView(cv, plan, { space, fitTo: 235 });
-  const tl = plan.tl, ev = events(tl);
-  let t = 0, last = performance.now(), lastEv = -1, paused = false, done = false, raf = 0, iv = 0, lock = null, shown = null;
+  const { tl } = plan;
+  const bell = roundCursor(events(tl)), voice = roundCursor(plan.calls);
+  let t = 0, last, paused = false, done = false, raf, iv, lock, shown = null;
+  const pending = new Set();
+  function later(ms, text, priority) {
+    const id = setTimeout(() => {
+      pending.delete(id);
+      if (!paused && !done) say(text, priority);
+    }, ms);
+    pending.add(id);
+  }
+  function emit(e) {
+    const delay = Math.max(0, e.t - t);
+    if (e.name === 'bell') {
+      play('bell', { rings: e.rings }, audioNow() + delay);
+      if (e.kind === 'start') later(delay * 1000 + 700, 'Round ' + e.round + '.', 'info');
+      else if (e.round < tl.rounds) later(delay * 1000 + 1200, 'Time. Walk back to the middle.', 'info');
+    } else if (e.name === 'call') {
+      if (e.text === 'tenRest') later(delay * 1000, 'Ten seconds. Get ready.', 'cue');
+      // Keep movement directions clear of overlapping time announcements.
+    } else play(e.name, {}, audioNow() + delay);
+  }
   function frame() {
+    if (paused || done) return;
     const ms = performance.now();
-    const dt = Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
+    t += (ms - last) / 1000;
     last = ms;
-    if (!paused) t += dt;
-    const look = document.hidden ? 1.6 : 0.12;
-    if (!paused) {
-      for (const e of ev) {
-        if (e.t <= lastEv || e.t > t + look) continue;
-        const when = audioNow() + Math.max(0, e.t - t), ms2 = Math.max(0, (e.t - t) * 1000);
-        if (e.name === 'bell') {
-          play('bell', { rings: e.rings }, when);
-          if (e.kind === 'start') setTimeout(() => !done && say(e.round === tl.rounds && tl.rounds > 1 ? `Last round. ${TIME_CALLS.last}` : `Round ${e.round}.`, 'info'), ms2 + 700);
-          if (e.kind === 'end') setTimeout(() => !done && say(e.round === tl.rounds ? 'Time! Good feet. Drink some water.' : 'Time. Walk back to the middle.', 'info'), ms2 + 1200);
-        } else if (e.name === 'clapper') play('clapper', {}, when);
-        else if (e.name === 'countdown') play('countdown', {}, when);
-        else if (e.name === 'call') setTimeout(() => !done && say(e.text === 'tenRest' ? 'Ten seconds. Get ready.' : TIME_CALLS[e.text], 'cue'), ms2);
-      }
-      for (const c of plan.calls) if (c.t > lastEv && c.t <= t + look) setTimeout(() => { if (!done && !paused) say(c.text, c.kind === 'reset' || c.kind === 'title' ? 'cue' : 'call'); }, Math.max(0, (c.t - t) * 1000));
-      lastEv = t + look;
-    }
+    const until = t + (document.hidden ? 1.6 : 0.12);
+    bell.advance(t, until, emit);
+    voice.advance(t, until, c => later(Math.max(0, c.t - t) * 1000, c.text,
+      c.kind === 'reset' || c.kind === 'title' ? 'cue' : 'call'));
     const st = stateAt(tl, t);
     if (st.done) { finish(true); return; }
-    clockEl.textContent = fmtTime(st.remaining);
-    stateEl.textContent = st.seg.type === 'work' ? ` · Round ${st.seg.round} of ${tl.rounds}` : st.seg.type === 'rest' ? ` · Rest, round ${st.seg.round} next` : ' · Get ready';
+    if (document.hidden) return;
+    const clock = fmtTime(st.remaining);
+    const state = st.seg.type === 'work' ? ' · Round ' + st.seg.round + ' of ' + tl.rounds
+      : st.seg.type === 'rest' ? ' · Rest, round ' + st.seg.round + ' next' : ' · Get ready';
+    if (clockEl.textContent !== clock) clockEl.textContent = clock;
+    if (stateEl.textContent !== state) stateEl.textContent = state;
     root.classList.toggle('rest', st.seg.type !== 'work');
     root.classList.toggle('warn', st.seg.type === 'work' && st.remaining <= 10);
-    let cur = null;
-    for (const c of plan.calls) { if (c.t > t) break; if (t - c.t < 1.6) cur = c; }
-    if (st.seg.type !== 'work') cur = null;
-    if (cur !== shown) { shown = cur; callEl.textContent = cur ? cur.show : ''; callEl.className = 'fr-call' + (cur ? ' pop k-' + cur.kind : ''); }
-    if (!document.hidden) { view.draw(t); raf = requestAnimationFrame(frame); }
+    const c = plan.calls[keyAt(plan.calls, t)];
+    const cur = c && t - c.t < (c.duration || 1.6) && st.seg.type === 'work' ? c : null;
+    if (cur !== shown) {
+      shown = cur;
+      callEl.textContent = cur ? cur.show : '';
+      callEl.className = 'fr-call' + (cur ? ' pop k-' + cur.kind : '');
+    }
+    view.draw(t);
+    raf = requestAnimationFrame(frame);
+  }
+  function release() {
+    cancelAnimationFrame(raf);
+    clearInterval(iv);
+    stopKeepAlive();
+    lock?.release();
+    lock = null;
+    pending.forEach(clearTimeout);
+    pending.clear();
+    stopSpeech();
+  }
+  function resume() {
+    last = performance.now();
+    startKeepAlive();
+    lock = holdAwake();
+    iv = setInterval(() => { if (document.hidden) frame(); }, 250);
+    frame();
   }
   function finish(ok) {
     if (done) return;
     done = true;
-    cancelAnimationFrame(raf); clearInterval(iv); stopKeepAlive();
-    try { if (lock) lock.release(); } catch (e) { /* */ }
-    if (!ok) stopSpeech();
-    const mins = Math.min(t, tl.total) / 60;
-    if (mins >= 1) for (const d of plan.drills) S.markDone('feet:' + d.id, { kind: 'footwork', mins: mins / plan.drills.length, rounds: Math.max(1, stateAt(tl, Math.min(t, tl.total - 0.01)).round), title: d.title });
-    setTimeout(() => root.remove(), ok ? 1500 : 0);
+    release();
+    document.removeEventListener('visibilitychange', visibility);
+    removeEventListener('hashchange', stop);
+    const log = footSummary(plan, t);
+    if (log) S.markDone(plan.drills.length > 1 ? 'feet:mixed' : log.ids[0],
+      { kind: 'footwork', ...log, title: title + (ok ? '' : ' · partial') });
+    root.close();
+    root.remove();
     running = null;
     if (onDone) onDone(ok);
   }
-  pauseBtn.onclick = () => { paused = !paused; pauseBtn.textContent = paused ? 'Resume' : 'Pause'; root.classList.toggle('paused', paused); if (paused) stopSpeech(); else lastEv = t; };
-  stopBtn.onclick = () => finish(false);
-  iv = setInterval(() => { if (document.hidden) frame(); }, 250);
-  startKeepAlive();
-  lock = holdAwake();
-  raf = requestAnimationFrame(frame);
-  addEventListener('visibilitychange', () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } });
-  running = { stop: () => finish(false), t: () => t, view };
-  // Back (or any move to another page) ends the session, as it ends the pad player
-  { const me = running; const onNav = () => { removeEventListener('hashchange', onNav); if (running === me) me.stop(); }; addEventListener('hashchange', onNav); }
+  function visibility() {
+    cancelAnimationFrame(raf);
+    if (!document.hidden) frame();
+  }
+  const stop = () => finish(false);
+  pauseBtn.onclick = () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    root.classList.toggle('paused', paused);
+    if (paused) {
+      release();
+      voice.seek(t);
+      stateEl.textContent = ' · Paused';
+    } else resume();
+  };
+  stopBtn.onclick = stop;
+  root.oncancel = e => { e.preventDefault(); stop(); };
+  root.onkeydown = e => e.stopPropagation();
+  document.addEventListener('visibilitychange', visibility);
+  addEventListener('hashchange', stop);
+  running = { stop, t: () => t, view };
+  resume();
   return running;
 }
 
@@ -293,12 +341,18 @@ function drillSheet(d, onStart) {
   const loop = () => {
     const t = ((performance.now() - t0) / 1000) % Math.max(10, plan.tl.segs[0].t1 - 2);
     view.draw(t);
-    let cur = null; for (const x of plan.calls) { if (x.t > t) break; if (t - x.t < 1.4) cur = x; }
-    cap.textContent = cur ? cur.show : '';
+    const cur = plan.calls[keyAt(plan.calls, t)];
+    const text = cur && t - cur.t < (cur.duration || 1.4) ? cur.show : '';
+    if (cap.textContent !== text) cap.textContent = text;
     raf = requestAnimationFrame(loop);
   };
-  const close = () => { cancelAnimationFrame(raf); root.remove(); };
-  const root = h('div', { class: 'fw-sheet', role: 'dialog', 'aria-label': d.title },
+  const close = () => {
+    cancelAnimationFrame(raf);
+    removeEventListener('hashchange', close);
+    root.close();
+    root.remove();
+  };
+  const root = h('dialog', { class: 'fw-sheet', 'aria-label': d.title },
     h('div', { class: 'fw-card' },
       h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'center' } }, h('h2', { style: { margin: 0 } }, d.title), h('button', { class: 'btn small', onclick: close }, 'Close')),
       h('p', { class: 'muted small' }, `Level ${d.level} · ${c.name} · ${FOOT_CATS.find((x) => x.id === d.cat).title}`),
@@ -311,13 +365,18 @@ function drillSheet(d, onStart) {
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '6px' }, onclick: () => { close(); onStart(d); } }, `Start ${cfg.rounds} × ${fmtTime(cfg.work)}`)));
   root.addEventListener('click', (e) => { if (e.target === root) close(); });
   document.body.append(root);
+  root.showModal();
+  root.oncancel = e => { e.preventDefault(); close(); };
+  root.onkeydown = e => e.stopPropagation();
+  addEventListener('hashchange', close);
   raf = requestAnimationFrame(loop);
 }
 
 export function viewFootwork(m) {
   const el = h('div');
   const cfg = cfgNow();
-  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'Floor arrows and coach calls, made for a small-ring-sized space. Gold is your lead foot; the outlined feet and arrows show the next move. Never more than two or three steps one way before you come back.'));
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'Floor arrows and coach calls, made for a small-ring-sized space. Gold is your lead foot; the outlined feet and arrows show the next move. Choose a clear square with extra room beyond it. Take small steps. Stop if you approach an edge.'));
+  el.append(h('a', { href: '#/stationary', class: 'btn' }, 'Short on space? Try stationary rounds'));
   const sel = (label, key, values, fmt, skey) => {
     const x = h('select', { 'aria-label': label }, values.map((v) => h('option', { value: v, selected: v === cfg[key] }, fmt(v))));
     x.onchange = () => { cfg[key] = +x.value; S.setSetting(skey, cfg[key]); };
@@ -344,5 +403,5 @@ export function viewFootwork(m) {
     }
     el.append(grid);
   }
-  return { title: m.title, crumbs: [[m.title]], el, cleanup: () => { if (running) running.stop(); document.querySelectorAll('.fw-sheet').forEach((x) => x.remove()); } };
+  return { title: m.title, crumbs: [[m.title]], el, cleanup: () => { if (running) running.stop(); } };
 }

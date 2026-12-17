@@ -80,7 +80,7 @@ def layouts(page):
     for width, height in [(320, 568), (390, 844), (768, 1024), (1024, 768)]:
         page.set_viewport_size({'width': width, 'height': height})
         for route in ['/', '/settings', '/progress', '/timer', '/today', '/search',
-                      '/m/gym', '/m/technique', '/m/rounds', '/m/bots', '/iq', '/stationary', '/passport']:
+                      '/m/gym', '/m/footwork', '/m/technique', '/m/rounds', '/m/bots', '/iq', '/stationary', '/passport']:
             page.evaluate("""r => new Promise(resolve => {
                 addEventListener('hashchange', () => requestAnimationFrame(() => resolve(true)), {once:true});
                 location.hash=r;
@@ -235,6 +235,47 @@ def academy(page):
     print('Offline IQ, Passport, limited space, short round and full-space return passed')
 
 
+def footwork(page):
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.evaluate("location.hash='/m/footwork'")
+    page.locator('.units .style-pick').first.click()
+    expect(page.locator('dialog.fw-sheet')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.locator('.fw-sheet')).to_have_count(0)
+    page.get_by_label('Your space').select_option('2.5')
+    page.get_by_label('Round length').select_option('60')
+    page.get_by_label('Rounds', exact=True).select_option('2')
+    mixed = page.get_by_role('button', name='Mixed footwork rounds')
+    mixed.click()
+    dialog = page.locator('dialog.feet-run')
+    expect(dialog).to_be_visible()
+    holders = "import('./js/core/wake.js').then(w=>w.awakeHolders())"
+    assert page.evaluate(holders) == 1
+    dialog.get_by_role('button', name='Pause').click()
+    assert page.evaluate(holders) == 0
+    expect(dialog.locator('.fr-state')).to_contain_text('Paused')
+    page.set_viewport_size({'width': 568, 'height': 320})
+    dialog.get_by_role('button', name='Resume').click()
+    assert page.evaluate(holders) == 1
+    assert page.evaluate("document.querySelector('.fr-bar').getBoundingClientRect().bottom <= innerHeight")
+    page.evaluate("""() => {
+        const now = performance.now.bind(performance);
+        performance.now = () => now() + 72000;
+    }""")
+    expect(dialog.locator('.fr-state')).to_contain_text('Rest')
+    dialog.get_by_role('button', name='Stop').click()
+    page.evaluate("delete performance.now")
+    expect(dialog).to_have_count(0)
+    assert page.evaluate(holders) == 0
+    logs = page.evaluate("""import('./js/core/store.js').then(s=>s.progress().log.filter(x=>x.kind==='footwork'))""")
+    assert len(logs) == 1 and logs[0]['rounds'] == 1 and logs[0]['id'] == 'feet:mixed', logs
+    mixed.click()
+    page.go_back()
+    expect(dialog).to_have_count(0)
+    assert page.evaluate(holders) == 0
+    print('Footwork preview, pause, rotation, partial log and Back passed')
+
+
 def offline(page, server):
     page.evaluate("location.hash='/timer'")
     page.get_by_role('button', name='Start', exact=True).click()
@@ -305,6 +346,7 @@ def offline(page, server):
     expect(page.locator('.timer-face .s')).to_have_text('GET READY')
     print('Failed update, safe activation, cache isolation and offline restart passed')
     academy(page)
+    footwork(page)
 
 
 def run(browser, server):
@@ -329,7 +371,7 @@ def run(browser, server):
     storage(page)
     offline(page, server)
     assert not errors, errors
-    print('Training and 52 layout checks passed')
+    print('Training and 56 layout checks passed')
 
 
 if __name__ == '__main__':

@@ -130,9 +130,12 @@ export function addOutput(entry) {
 
 export function markDone(id, info = {}) {
   const p = progress();
-  const d = p.done[id] || { n: 0, last: null };
-  d.n += 1; d.last = todayStr();
-  p.done[id] = d;
+  // One log entry can cover several practised footwork drills.
+  for (const key of info.ids || [id]) {
+    const d = p.done[key] || { n: 0, last: null };
+    d.n += 1; d.last = todayStr();
+    p.done[key] = d;
+  }
   p.log.push({ date: todayStr(), time: Date.now(), id, kind: info.kind || 'drill', mins: info.mins || 0, rounds: info.rounds || 0, title: info.title || id });
   if (p.log.length > 3000) p.log.splice(0, p.log.length - 3000);
   save();

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOOTWORK, FOOT_CATS } from '../data/footwork.js';
-import { parseSeq, tokKind, footPlan, poseAt, moveTrail, feetOf, flipTok, FOOT_MOVES, spaceLimit } from '../js/core/feet.js';
+import { feetIn, footSummary, parseSeq, tokKind, footPlan, poseAt, moveTrail, feetOf, flipTok, FOOT_MOVES, spaceLimit } from '../js/core/feet.js';
 
 const ang = (v) => Math.atan2(v[1], v[0]);
 const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -63,4 +63,41 @@ test('calls only inside the rounds, never on top of each other', () => {
   const work = plan.tl.segs.filter((s) => s.type === 'work');
   for (const c of plan.calls) assert.ok(work.some((s) => c.t >= s.t0 && c.t <= s.t1), `call at ${c.t}`);
   for (let i = 1; i < plan.calls.length; i++) assert.ok(plan.calls[i].t - plan.calls[i - 1].t >= 0.3, `calls ${i} too close`);
+});
+
+test('4,992 plans fit whole sequences and foot paths inside the bell and selected square', () => {
+  const mixed = FOOTWORK.filter(d => d.opp !== 'centre');
+  for (const drills of [...FOOTWORK, mixed]) for (const southpaw of [false, true])
+    for (const work of [60, 90, 120, 180]) for (const tempo of [0.8, 1, 1.25]) for (const space of [2.5, 3, 4, 5]) {
+      const cfg = { rounds: 1, work, tempo, space, southpaw };
+      const plan = footPlan(drills, cfg, 7);
+      const msg = (drills.id || 'mixed') + JSON.stringify(cfg);
+      assert.ok(plan.reps.length && plan.calls.length, msg);
+      assert.ok(plan.calls.every(c => c.t >= 8 && c.t < plan.tl.total), msg);
+      assert.ok(plan.segs.every(s => s.t0 >= 8 && s.t1 <= plan.tl.total), msg);
+      for (const seg of plan.segs) {
+        if (seg.still) continue;
+        for (let i = 0; i <= 8; i++) {
+          const feet = feetIn(seg, i / 8);
+          for (const foot of [feet.L, feet.R]) {
+            assert.ok(Math.max(Math.abs(foot.p[0]), Math.abs(foot.p[1])) + 19 <= space * 50, msg);
+          }
+        }
+      }
+    }
+});
+
+test('mixed practice counts completed repetitions and rounds once, including stops in a rest', () => {
+  const plan = footPlan(FOOTWORK.slice(0, 12), { rounds: 3, work: 60, rest: 30 }, 4);
+  assert.equal(footSummary(plan, 6), null);
+  const partial = footSummary(plan, 61);
+  assert.equal(partial.rounds, 0);
+  const rest = footSummary(plan, 75);
+  assert.equal(rest.rounds, 1);
+  assert.equal(rest.mins, 1.25);
+  assert.ok(rest.ids.length < 12);
+  assert.deepEqual(rest.ids, [...new Set(plan.reps.filter(rep => rep.round === 1).map(rep => 'feet:' + rep.id))]);
+  const full = footSummary(plan, plan.tl.total + 1);
+  assert.equal(full.rounds, 3);
+  assert.equal(full.mins, plan.tl.total / 60);
 });

@@ -139,26 +139,68 @@ export function feetIn(seg, u) {
 
 // ---------- the session plan ----------
 export function spaceLimit(space = 3) { return Math.max(60, space * 50 - 55); }
+// Reserve 19 cm for the drawn sole. A foot follows a translated arc around P.
+// Test the end positions and bound intermediate curvature by the maximum
+// distance of that arc from its chord (linear translation adds no curvature).
+function insideFloor(seg, limit) {
+  if (seg.still) return true;
+  for (const k of ['L', 'R']) {
+    const a = seg.from[k].p, b = seg.to[k].p;
+    const extent = Math.max(Math.abs(a[0]), Math.abs(a[1]), Math.abs(b[0]), Math.abs(b[1]));
+    if (extent > limit) return false;
+    if (!seg.dh) continue;
+    // For r(v) = rotation(dh*v) * (a-P + v*d), the maximum deviation
+    // from a straight chord on a unit interval is bounded by max |r''| / 8.
+    const angle = Math.abs(seg.dh);
+    const radius = Math.max(Math.hypot(...sub(a, seg.P)), Math.hypot(...sub(b, seg.P)));
+    const margin = (angle * angle * radius + 2 * angle * Math.hypot(...seg.dRoom)) / 8;
+    if (extent + margin > limit) return false;
+  }
+  return true;
+}
+
 const wordsIn = (s) => s.split(/[\s,]+/).filter(Boolean).length;
 
 // drills: one drill or several (mixed: a new drill every few reps). cfg: rounds, work, rest, tempo, space, southpaw
 export function footPlan(drills, cfg = {}, seed = 1) {
   drills = [].concat(drills);
   const rng = makeRng(seed);
-  const tempo = cfg.tempo || 1, R = spaceLimit(cfg.space || 3), sw = !!cfg.southpaw;
-  const tl = buildTimeline({ rounds: cfg.rounds || 3, work: cfg.work || 120, rest: cfg.rest || 45, prep: cfg.prep ?? 8 });
-  const segs = [], calls = [], oppKeys = [], ropes = [];
+  const space = [2.5, 3, 4, 5].includes(cfg.space) ? cfg.space : cfg.space == null ? 3 : 2.5;
+  const tempo = [0.8, 1, 1.25].includes(cfg.tempo) ? cfg.tempo : 1;
+  const R = spaceLimit(space), sw = !!cfg.southpaw;
+  const tl = buildTimeline({
+    rounds: Number.isInteger(cfg.rounds) && cfg.rounds > 0 && cfg.rounds <= 6 ? cfg.rounds : 3,
+    work: cfg.work > 0 && cfg.work <= 180 ? Number(cfg.work) : 120,
+    rest: cfg.rest >= 0 && cfg.rest <= 120 ? Number(cfg.rest) : 45,
+    prep: cfg.prep >= 0 && cfg.prep <= 60 ? Number(cfg.prep) : 8,
+  });
+  const segs = [], calls = [], oppKeys = [], ropes = [], reps = [];
+  const limit = space * 50 - 19;
   for (const w of tl.segs.filter((s) => s.type === 'work')) {
     let drill = drills[Math.floor(rng.next() * drills.length)];
     const circle = (dr) => dr.opp === 'centre';
-    const D = Math.min(100, R - 5);
+    // Circling may include a full step away before the next turn.
+    const stepOut = drills.some(d => circle(d) && parseSeq(d.seq).includes('step back'));
+    const D = Math.min(100, R - 5, limit - 28 - (stepOut ? 32 : 0));
     let st = { x: 0, y: circle(drill) ? -D : 0, h: 0, sw };
     let opp = { x: 0, y: circle(drill) ? 0 : 125 };
     oppKeys.push({ t: w.t0, x: opp.x, y: opp.y, jump: true });
     segs.push({ t0: w.t0, t1: w.t0, st0: st, st1: st, from: feetOf(st), to: feetOf(st), still: true });
     let t = w.t0 + 1.2, rep = 0, inDrill = 0;
     const moveOpp = (x, y, at, dur = 0.6) => { oppKeys.push({ t: at, x: opp.x, y: opp.y }); opp = { x, y }; oppKeys.push({ t: at + dur, x, y }); };
-    const runToks = (toks, kind) => {
+    const home = st, target = opp;
+    const centre = () => {
+      // Let the boxer return at walking pace. Never demonstrate a jump across the floor.
+      calls.push({ t, text: 'Back to the middle.', show: 'RESET · RETURN TO START', duration: 5, kind: 'reset', drill: drill.id });
+      t += 5;
+      st = home;
+      opp = target;
+      oppKeys.push({ t, ...opp, jump: true });
+      segs.push({ t0: t, t1: t, st0: st, st1: st, from: feetOf(st), to: feetOf(st), still: true });
+    };
+    const runToks = toks => {
+      const start = t, before = st, other = opp;
+      const ns = segs.length, nc = calls.length, no = oppKeys.length;
       for (const tok of toks) {
         const k = tokKind(tok);
         const lag = (0.2 + 0.2 * wordsIn(sayTok(tok))) / Math.min(1.25, tempo);
@@ -187,8 +229,18 @@ export function footPlan(drills, cfg = {}, seed = 1) {
           t = t0 + 0.45 / tempo;
         }
       }
+      // Test the actual time of the entire sequence, including speech, foot
+      // transitions and multi-punch combinations. Commit it as one unit.
+      let failure = t > w.t1 - 0.5 ? 'time' : null;
+      for (let i = ns; !failure && i < segs.length; i++) if (!insideFloor(segs[i], limit)) failure = 'space';
+      if (failure) {
+        segs.length = ns; calls.length = nc; oppKeys.length = no;
+        st = before; opp = other; t = start;
+      }
+      return failure;
     };
     while (true) {
+      const callStart = calls.length;
       // mixed sessions change drill every 4 reps
       if (drills.length > 1 && inDrill >= 4) {
         const next = drills.filter((x) => x !== drill && circle(x) === circle(drill));
@@ -197,11 +249,18 @@ export function footPlan(drills, cfg = {}, seed = 1) {
       let toks = parseSeq(drill.seq);
       if (drill.alt && rep % 2 === 1) toks = toks.map(flipTok);
       if (sw) toks = toks.map(flipTok);
-      // how long this rep takes (roughly), so it fits in the round
-      const est = toks.reduce((s, k) => s + (FOOT_MOVES[k] ? FOOT_MOVES[k].dur : 0.45) / tempo + 0.5, 0);
-      if (t + est > w.t1 - 1) break;
-      if (drill.ctx) ropes.push({ t, ctx: drill.ctx, st });
-      runToks(toks, 'rep');
+      const context = { t, ctx: drill.ctx, st };
+      const failure = runToks(toks);
+      if (failure) {
+        if (failure === 'time' || st === home || t + 5 >= w.t1) {
+          calls.length = callStart; // drop any title for a rep we cannot start
+          break;
+        }
+        centre();
+        continue;
+      }
+      if (drill.ctx) ropes.push(context);
+      reps.push({ id: drill.id, end: t, round: w.round });
       rep++; inDrill++;
       t += 0.55 / tempo;
       if (!circle(drill)) {
@@ -227,8 +286,14 @@ export function footPlan(drills, cfg = {}, seed = 1) {
         if (back.length) {
           calls.push({ t, text: 'Back to the middle.', show: 'BACK TO THE MIDDLE', kind: 'reset', drill: drill.id });
           t += 1.1;
-          if (t + back.length * 0.9 > w.t1 - 1) break;
-          runToks(back, 'reset');
+          const failure = runToks(back);
+          if (failure) {
+            calls.pop();
+            t -= 1.1;
+            if (failure === 'time' || t + 5 >= w.t1) break;
+            centre();
+            continue;
+          }
           t += 0.4 / tempo;
           if (!circle(drill)) { const f = rot([0, 125], st.h); moveOpp(st.x + f[0], st.y + f[1], t - 0.4, 0.6); }
         }
@@ -238,7 +303,28 @@ export function footPlan(drills, cfg = {}, seed = 1) {
   segs.sort((a, b) => a.t0 - b.t0);
   calls.sort((a, b) => a.t - b.t);
   oppKeys.sort((a, b) => a.t - b.t);
-  return { drills, tl, segs, calls, oppKeys, ropes, R };
+  return { drills, tl, segs, calls, oppKeys, ropes, reps, R };
+}
+
+// A mixed session contributes its minutes and rounds once. Only drills
+// with a complete scheduled repetition receive a practice checkmark.
+export function footSummary(plan, elapsed) {
+  const t = Math.min(elapsed, plan.tl.total);
+  const ids = [...new Set(plan.reps.filter(rep => rep.end <= t).map(rep => 'feet:' + rep.id))];
+  const rounds = plan.tl.segs.filter(seg => seg.type === 'work' && seg.t1 <= t).length;
+  if (!ids.length || t < 60) return null;
+  return { ids, rounds, mins: t / 60 };
+}
+
+// Find the last key at or before t, including coincident keys.
+export function keyAt(keys, t) {
+  let lo = 0, hi = keys.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (keys[m].t <= t) lo = m + 1;
+    else hi = m;
+  }
+  return lo - 1;
 }
 
 // Where everything is at time t: feet, body centre and heading, the opponent, and the next move to show.
@@ -262,10 +348,12 @@ export function poseAt(plan, t) {
   const act = s.punch || s.upper ? (t >= s.t0 && t < s.t1 ? { tok: s.punch || s.upper, u: (t - s.t0) / (s.t1 - s.t0), punch: !!s.punch } : null) : null;
   // the opponent, eased between keyframes
   const K = plan.oppKeys;
-  let o = K[0] || { x: 0, y: 125 };
-  for (let j = 0; j < K.length; j++) {
-    if (K[j].t > t) { const a = K[j - 1]; if (a && !K[j].jump) { const v = ease((t - a.t) / Math.max(1e-6, K[j].t - a.t)); o = { x: lerp(a.x, K[j].x, v), y: lerp(a.y, K[j].y, v) }; } break; }
-    o = K[j];
+  const j = keyAt(K, t);
+  const a = K[j], b = K[j + 1];
+  let o = a || K[0] || { x: 0, y: 125 };
+  if (a && b && !b.jump) {
+    const v = ease((t - a.t) / Math.max(1e-6, b.t - a.t));
+    o = { x: lerp(a.x, b.x, v), y: lerp(a.y, b.y, v) };
   }
   const sw = (t >= s.t1 ? s.st1 : s.st0).sw;
   return { feet, c, h, sw, opp: o, next, act, seg: s, u };
