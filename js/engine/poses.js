@@ -122,7 +122,7 @@ export function punchPose(g, punch, target) {
     // (measured: trunk turns ~70 degrees through a cross, the centre of mass moves ~12 cm forward, 61/39 on the lead leg)
     o = { yaw: -0.45, hipYaw: -0.08, lean: g.lean + 0.1, rh: tgt, rElb: 0, rRoll: 1.5, lRoll: 0.4,
       head: [g.head[0] + 6, g.head[1] - 3, g.head[2] + 8], hip: [g.hip[0] + 3, g.hip[1] - 1.5, g.hip[2] + 10],
-      rf: [g.rf[0] + 1, 4.5, g.rf[2] + 1], rfa: 0.3, lSh: 0, rSh: 3 };
+      rf: [g.rf[0], 4.5, g.rf[2]], rfa: 0.3, lSh: 0, rSh: 3 };
   } else if (k === '3') {
     // lead hook: lead heel turns out and the hips then shoulders whip round to the right (the lead shoulder
     // drives through and ends in front, covering the chin), elbow up level with the fist, fist vertical
@@ -298,7 +298,7 @@ export function attackPose(punch, aim) {
   const base = { hip: add3(g.hip, [0, body ? -9 : -1, 12]), lf: add3(g.lf, step), lean: g.lean + 0.1 + (body ? 0.12 : 0) };
   let o, arc = null;
   if (k === '1') o = { ...base, yaw: 0.95, lh: aim, lElb: 0, rh: [-9, 146, 36], rElb: 0.05 };
-  else if (k === '2') o = { ...base, yaw: -0.35, hipYaw: -0.05, rh: aim, rElb: 0, lh: [10, 146, 38], lElb: 0.05, rf: add3(g.rf, [0, 4, 4]), rfa: 0.35 };
+  else if (k === '2') o = { ...base, yaw: -0.35, hipYaw: -0.05, rh: aim, rElb: 0, lh: [10, 146, 38], lElb: 0.05, rf: add3(g.rf, [0, 4, 0]), rfa: 0.35 };
   else if (k === '3') { o = { ...base, yaw: 0.85, hipYaw: 0.8, lh: add3(aim, [6, 0, -4]), lElb: 1, rh: [-8, 148, 30], lfa: -0.4 }; arc = { lh: [16, 0, -8] }; }
   else if (k === '4') { o = { ...base, yaw: -0.4, hipYaw: 0.0, rh: add3(aim, [-6, 0, -4]), rElb: 1, lh: [8, 148, 30], rf: add3(g.rf, [0, 4, 0]), rfa: 0.35 }; arc = { rh: [-16, 0, -8] }; }
   else if (k === '5') { o = { ...base, yaw: 0.45, lh: aim, lElb: 0, rh: [-8, 148, 30] }; arc = { lh: [0, -22, -6] }; }

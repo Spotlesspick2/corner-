@@ -63,6 +63,27 @@ const snapBack = (u) => 1 - ease(u) - 0.07 * Math.sin(Math.PI * u) * u * u;
 // a struck mitt or a jolted body: quick give, a damped wobble back
 const spring = (u) => Math.exp(-3.2 * u) * Math.cos(2.6 * Math.PI * u) * (1 - u);
 
+// Rotate around the ball of the moving shoe, in the same local frame as
+// the leg solver. The stance or step provides the reference heading.
+function turnBoot(foot, from, to) {
+  const radius = BONES.toeReach * BONES.ballFraction;
+  foot[0] += radius * (Math.sin(from) - Math.sin(to));
+  foot[2] += radius * (Math.cos(from) - Math.cos(to));
+}
+
+// At full stride the hips can outrun the rear leg. Roll onto the toes
+// before the leg solver straightens the knee and drags the ankle inwards.
+function rollHeel(foot, lift, x, y, z) {
+  const reach = BONES.thigh + BONES.shin - 0.4;
+  const vertical2 = reach * reach - (foot[0] - x) ** 2 - (foot[2] - z) ** 2;
+  const height = y - BONES.ankle - foot[1];
+  if (height * height <= vertical2) return;
+  const extra = height - Math.sqrt(Math.max(0, vertical2));
+  // Ease into the correction over the first half centimetre.
+  const rise = extra < 0.5 ? extra * extra : extra - 0.25;
+  foot[1] = Math.max(foot[1], Math.min(foot[1] + rise, (lift || 0) + BONES.maxHeelRise));
+}
+
 export class Track {
   constructor(base, root, opts = {}) {
     this.base = base;
@@ -251,9 +272,11 @@ export class Track {
       active.push(a);
     }
     active.sort((a, b) => a.t0 - b.t0);
+    let striking = false;
     for (const a of active) {
       if (a.chain) {
         let ap = a.pose;
+        if (ap && CHAIN_TAGS.has(a.tag)) striking = true;
         // the hand that is not striking keeps its guard offset
         if (ap && biasOf && a.strike) {
           const k = a.strike === 'lh' ? 'rh' : 'lh';
@@ -300,7 +323,24 @@ export class Track {
       }
     }
     const root = this.rootAt(t);
-    if (root.stepU >= 0) this._plantFeet(pose, t, root);
+    // Keep the strike's local turn through a travelling step. Applying it
+    // after placement also keeps the heel continuous at both step edges.
+    const left = striking ? pose.lfa - base.lfa : 0;
+    const right = striking ? pose.rfa - base.rfa : 0;
+    if (root.stepU >= 0) {
+      this._plantFeet(pose, t, root);
+      pose.lfa += left;
+      pose.rfa += right;
+    }
+    if (left) turnBoot(pose.lf, pose.lfa - left, pose.lfa);
+    if (right) turnBoot(pose.rf, right - pose.rfa, -pose.rfa);
+    if (pose.lf && pose.rf && Number.isFinite(pose.hipYaw)) {
+      const dx = BONES.hipHalf * Math.cos(pose.hipYaw);
+      const dz = BONES.hipHalf * Math.sin(pose.hipYaw);
+      const [x, y, z] = pose.hip;
+      rollHeel(pose.lf, pose.lLift, x + dx, y, z + dz);
+      rollHeel(pose.rf, pose.rLift, x - dx, y, z - dz);
+    }
     const fx = {};
     for (const f of this.fx) if (t >= f.t0 && t <= f.t1) fx[f.key] = f.value;
     return { pose, root, fx, active, exhalation };

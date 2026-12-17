@@ -88,3 +88,90 @@ test('Performance sole clears the floor on a step and rolls onto its front durin
     if (move === 'pivot 90') assert.ok(boot.localToWorld(point.set(0, 0, -12.8)).y > 1);
   }
 });
+
+function strikeScene(guard, switched, punch, move, counter = false) {
+  const sc = createScene({ guard });
+  if (switched) {
+    sc.me.base = mirrorPose(sc.me.base);
+    sc.switched = true;
+  }
+  const beat = counter ? { type: 'sim', punch: '1', mine: punch, defence: move } : { type: 'hit', punch, move };
+  scheduleRep(sc, [{ ...beat, step: 0 }], 1, { reaction: 0.6, keepSwitched: true });
+  return sc;
+}
+
+function forefoot(j, side) {
+  const ankle = j[side + 'Ank'], toe = j[side + 'Toe'];
+  return [0, 2].map(k => ankle[k] + (toe[k] - ankle[k]) * BONES.ballFraction);
+}
+
+const guards = ['high', 'philly', 'peekaboo', 'long', 'cuban'];
+
+test('stationary strikes turn on the ball and recover without dragging either shoe', () => {
+  for (const guard of guards) for (const switched of [false, true]) {
+    for (const punch of ['1', '2', '3', '4', '5', '6', '2b', '3b', '4b']) {
+      const { me } = strikeScene(guard, switched, punch);
+      const a = me.actions.find(a => a.tag === 'punch');
+      const start = jointsAt(me, a.t0);
+      for (let i = 0; i <= 40; i++) {
+        const j = jointsAt(me, a.t0 + (a.t1 - a.t0) * i / 40);
+        for (const s of ['l', 'r']) {
+          const [x, z] = forefoot(start, s), [u, v] = forefoot(j, s);
+          assert.ok(Math.hypot(x - u, z - v) < 0.01, guard + ' ' + punch);
+          assert.equal(j[s + 'Toe'][1], 0.5);
+        }
+      }
+      if ('2346'.includes(punch[0])) {
+        const s = (punch[0] === '3') !== switched ? 'l' : 'r';
+        const j = jointsAt(me, a.t0 + a.rise);
+        assert.ok(j[s + 'Heel'][1] > 1.5);
+        assert.ok(Math.abs(j[s + 'Ank'][0] - start[s + 'Ank'][0]) > 4);
+      }
+    }
+  }
+});
+
+test('step-cross and stepping hook keep the turn through landing and respect leg reach', () => {
+  for (const guard of guards) for (const switched of [false, true]) {
+    for (const move of ['step in', 'step back', 'step left', 'step right']) for (const punch of ['2', '3']) {
+      const { me } = strikeScene(guard, switched, punch, move);
+      const a = me.actions.find(a => a.tag === 'punch'), m = me.roots[1];
+      const key = (punch === '3') !== switched ? 'lfa' : 'rfa';
+      assert.ok(Math.abs(me.poseAt(a.t0 + a.rise).pose[key] - a.pose[key]) < 1e-6);
+      for (const t of [m.t0, m.t0 + m.dur]) {
+        const before = jointsAt(me, t - 1e-6), after = jointsAt(me, t + 1e-6);
+        for (const k of ['lToe', 'rToe', 'lAnk', 'rAnk']) {
+          assert.ok(before[k].every((v, i) => Math.abs(after[k][i] - v) < 0.001), move + ' ' + k);
+        }
+      }
+      for (let i = 0; i <= 40; i++) {
+        const { pose } = me.poseAt(m.t0 + m.dur * i / 40);
+        const j = localJoints(pose);
+        for (const s of ['l', 'r']) {
+          assert.ok(Math.abs(j[s + 'Ank'][1] - BONES.ankle - pose[s + 'f'][1]) < 0.01, guard + ' ' + move);
+        }
+      }
+    }
+  }
+});
+
+test('check hooks and simultaneous counters turn once around the correct lead shoe', () => {
+  for (const switched of [false, true]) for (const counter of [false, true]) {
+    const { me, fp } = strikeScene('high', switched, '3', 'check pivot', counter);
+    const m = me.roots[1], lead = switched ? 'r' : 'l';
+    assert.equal(me.actions.find(a => a.tag === 'punch').strike, lead + 'h');
+    assert.equal(fp.find(a => a.kind === 'punch').hand, lead);
+    const [x, z] = forefoot(jointsAt(me, m.t0 - 0.1), lead);
+    let last;
+    for (let i = -10; i <= 120; i++) {
+      const t = m.t0 + i * m.dur / 100;
+      const [u, v] = forefoot(jointsAt(me, t), lead);
+      assert.ok(Math.hypot(x - u, z - v) < 0.01);
+      const { root, pose } = me.poseAt(t);
+      const yaw = (switched ? 1 : -1) * (root.rot - m.from.rot) - pose[lead + 'fa'];
+      assert.ok(last === undefined || yaw >= last - 1e-6, 'shoe must not reverse at recovery');
+      last = yaw;
+    }
+    assert.ok(last > 0.8);
+  }
+});

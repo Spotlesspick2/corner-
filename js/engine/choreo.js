@@ -104,6 +104,26 @@ function addCall(sc, t0, t1, text, kind) { sc.calls.push({ t0, t1, text, kind })
 function say(sc, t, text, kind = 'call') { sc.speech.push({ t, text, kind }); }
 function sound(sc, t, name, opts) { sc.sounds.push({ t, name, ...(opts || {}) }); }
 
+// A check hook already turns the whole stance. Let the lead shoe
+// begin the turn slightly ahead of the body, without winding it back
+// against the pivot as the glove comes home.
+function aimPunch(guard, punch, target, switched, move, earlyPivot = false) {
+  const pp = switched
+    ? punchPose(mirrorPose(guard), punch, [-target[0], target[1], target[2]])
+    : punchPose(guard, punch, target);
+  if (switched) {
+    pp.pose = mirrorPartial(pp.pose);
+    if (pp.arc) pp.arc = mirrorPartial(pp.arc);
+  }
+  const pose = pp.pose;
+  if (!move?.includes('pivot')) return pp;
+  const key = switched ? 'rfa' : 'lfa';
+  if (pose[key] !== undefined) {
+    pose[key] = guard[key] - (move === 'check pivot' && !earlyPivot ? 0.15 : 0);
+  }
+  return pp;
+}
+
 function myGuardPose(sc) {
   const g = guardPose(sc.myGuard);
   return sc.switched ? mirrorPose(g) : g;
@@ -146,7 +166,7 @@ function myMoveTarget(sc, move, root, t) {
       // to the left, so I leave his line to my left as the hook lands and he carries on past my right side.
       const an = sc.switched ? J.rAnk : J.lAnk, toe = sc.switched ? J.rToe : J.lToe;
       const foot = [an[0] + (toe[0] - an[0]) * BONES.ballFraction, 0, an[2] + (toe[2] - an[2]) * BONES.ballFraction];
-      const d = { 'pivot right': -1.0, 'pivot 90': Math.PI / 2, 'pivot 90 right': -Math.PI / 2, 'check pivot': -1.15 }[move] ?? 1.15;
+      const d = { 'pivot right': -1.0, 'pivot 90': Math.PI / 2, 'pivot 90 right': -Math.PI / 2, 'check pivot': sc.switched ? 1.15 : -1.15 }[move] ?? 1.15;
       pivotAbout(foot, d);
       break;
     }
@@ -369,16 +389,12 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       const myRootAtLand = me.rootAt(tLand);
       let local = worldToLocal(myRootAtLand, cp);
       const g = myGuardPose(sc);
-      const aim = () => {
-        if (!switched) return punchPose(g, b.punch, local);
-        const q = punchPose(mirrorPose(g), b.punch, [-local[0], local[1], local[2]]);
-        return { pose: mirrorPartial(q.pose), arc: q.arc ? mirrorPartial(q.arc) : null };
-      };
+      const aim = () => aimPunch(g, b.punch, local, switched, b.move);
       let pp = aim();
       // A real pad man sets the mitt where the punch lands at full stretch: when my arm can't get there (the
       // back hand from a bladed stance, a punch straight after a step), he reaches it in to meet it.
       {
-        const reached = localJoints({ ...(switched ? mirrorPose(g) : g), ...pp.pose })[myHandKey(b.punch, switched)];
+        const reached = localJoints({ ...g, ...pp.pose })[myHandKey(b.punch, switched)];
         const short = Math.hypot(reached[0] - local[0], reached[1] - local[1], reached[2] - local[2]);
         if (short > 1.5) {
           const toMe = v.sub(toWorld({ x: reached }, myRootAtLand).x, cp);
@@ -629,17 +645,17 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const pws = padWrist(sc, freeHand, mo, tImpact);
         const myR = me.rootAt(tImpact);
         const local = worldToLocal(myR, pws.wrist);
-        const pp = punchPose(g, b.mine, local);
+        const pp = aimPunch(g, b.mine, local, sc.switched, d, true);
+        const myHand = myHandKey(b.mine, sc.switched)[0];
         const rise = 0.15;
         if (!ghost) {
-          me.add({ t0: tImpact - rise, rise, ...padTiming(b.mine), pose: pp.pose, arc: pp.arc, tag: 'punch', strike: ['1', '3', '5'].includes(b.mine[0]) ? 'lh' : 'rh' });
+          me.add({ t0: tImpact - rise, rise, ...padTiming(b.mine), pose: pp.pose, arc: pp.arc, tag: 'punch', strike: myHand + 'h' });
           // he reaches the mitt in to meet it at full stretch, as for any punch (my slip or dip at the same
           // moment takes the shoulder it comes from away)
-          const H = toWorld(localJoints(me.poseAt(tImpact).pose), myR)[myHandKey(b.mine, false)];
+          const H = toWorld(localJoints(me.poseAt(tImpact).pose), myR)[myHandKey(b.mine, sc.switched)];
           const short = Math.hypot(H[0] - pws.wrist[0], H[1] - pws.wrist[1], H[2] - pws.wrist[2]);
           if (short > 1.5) coach.add({ ...shown, add: { [freeHand]: dirToLocal(coach.rootAt(tImpact), v.mul(v.sub(H, pws.wrist), Math.min(1, 14 / short))) }, ease: 'smooth', tag: 'reach' });
           padImpact(sc, freeHand, pws.n, tImpact, b.mine);
-          const myHand = ['1', '3', '5'].includes(b.mine[0]) ? 'l' : 'r';
           sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, ...padTiming(b.mine) });
           sound(sc, tImpact + 0.01, 'pad', { punch: b.mine });
           sound(sc, tImpact - 0.06, 'exhale', {});

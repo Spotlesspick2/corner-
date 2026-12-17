@@ -101,10 +101,10 @@ export function boneFrames(J, opt = {}, bindTw) {
       // The correction affects only the shoe bone, leaving joint targets,
       // punch reach, the skeleton's root and explicit exercise poses intact.
       const rise = Math.max(0, heel[1] - toe[1]);
-      const roll = Math.atan2(Math.min(rise, 6), sole.front);
+      const roll = Math.atan2(Math.min(rise, BONES.maxHeelRise), sole.front);
       const pitch = sole.slope + roll, horizontal = Math.cos(pitch);
       const height = sole.height * Math.cos(roll) + sole.front * Math.sin(roll);
-      const floor = toe[1] - 0.5 + Math.max(0, rise - 6);
+      const floor = toe[1] - 0.5 + Math.max(0, rise - BONES.maxHeelRise);
       const origin = [an[0], floor + height, an[2]];
       const dir = [footF[0] * horizontal, -Math.sin(pitch), footF[2] * horizontal];
       F[s + 'Foot'] = frYZ(origin, dir, up);

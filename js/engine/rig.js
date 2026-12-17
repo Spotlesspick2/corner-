@@ -6,7 +6,7 @@
 
 export const BONES = {
   spine: 52, neckToHead: 14, shoulderHalf: 20, shoulderDrop: 7, hipHalf: 10.5,
-  upperArm: 28, foreArm: 32, thigh: 43, shin: 44.5, ankle: 7, toeReach: 14, ballFraction: 0.72,
+  upperArm: 28, foreArm: 32, thigh: 43, shin: 44.5, ankle: 7, toeReach: 14, ballFraction: 0.72, maxHeelRise: 11.5,
   headR: 11, gloveR: 6.8, mittR: 10.5, handR: 4.5,
 };
 

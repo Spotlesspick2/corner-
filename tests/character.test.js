@@ -101,9 +101,14 @@ test('the default glove and both parts of the focus mitt fit the detailed geomet
 
 test('detailed boot soles meet the mat or follow the stepping foot within a millimetre', () => {
   const data = buildHumanData(myStyle());
-  for (const move of ['step in', 'step back', 'pivot 90', 'pivot right', 'cross']) {
-    const sc = createScene({ guard: 'high' });
-    const beat = move === 'cross' ? { type: 'hit', punch: '2' } : { type: 'move', actor: 'me', move };
+  const beats = [
+    ...['step in', 'step back', 'pivot 90', 'pivot right'].map(move => ({ type: 'move', actor: 'me', move })),
+    ...[undefined, 'step in', 'step back'].map(move => ({ type: 'hit', punch: '2', move })),
+    { type: 'hit', punch: '3', move: 'check pivot' },
+  ];
+  for (const beat of beats) {
+    const move = beat.move || 'cross';
+    const sc = createScene({ guard: beat.punch && beat.move ? 'cuban' : 'high' });
     scheduleRep(sc, [{ ...beat, step: 0 }], 1, { reaction: 0.6 });
     const hit = sc.marks.find(m => m.kind === 'hit'), step = sc.me.roots[1];
     for (let i = 0; i <= 10; i++) {
