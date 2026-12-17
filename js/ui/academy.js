@@ -1,3 +1,4 @@
+import { foundations } from '../../data/foundations.js';
 import { h } from './dom.js';
 import * as S from '../core/store.js';
 import { answer, passport, studySet } from '../core/academy.js';
@@ -106,4 +107,44 @@ export function viewPassport() {
       h('time', { datetime: x.date }, x.date), h('b', null, x.title || x.id)))) : h('p', null, 'Your training will appear here after your first session.'),
     h('div', { class: 'study-choices' }, link('progress', 'Progress and mastery'), link('m/timer/diary', 'Training diary')));
   return { title: 'Boxer Passport', crumbs: [['Boxer Passport']], el };
+}
+
+// A reading check does not earn a practice mark or change the saved level.
+export function viewBasics(id) {
+  const { southpaw, limitedSpace } = S.settings();
+  const steps = foundations(southpaw);
+  const i = Math.max(0, steps.findIndex(step => step.id === id));
+  const step = steps[i];
+  const title = 'Boxing basics';
+  const el = h('div', { class: 'academy basics' });
+  const nav = h('nav', { 'aria-label': 'Boxing basics lessons' }, steps.map((s, j) =>
+    h('a', { href: '#/basics/' + s.id, 'aria-label': (j + 1) + '. ' + s.title,
+      'aria-current': j === i ? 'step' : null }, j + 1)));
+  const question = h('h3', { id: 'basic-check' }, step.check);
+  const feedback = h('div', { class: 'study-feedback', role: 'status', tabindex: '-1' });
+  const choices = h('div', { class: 'study-choices', role: 'group', 'aria-labelledby': question.id });
+  function choose(index) {
+    const correct = index === step.answer;
+    for (const [k, button] of Array.from(choices.children).entries()) {
+      button.disabled = true;
+      button.classList.toggle('preferred', k === step.answer);
+      button.setAttribute('aria-pressed', String(k === index));
+    }
+    const next = steps[i + 1];
+    feedback.replaceChildren(h('b', null, correct ? 'That’s right' : 'Review this cue'),
+      h('p', null, step.why), next ? link('basics/' + next.id, 'Next · ' + next.title) : link('iq/read', 'Try Catch or hold?'));
+    if (step.focus) feedback.append(link('stationary?focus=' + step.focus, 'Try a stationary round'));
+    feedback.focus();
+  }
+  step.options.forEach((option, j) => choices.append(h('button', { class: 'btn', onclick: () => choose(j) }, option)));
+  el.append(h('h1', null, title), nav,
+    h('p', { class: 'muted small' }, 'Read at your own pace. No movement or camera needed.'),
+    h('article', { class: 'practice-card' },
+      h('small', null, (southpaw ? 'Southpaw · right lead' : 'Orthodox · left lead') + ' · ' + (i + 1) + ' of ' + steps.length),
+      h('h2', null, step.title), h('p', null, step.cue),
+      limitedSpace ? null : link('form/' + step.lesson, 'Watch the demonstration'),
+      question, choices, feedback),
+    h('p', { class: 'info' }, 'Before trying a movement, warm up and make sure you have room. Practise gently in the air, away from screens. Stop for pain or dizziness. Work with a qualified coach before contact training.'),
+    link('settings', 'Stance and training settings'));
+  return { title, crumbs: [[title]], el };
 }

@@ -115,6 +115,18 @@ function cardList(list, limit = 40) {
   return list.length > limit ? h('div', null, wrap, more) : wrap;
 }
 
+function guardPrimer(guard) {
+  const note = {
+    philly: 'The shell leaves less cover on the lead side. Learn to catch a jab, keep the rear glove home and step away in balance before practising a shoulder roll.',
+    peekaboo: 'Practise a stable high guard and small steps first. A deep bend can hide the next punch. Keep your eyes up and your feet under you.',
+    long: 'Start with a balanced jab and a quick recovery. A reaching lead hand can leave the near side open. Keep the rear glove home.',
+    cuban: 'Before lowering a hand, learn to judge range and leave in balance with both hands up. A low lead hand leaves less protection against a quick counter.',
+  }[guard];
+  if (!note) return null;
+  return h('aside', { class: 'info' }, h('h3', null, 'Before you try this guard'), h('p', null, note),
+    h('a', { href: '#/basics', class: 'btn' }, 'Review the basics'));
+}
+
 function infoPanel(key) {
   const inf = INFO[key];
   if (!inf) return null;
@@ -352,6 +364,7 @@ export function viewHome() {
   el.append(h('h2', null, 'Quick start'));
   const quick = h('div', { class: 'quick' });
   for (const qs of [
+    { go: 'basics', title: 'Boxing basics', sub: 'Start here · five steps' },
     { go: 'stationary', title: 'Stationary rounds', sub: 'Limited space · no steps' },
     { go: 'iq', title: 'Boxing IQ', sub: 'Read the situation' },
     { go: 'passport', title: 'Boxer Passport', sub: 'Your private training record' },
@@ -452,6 +465,8 @@ export function viewUnit(modId, unitId) {
   const el = h('div');
   el.append(h('h1', null, u.title));
   if (u.coach) el.append(coachLine(u.coach));
+  const primer = guardPrimer(u.info?.replace(/^guard-/, '') || (u.id === 'def-philly' ? 'philly' : ''));
+  if (primer) el.append(primer);
   if (u.info) el.append(infoPanel(u.info));
   const c = ctx();
   const all = L.unitLessons(u, c).filter(l => l.kind === 'pads' && !l.continuous && l.level <= S.settings().level);
@@ -483,6 +498,8 @@ export function viewLesson(id) {
       h('div', { class: 'meta' }, h('span', null, SCHOOLS[l.school]?.name), h('span', null, GUARDS[l.guard]), h('span', null, c.name), h('span', null, `${l.minutes} min`), h('span', null, 'No kit'), h('span', null, l.where), h('span', { class: 'tag gold' }, 'Level ' + l.level), dots(S.masteryOf(l.id))),
       h('div', { class: 'row' }, h('a', { class: 'btn play', href: '#/play/' + l.id }, 'PLAY NOW'), h('a', { class: 'btn learn', href: '#/learn/' + l.id }, 'LEARN FIRST'),
         h('a', { class: 'btn form', href: '#/form/' + l.id }, '▶ PERFECT FORM')))));
+  const primer = guardPrimer(l.guard);
+  if (primer) el.prepend(primer);
   if (l.note) el.append(h('div', { class: 'info' }, h('h3', null, 'This variation'), h('p', null, l.note)));
   el.append(h('div', { class: 'info' },
     h('h3', null, 'Key points'), h('ol', { class: 'keypoints' }, (sc.key || []).map((k) => h('li', null, k))),

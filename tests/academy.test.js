@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SCENARIOS } from '../data/iq.js';
+import { foundations } from '../data/foundations.js';
+import { lesson } from '../js/content/library.js';
 import { STATIONS, stationaryPlan, needsSpace } from '../js/core/stationary.js';
 import { answer, passport, studySet, READS, readSet, judgeRead } from '../js/core/academy.js';
 import { keyOf, fnv } from '../js/core/voice.js';
@@ -115,5 +117,25 @@ test('reaction sets vary the order, balance catch and hold, and never reward gue
       assert.equal(decision.correct, card.catch === (choice === 'catch'));
       assert.equal(decision.reason, card.why);
     }
+  }
+});
+
+test('basics link to Level 1 high guard lessons and mirror directions for southpaws', () => {
+  for (const southpaw of [false, true]) {
+    const steps = foundations(southpaw);
+    assert.deepEqual(steps.map(s => s.id), ['guard', 'step', 'jab', 'pair', 'catch']);
+    for (const step of steps) {
+      const l = lesson(step.lesson);
+      assert.equal(l.guard, 'high');
+      assert.equal(l.level, 1);
+      assert.ok(step.options[step.answer] && step.why);
+      if (step.focus) assert.ok(STATIONS.some(s => s.id === step.focus));
+    }
+    const lead = southpaw ? 'right' : 'left', rear = southpaw ? 'left' : 'right';
+    assert.ok(steps[0].cue.includes(lead + ' foot forward'));
+    assert.ok(steps[1].options[steps[1].answer].includes('(' + rear + ')'));
+    assert.ok(steps[2].cue.startsWith('Send your ' + lead));
+    assert.ok(steps[3].cue.includes('Send the ' + rear));
+    assert.ok(steps[4].cue.includes('your ' + rear + ' glove'));
   }
 });

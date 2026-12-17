@@ -80,7 +80,7 @@ def layouts(page):
     for width, height in [(320, 568), (390, 844), (768, 1024), (1024, 768)]:
         page.set_viewport_size({'width': width, 'height': height})
         for route in ['/', '/settings', '/progress', '/timer', '/today', '/search',
-                      '/m/gym', '/m/footwork', '/m/technique', '/m/rounds', '/m/bots', '/iq', '/iq/read', '/stationary', '/passport']:
+                      '/m/gym', '/m/footwork', '/m/technique', '/m/rounds', '/m/bots', '/iq', '/iq/read', '/stationary', '/passport', '/basics', '/basics/catch', '/m/auto', '/m/guards/philly']:
             page.evaluate("""r => new Promise(resolve => {
                 addEventListener('hashchange', () => requestAnimationFrame(() => resolve(true)), {once:true});
                 location.hash=r;
@@ -486,6 +486,47 @@ def mind(page):
     print('Mind pause, natural breathing restart, rotation, hidden reset, Escape and Back passed')
 
 
+def basics(page):
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.evaluate("""async () => {
+        const s = await import('./js/core/store.js');
+        s.setSetting('southpaw', true);
+        s.setSetting('limitedSpace', true);
+        location.hash = '/stationary';
+    }""")
+    page.locator('a[href="#/basics"]').click()
+    expect(page.locator('.basics')).to_contain_text('right foot forward')
+    expect(page.locator('.basics a[href^="#/form/"]')).to_have_count(0)
+    count = "import('./js/core/store.js').then(s => s.progress().log.length)"
+    before = page.evaluate(count)
+    for i, answer in enumerate([1, 1, 1, 0, 1]):
+        panel = page.locator('.basics')
+        expect(panel.locator('[aria-current=step]')).to_have_text(str(i + 1))
+        panel.locator('.study-choices button').nth(answer).press('Space')
+        expect(panel.locator('.study-feedback')).to_contain_text('That’s right' if i else 'Review this cue')
+        expect(panel.locator('.preferred')).to_have_count(1)
+        if i < 4:
+            panel.get_by_role('link', name=re.compile('Next ·')).click()
+    expect(panel).to_contain_text('your left glove')
+    panel.get_by_role('link', name='Try a stationary round').click()
+    expect(page.locator('.practice-card').first).to_contain_text('Catch and reply')
+    assert page.evaluate(count) == before
+    page.evaluate("""async () => {
+        const s = await import('./js/core/store.js');
+        s.setSetting('southpaw', false);
+        s.setSetting('limitedSpace', false);
+        location.hash = '/m/guards/philly';
+    }""")
+    page.get_by_role('link', name='Review the basics').click()
+    expect(page.locator('.basics')).to_contain_text('left foot forward')
+    page.get_by_role('link', name='Watch the demonstration').click()
+    expect(page.locator('.studio')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.locator('.studio')).to_have_count(0)
+    assert page.evaluate(count) == before
+    print('Offline basics, both stances, keyboard, limited space, coaching links and demo passed')
+
+
 def pads(page):
     page.set_viewport_size({'width': 390, 'height': 844})
     page.goto(page.url.split('#')[0] + '?debug#/settings')
@@ -600,6 +641,7 @@ def offline(page, server):
     conditioning(page)
     pulse_entry(page)
     mind(page)
+    basics(page)
     pads(page)
 
 
@@ -625,7 +667,7 @@ def run(browser, server):
     storage(page)
     offline(page, server)
     assert not errors, errors
-    print('Training and 60 layout checks passed')
+    print('Training and 76 layout checks passed')
 
 
 if __name__ == '__main__':

@@ -59,7 +59,7 @@ export function viewStationary({ blocked = false, home = false, focus } = {}) {
       h('details', null, h('summary', null, 'Technique and common mistakes'), h('p', null, station.practice), h('p', null, station.check)),
       h('button', { class: 'btn play', onclick: () => start(station), 'aria-label': 'Start ' + station.title }, 'Start training')))));
   el.append(h('h2', null, 'More options'), h('div', { class: 'quick' },
-    [['iq','Boxing IQ'], ['passport','Boxer Passport'], ['m/mind','Mind & Calm'], ['timer','Timer'], ['m/timer/diary','Diary'], ['progress','Progress']]
+    [['basics','Boxing basics'], ['iq','Boxing IQ'], ['passport','Boxer Passport'], ['m/mind','Mind & Calm'], ['timer','Timer'], ['m/timer/diary','Diary'], ['progress','Progress']]
       .map(([route, title]) => h('a', { class: 'btn', href: '#/' + route }, title))));
   return { title: 'Stationary rounds', crumbs: home ? [] : [['Stationary rounds']], el, cleanup: () => session?.stop() };
 }

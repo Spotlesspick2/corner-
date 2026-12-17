@@ -3,7 +3,7 @@ import { h, icon, clear, $, toast } from './ui/dom.js';
 import * as V from './ui/views.js';
 import { needsSpace } from './core/stationary.js';
 import { viewReads } from './ui/reads.js';
-import { viewIQ, viewPassport } from './ui/academy.js';
+import { viewBasics, viewIQ, viewPassport } from './ui/academy.js';
 import { viewStationary } from './ui/stationary.js';
 import { viewTimer } from './ui/timer.js';
 import { ageNotice } from './ui/agenote.js';
@@ -253,6 +253,7 @@ function route() {
   else if (a === 'l' && b) v = V.viewLesson(b);
   else if (a === 'search') v = V.viewSearch(params);
   else if (a === 'stationary') v = viewStationary({ focus: params.get('focus') });
+  else if (a === 'basics') v = viewBasics(b);
   else if (a === 'iq') v = b === 'read' ? viewReads() : viewIQ();
   else if (a === 'passport') v = viewPassport();
   else if (a === 'settings') v = V.viewSettings();
