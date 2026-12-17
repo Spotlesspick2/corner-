@@ -49,10 +49,20 @@ To reproduce, download the first repository's source ZIP at the linked revision 
 python3 tools/analyse-boxing.py glove.zip final_scopus_metrics.csv
 ```
 
+## Reading faces and kit in motion
+
+For g88, compare the same pose in His view, Side and Behind, with body labels off. Check the leading eye above the guard and the glove against the target. Pause and drag through the strike. A blink should close from both lids in the rest phase and eye contact should be clear at impact. Replay should give the same face at the same instant. Facial timing and colour choices are artistic approximations. The glove force dataset does not measure breathing or facial muscle movement.
+
+Use a close-up to check waist trim, jaw shape and the edge of the mitt. Then zoom out to playing distance to check contrast and flicker. The initial lightweight hair covered the eyes and the face used overlapping primitives. A single contoured profile now shapes the nose, cheeks and chin. The lightweight body still shows joints in close-up. The detailed model uses a softer transition from cropped hair into the scalp. Compare more hairstyles, build options and headgear on phones before considering the full roster verified.
+
+The glove retains extra geometry around its lettering. One fewer refinement step and a coarser mitt surface move detail into shading. Both hands share the rigid mitt geometries while retaining separate highlight materials. The gym windows, streetscape, painted brick and lamp pools are original canvas graphics. Window light is baked and has no parallax. Performance creates the wall maps at 512 pixels wide. The changes use the existing [MakeHuman base](../assets/mh/LICENSE.md) under CC0 and original code. They add no network requests for new art or third-party services.
+
 ## Rendering and packaging
 
 [MDN WebGL best practices](https://github.com/mdn/content/blob/main/files/en-us/web/api/webgl_api/webgl_best_practices/index.md) informed the resolution ceilings, batching and allocation checks. The colour pass now skips disabled effects. Gym activity is opt-in. Both distant partners share a draw and update at up to 15 Hz only after a healthy rendering sample. Tracking, motion reduction, battery saver and Performance suppress it. The optional activity still adds bag geometry. Check the side and first-person views on a real device before increasing defaults.
 
 The offline core grew from 8,022,149 to 8,038,796 uncompressed bytes across g84–g87. Count each file named in the service worker once, excluding the duplicate root URL. All web runtime files including optional media, tracker and service worker total 150,212,280 bytes. These counts exclude documentation and test inputs. No downloaded footage, new third-party meshes, paid dependencies or hosted inference were added.
+
+In g88 the same 120 core paths total 8,057,439 bytes, an increase of 18,643 uncompressed bytes. The runtime including optional downloads totals 150,230,923 bytes. These figures exclude regenerated model caches and graphics memory.
 
 CORNER is a web app. These figures do not establish the size, signing status or review eligibility of an iOS package. Current Apple guidance could not be retrieved from this network. Before a store submission, verify the actual signed build and per-device download size against [App Store Connect](https://developer.apple.com/help/app-store-connect/reference/app-uploads/maximum-build-file-sizes/) and [review guidelines](https://developer.apple.com/app-store/review/guidelines/). Measure sustained frame pacing, tracking delay, memory and heat in full rounds on both older and current phones and tablets. Validate the motion with a qualified coach before adopting tighter performance or technique thresholds.

@@ -8,6 +8,9 @@ Use Node 24 and npm from the repository root. No build or runtime dependency ins
 npm test
 python3 tests/browser_smoke.py
 python3 tests/studio_webgl.py  # optional, requires WebGL
+python3 tests/training_webgl.py
+python3 tests/graphics_probe.py low --dpr 0.75
+python3 tests/graphics_probe.py high --dpr 1
 node tools/bench-rounds.mjs
 node tools/bench-tracking.mjs
 python3 tests/graphics_probe.py high  # optional software or GPU scene comparison
@@ -17,6 +20,29 @@ git diff --check
 For runtime edits, change `js/core/version.js` before running `node tools/precache.mjs`. Review generated diffs and rerun tests. Verify that the helper produces the same output a second time. There is no npm build or type-check script.
 
 ## Latest verified runtime
+
+**corner-g88 at b16bb928** on `codex/corner-mobile`. Development only.
+
+* All 204 Node tests passed. New tests cover deterministic expression timing, open eyes on contact, shoulder and mouth coordination, the offline model, signed eyelid movement and glove and mitt triangle counts. The synthetic tracking output retained its previous SHA-256 across 1,766 frames. All changed JavaScript passed syntax checks. The 120-file precache and optional manifest regenerated identically.
+* Chromium 156 passed the offline browser suite with 76 layout checks. One earlier run timed out opening the guard demonstration during simultaneous video rendering. The isolated rerun passed with the original timeout. The offline WebGL tests passed camera settling, coach material retention after fading, play, pause and exit in both Performance padwork and sparring, plus tracked rig selection. No physical camera was used.
+* Inspected the one-two in close-up, at guard, at impact and in a wider view. Compared the detailed and lightweight characters. Checked the blink, gloved guard and the coach's target. A frame-by-frame render demonstrates the motion and does not measure live FPS.
+
+### Same-resolution comparison
+
+The device can choose a different resolution between runs. The optional `--dpr` setting freezes resolution and shadow cadence and warms the resized targets. Use the same probe on both checkouts, a fresh Chromium profile for each run, 390 × 844, offline, with the jab held in Behind. The final draw includes shadow geometry. The last column is the median interval of the six draws after the first.
+
+| Version and setting | Pixel ratio | Draws | Triangles | Textures | Median interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| g87 Performance | 0.75 | 165 | 31,482 | 10 | 22.5 ms |
+| g88 Performance | 0.75 | 155 | 28,398 | 11 | 27.5 ms |
+| g87 High | 1 | 144 | 833,962 | 22 | 437 ms |
+| g88 High | 1 | 141 | 595,542 | 23 | 345 ms |
+
+The first short Performance sample was slower despite fewer triangles. Two longer trials per version used `low --dpr 0.75 --frames 61` in g88, g87, g87, g88 order. Discard the first draw of each trial. Over the remaining 120 intervals per version, the median changed from 23 to 21 ms and the 90th percentile stayed at 34 ms. Independent unpinned runs varied substantially, including a 680 ms High sample. High drew 28.6% fewer triangles and Performance drew 9.8% fewer in the fixed comparison.
+
+These are short software WebGL samples. A faster or slower sample here cannot predict phone frame rates. The new walls cost one additional texture. Test a complete round on older iOS and Android hardware with and without tracking. Check cold model build time, memory, heat, readability of mitt cues and sustained frame pacing. Keep graphics defaults conservative until then.
+
+## Earlier mobile controls and padwork
 
 **corner-g87 at ff034ef0** on `codex/corner-mobile`. No production deployment.
 

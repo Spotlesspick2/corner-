@@ -46,6 +46,12 @@ The three sliders limit 3D scale, shadow resolution and gym activity. The summar
 
 The pad gym uses original canvas materials, two point lights and optional instanced partners. The colour pass allocates bloom and depth blur only when requested. See the [measurements and licensing notes](graphics-motion-research.md). No research recordings are bundled.
 
+### Characters and motion
+
+The detailed model uses the existing CC0 MakeHuman data. The worker sculpts the limbs, shades the face, fits clothing folds and stores two signed bytes per body vertex for eyelid travel and brow tension. A hash of the sculpting sources refreshes the local model cache. The head and its shadow share expression uniforms. Jaw and lip speech controls take priority over breathing. Trunks and shirts use bind coordinates so the chevrons and piping travel with the cloth.
+
+Untracked Performance uses one shared head profile with moving eye and mouth pieces. Tracked Performance keeps the detailed rig with a resolution ceiling and no dynamic shadows. The scene clock drives both versions. The approach to contact suppresses blinks. The exhale follows the downward shoulder movement. These values stay separate from the joints used for scoring. Coach fades preserve shader hooks and mitt feedback.
+
 ### Perfect Form playback
 
 The studio holds scene time and impact sounds until the character models are ready. Guided practice stops first at Stance & guard. Each guided hold has its own timer so a late voice callback cannot override manual controls. The paused camera eases independently of the demonstration clock. Static views stop requesting frames after settling. Orbit keeps moving by design. Controls, rotation and dragging request fresh frames. Low-power devices use the existing 2D view.
@@ -99,7 +105,7 @@ No npm runtime packages are declared. A package-manager scan alone would miss ve
 2. **Core** — First fixes verified in the [test record](validation.md). Stationary practice, route restrictions, footwork bounds and interruption handling now have automated coverage. Mind & Calm, screen wake ownership, offline repair and automatic pad selection are covered. Next check paused rendering and audio in the 3D player and the form studio on representative hardware.
 3. **Boxing authenticity** — Directional mitt catches, punch-specific recovery, cheek-relative guard targets and level-change timing have automated coverage. Have a coach review the one-two, body cross, hook and uppercut from both sides, including transitions into defence.
 4. **Tracking and performance** — Measure confidence, startup and loss recovery across devices, camera heights and light levels. Benchmark frame time, heat and power before quality changes.
-5. **Presentation** — Mobile graphics controls and the first pad gym lighting and motion pass are in place. Check material contrast, foot planting, glove clipping and avatar detail across quality levels. Measure a full round with the camera active before increasing defaults. Coordinate any change to the glove icon that Claude recently reverted.
+5. **Presentation** — Mobile controls, the character and kit update, animated faces and the windowed pad gym are in place. Check material contrast, foot planting, glove clipping and avatar detail across quality levels. Measure a full round with the camera active before increasing defaults. Coordinate any change to the glove icon that Claude recently reverted.
 6. **Advanced training** — First Boxing IQ sets, a private Boxer Passport and practice recommendations are implemented. The six-read exercise scores correct decisions and treats guesses before the cue as early. Review the tactical explanations and diagram with a coach before adding more situations.
 7. **VR** — Claude leads. Await source coordination and physical hardware. Do not assume desktop sparring validates headset play.
 8. **Online readiness** — See the [online readiness proposal](online-readiness.md) for staged trials, safety gates and traffic estimates. Obtain authorisation before choosing a service or changing the architecture. No public communication or multiplayer launch.
