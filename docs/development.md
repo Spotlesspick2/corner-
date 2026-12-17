@@ -23,7 +23,7 @@ The app is a static, hash-routed PWA suited to GitHub Pages subpaths. There is n
 | Planning | Today, schedule, 12-week fight camp, six programmes, custom sessions, age recommendations, training load, rest and jump warnings | `js/core/{today,camp,programmes}.js`, `data/age.js`, `js/ui/parts.js` |
 | Conditioning and recovery | Conditioning Camp, kit substitutions, four gym workouts, lift log, personal bests, Mind & Calm, breathing and journal | `data/{gym,conditioning,mind}.js`, matching UI and core modules |
 | Tracking | Optional upper or full body pose, framing, movement estimates, feedback, punch counts and last-session diagnostics | `js/track/`, `js/ui/rounds.js`, `js/player/player.js` |
-| Presentation | WebGL, 2D fallback, procedural characters, customised kit and colours, gym, ring, cues, captions and separate voice and effects volume | `js/engine/`, `js/player/view.js`, `js/core/{audio,voice,visemes}.js` |
+| Presentation | Adaptive 3D quality presets, WebGL, 2D fallback, procedural characters, customised kit and colours, gym, ring, cues, captions and separate voice and effects volume | `js/engine/`, `js/player/view.js`, `js/core/{audio,voice,visemes}.js` |
 | Progress | Ratings and review dates, completion history, daily diary, output, training trends, gym drafts and backup codes | `js/core/store.js`, `js/ui/diary.js`, `js/ui/gym.js` |
 
 Counts overlap. Generate them with `counts()` in `js/content/library.js` and inspect the exports of the corresponding data modules. The count of lessons does not establish technical accuracy.
@@ -33,6 +33,14 @@ Counts overlap. Generate them with `counts()` in `js/content/library.js` and ins
 Pad, lesson and sparring results use the session clock with skipped time removed. Only fully played work rounds count. Skipping a rest does not invalidate a round. After at least one full round or 60 seconds of work, incomplete practice can add a partial log entry without awarding lesson, programme, mastery or opponent credit. Closing a sparring session early discards the fight. Replays reset counters and camera state. Pause stops rendering and releases the screen wake lock. When enabled, camera tracking remains active for hands-free resume. Finishing stops tracking before the results screen waits for input.
 
 Shadowboxing, bagwork, stationary practice, footwork and conditioning use modal controls and ordered cue cursors. Finish or Back clears scheduled speech, listeners and wake locks. Pause stops rendering in the footwork and conditioning runners. Conditioning records elapsed exercise intervals separately from the timeline position. Jump estimates use the existing 60% segment rule and exclude entirely skipped work. The pulse input distinguishes a 15-second count from a monitor reading in bpm. A pause during counting requires a fresh count.
+
+### Reading distance
+
+Boxing IQ uses an original overhead ring drawn on the device. The static canvas is reused across the six reads. The motion model in `js/core/read-motion.js` distinguishes shoulder feints from hand feints and starting range from extension. A repeat jab retracts to guard before extending again. Only review shows a receiving motion by the rear glove. The scored view keeps both blue gloves still. The gold line is a training aid for these scenarios. It does not measure real distance. No camera or new asset pack is needed. Only the existing score summary is saved. Review stays in memory and cannot change it.
+
+### Mobile graphics
+
+`js/core/graphics.js` sets a ceiling for the existing adaptive renderer. Auto uses local memory and logical processor hints when available. It chooses Low, Medium or High. Ultra is opt-in. The 3D resolution caps are 1, 1.25, 1.75 and 2 times CSS resolution. Shadow maps are disabled, 512, 1024 or 2048 pixels per side respectively. Low uses the simpler figure for untracked practice. The live camera retains the detailed rig for glove contact and eye position. The overlay remains independent for readable markers. Changing graphics does not change the exercise timeline, scoring or tracking thresholds. The existing 2D option takes priority.
 
 ### Perfect Form playback
 
