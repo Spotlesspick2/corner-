@@ -28,7 +28,7 @@ export class View {
         stage.budget = profile;
         stage.ladder = qualitySteps(this.graphics, stage.maxDpr).map(level =>
           ({ ...level, dpr: level.dpr * profile.scale }));
-        if (stage.post) stage.post.samples = this.graphics === 'ultra' ? 4 : this.graphics === 'high' ? 2 : 0;
+        if (stage.post) stage.post.samples = this.graphics === 'ultra' && !tracking ? 4 : 0;
         stage.renderer.shadowMap.enabled = !!profile.shadow;
         for (const light of [stage.spot, stage.key]) {
           light.castShadow = !!profile.shadow;

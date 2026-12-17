@@ -239,7 +239,19 @@ export class PoseTracker {
     };
   }
 
+  // Keep fresh landmarks for the hands-up resume gesture. Paused frames
+  // must never train the guard baseline or enter a later scoring window.
+  pauseScoring(paused) {
+    this.scoringFrom = paused ? Infinity : performance.now();
+    if (paused) this.analyser?.resetMotion();
+  }
+
   observe(ts, lm, wl) {
+    // Worker results can arrive after Resume with an older capture time.
+    if (ts < this.scoringFrom) {
+      this.draw(this.landmarks);
+      return;
+    }
     if (!lm || !wl || this.analyser.push(ts / 1000, lm, wl) === false) {
       this.landmarks = null;
     } else this.analyser.arrived = performance.now() / 1000;

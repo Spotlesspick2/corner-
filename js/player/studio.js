@@ -430,8 +430,12 @@ export class FormStudio {
       this.markActive(ai, false);
     }
     if (document.activeElement !== this.scrub) this.scrub.value = String(this.st);
+    // Include time skipped by the draw cap in the next camera update so
+    // a 30 fps target does not halve the speed of a camera transition.
+    this.cameraElapsed = (this.cameraElapsed || 0) + (this.paused ? elapsed : dt);
     if (!this.paused && !v.clock.due(ms)) { this.requestFrame(); return; }
-    const movingCamera = this.render(this.paused ? elapsed : dt, meStyle);
+    const movingCamera = this.render(this.cameraElapsed, meStyle);
+    this.cameraElapsed = 0;
     if (!this.paused || movingCamera) this.requestFrame();
     else if (this.raf === null) this.lastMs = null;
   }

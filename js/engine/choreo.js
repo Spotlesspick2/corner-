@@ -213,6 +213,14 @@ function dirToLocal(root, d) {
   const c = Math.cos(root.rot), s = Math.sin(root.rot);
   return [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
 }
+// Animation timing in seconds. The panel data informs the short contact
+// accent. Recovery is a coaching choice, independent of the scoring window.
+function padTiming(punch) {
+  if (isHook(punch)) return { hold: 0.02, fall: 0.24 };
+  if (isUpper(punch)) return { hold: 0.03, fall: 0.23 };
+  return { hold: 0.03, fall: punch[0] === '1' ? 0.2 : 0.22 };
+}
+
 // the holder's mitt gives with the punch, then springs back
 function padImpact(sc, hand, n, tLand, punch) {
   const k = punch[0];
@@ -253,7 +261,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
   let stepCallIdx = -1;
   let followEnd = -1; // when the holder has finished turning to my new angle
   // when each of his mitts last took a punch: the same mitt can't go to its next spot before that one lands
-  const mittLand = { lh: -1, rh: -1 };
+  const lastTarget = { lh: null, rh: null };
 
   const comboOfStep = (idx) => beats.filter((x) => x.step === idx && x.type === 'hit').map((x) => x.punch);
   // Pads up: he brings both mitts up to ready as he calls it (that's the boxer's cue), holds them there through
@@ -311,13 +319,26 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       }
       // coach presents the mitt. The same mitt twice running (a 3b-3, a 2-2b, a double jab): he moves it to
       // the new spot and turns it only once the last punch has landed on it (~0.2 s to get there), never before
-      const prevOnMitt = mittLand[info.hand];
-      if (prevOnMitt > 0 && tLand < prevOnMitt + 0.24) { tLand = prevOnMitt + 0.24; tLight = Math.min(tLight, tLand - 0.2); }
+      const previous = lastTarget[info.hand];
+      const prevOnMitt = previous?.t ?? -1;
+      const changeLevel = previous && Math.abs(previous.pos[1] - info.pos[1]) > 20;
+      const travel = changeLevel ? 0.22 : 0.15;
+      if (previous && tLand - prevOnMitt < travel + 0.09) {
+        // Give a longer path to head/body changes. The next number must
+        // never replace the last cue before the glove has come off it.
+        tLand = prevOnMitt + travel + 0.09;
+        tLight = tLand - 0.22;
+      }
+      if (previous) tLight = Math.max(prevOnMitt + 0.06, tLight);
       const tShow = Math.max(tLight - 0.15, prevOnMitt + 0.03);
-      const riseShow = Math.max(0.08, Math.min(0.15, tLand - 0.06 - tShow));
+      const riseShow = Math.max(0.08, Math.min(travel, tLand - 0.06 - tShow));
       coach.add({ t0: tShow, rise: riseShow, hold: Math.max(0, tLand + 0.06 - tShow - riseShow), fall: 0.2, pose: presentPose(b.punch, switched), ease: 'smooth', tag: 'present' });
-      coach.add({ t0: tLand - 0.07, rise: 0.07, hold: 0, fall: 0.12, add: { [info.hand]: [0, 0, 5] }, tag: 'meet' });
-      mittLand[info.hand] = tLand;
+      // Meet the line of the punch with a small catch. The downward face
+      // of an uppercut mitt should move down, not swat straight ahead.
+      const normal = padWrist(sc, info.hand, info.orient, tLand).n;
+      const meet = v.mul(dirToLocal(coach.rootAt(tLand), normal), isUpper(b.punch) ? 2 : isHook(b.punch) ? 3 : 4);
+      coach.add({ t0: tLand - 0.07, rise: 0.07, hold: 0, fall: 0.12, ease: 'smooth', add: { [info.hand]: meet }, tag: 'meet' });
+      lastTarget[info.hand] = { t: tLand, pos: info.pos };
       const side = info.hand[0];
       coach.addFx(tShow, tLand + 0.3, side + 'Mitt', info.orient);
       coach.addFx(tLight, tLand + 0.1, side + 'Glow', true);
@@ -371,9 +392,9 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       const rise = isHook(b.punch) || isUpper(b.punch) ? 0.17 : 0.13;
       const myHand = (['1', '3', '5'].includes(b.punch[0]) !== switched) ? 'l' : 'r';
       if (!ghost) {
-        me.add({ t0: tLand - rise, rise, hold: 0.05, fall: 0.2, pose: pp.pose, arc: pp.arc, tag: 'punch', strike: myHand + 'h', meta: { punch: b.punch } });
+        me.add({ t0: tLand - rise, rise, ...padTiming(b.punch), pose: pp.pose, arc: pp.arc, tag: 'punch', strike: myHand + 'h', meta: { punch: b.punch } });
         padImpact(sc, info.hand, pw.n, tLand, b.punch);
-        sc.fp.push({ kind: 'punch', hand: myHand, coachHand: info.hand, punch: b.punch, t0: tLand - rise, rise, hold: 0.04, fall: 0.18 });
+        sc.fp.push({ kind: 'punch', hand: myHand, coachHand: info.hand, punch: b.punch, t0: tLand - rise, rise, ...padTiming(b.punch) });
         sound(sc, tLand, 'pad', { punch: b.punch });
         sound(sc, tLand - 0.07, 'exhale', {});
       }
@@ -608,7 +629,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const pp = punchPose(g, b.mine, local);
         const rise = 0.15;
         if (!ghost) {
-          me.add({ t0: tImpact - rise, rise, hold: 0.05, fall: 0.2, pose: pp.pose, arc: pp.arc, tag: 'punch', strike: ['1', '3', '5'].includes(b.mine[0]) ? 'lh' : 'rh' });
+          me.add({ t0: tImpact - rise, rise, ...padTiming(b.mine), pose: pp.pose, arc: pp.arc, tag: 'punch', strike: ['1', '3', '5'].includes(b.mine[0]) ? 'lh' : 'rh' });
           // he reaches the mitt in to meet it at full stretch, as for any punch (my slip or dip at the same
           // moment takes the shoulder it comes from away)
           const H = toWorld(localJoints(me.poseAt(tImpact).pose), myR)[myHandKey(b.mine, false)];
@@ -616,7 +637,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           if (short > 1.5) coach.add({ ...shown, add: { [freeHand]: dirToLocal(coach.rootAt(tImpact), v.mul(v.sub(H, pws.wrist), Math.min(1, 14 / short))) }, ease: 'smooth', tag: 'reach' });
           padImpact(sc, freeHand, pws.n, tImpact, b.mine);
           const myHand = ['1', '3', '5'].includes(b.mine[0]) ? 'l' : 'r';
-          sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, hold: 0.04, fall: 0.18 });
+          sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, ...padTiming(b.mine) });
           sound(sc, tImpact + 0.01, 'pad', { punch: b.mine });
           sound(sc, tImpact - 0.06, 'exhale', {});
         }

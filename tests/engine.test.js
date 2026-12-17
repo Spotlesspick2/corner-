@@ -220,3 +220,48 @@ test('camera mode: his jab stops on my real catching glove; with no glove there,
     assert.ok(Math.min(dist(F, gl(defending, 'l')), dist(F, gl(defending, 'r'))) < 8, id + ': the pad meets the catching glove');
   }
 });
+
+test('pad catches meet the strike axis then give back, with synchronized hand recovery', () => {
+  for (const digit of '123456') for (const suffix of ['', 'b']) {
+    const punch = digit + suffix;
+    const sc = createScene({ guard: 'high' });
+    scheduleRep(sc, [{ type: 'hit', punch, step: 0 }], 1);
+    const m = sc.marks.find(m => m.kind === 'hit');
+    const strike = sc.me.actions.find(a => a.tag === 'punch');
+    const fp = sc.fp.find(a => a.kind === 'punch');
+    assert.equal(fp.hold, strike.hold);
+    assert.equal(fp.fall, strike.fall);
+    assert.equal(fp.hold, /[34]/.test(digit) ? 0.02 : 0.03);
+    const meet = sc.coach.actions.find(a => a.tag === 'meet').add[m.coachHand];
+    const recoil = sc.coach.actions.find(a => a.tag === 'impact').add[m.coachHand];
+    assert.ok(meet.reduce((sum, v, i) => sum + v * recoil[i], 0) < 0);
+    if (/[56]/.test(digit)) assert.ok(meet[1] < -1);
+    if (/[34]/.test(digit)) assert.ok(Math.abs(meet[0]) > 1);
+    const h = strike.strike[0] + 'Hand';
+    const idle = createScene({ guard: 'high' });
+    const gap = t => Math.hypot(...jointsAt(sc.me, t)[h].map((x, i) => x - jointsAt(idle.me, t)[h][i]));
+    assert.ok(gap(m.t) > gap(m.t + 0.14), punch);
+    assert.ok(gap(m.t + 0.3) < 0.001, punch);
+  }
+});
+
+test('fast double jabs stay quick and level changes allow the target to travel', () => {
+  for (const ghost of [false, true]) for (const next of ['1', '1b']) {
+    const sc = createScene({ guard: 'high' });
+    scheduleRep(sc, ['1', next].map(punch => ({ type: 'hit', punch, step: 0 })), 1, { pace: 'fast', speed: 2, ghost });
+    const [a, b] = sc.marks;
+    assert.ok(Math.abs(b.t - a.t - (next === '1' ? 0.24 : 0.31)) < 1e-6);
+    assert.equal(sc.coach.poseAt(a.t).fx.lLabel, '1');
+    assert.equal(sc.coach.poseAt(b.t).fx.lLabel, next.toUpperCase());
+    if (ghost) assert.ok(!sc.me.actions.some(a => a.tag === 'punch'));
+  }
+});
+
+test('the loaded knee reverses without a vertical velocity spike', () => {
+  const { me } = createScene({ guard: 'high' });
+  me.rhythm = null;
+  me.phase = 0;
+  const slope = Math.abs(me.bounceAt(0.001) - me.bounceAt(0)) / 0.001;
+  assert.ok(slope < 1);
+  assert.ok(me.bounceAt(0) < me.bounceAt(0.1));
+});

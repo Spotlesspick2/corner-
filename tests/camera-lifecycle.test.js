@@ -165,3 +165,23 @@ test('a malformed worker result clears the preview and does not strand the next 
   assert.equal(tracker.analyser.frames.length, 0);
   tracker.stop();
 });
+
+test('pause keeps the resume gesture live and excludes delayed frames from scoring', t => {
+  const { tracker } = fixture(t);
+  const seen = [];
+  let resets = 0;
+  tracker.analyser = { push: ts => seen.push(ts), resetMotion: () => resets++ };
+  tracker.pauseScoring(true);
+  const paused = performance.now() - 1;
+  const hands = [{ y: 0.25 }];
+  tracker.acceptFrame(paused, hands);
+  tracker.observe(paused, hands, hands);
+  assert.equal(tracker.last, hands);
+  assert.equal(resets, 1);
+  tracker.pauseScoring(false);
+  tracker.observe(paused, hands, hands);
+  assert.deepEqual(seen, []);
+  const resume = performance.now();
+  tracker.observe(resume, hands, hands);
+  assert.deepEqual(seen, [resume / 1000]);
+});

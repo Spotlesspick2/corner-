@@ -3,7 +3,7 @@
 //
 // Real-movement rules built in here:
 //  - Punches run through the kinetic chain: feet and hips start first, the shoulders follow and the fist
-//    arrives last (still accelerating at impact), turning over in the final stretch. On the way back the
+//    arrives last, turning over in the final stretch. On the way back the
 //    hand leads and snaps a touch past the guard before it settles.
 //  - Footwork never slides a planted foot: during a root move each foot stays fixed on the floor until
 //    its own turn to step (lead foot first going forward, rear foot first going back, the near foot first
@@ -56,7 +56,7 @@ const CHAIN = {
   roll: { r: [0.5, 1], f: [0, 0.6] },
 };
 const CHAIN_TAGS = new Set(['punch', 'attack']);
-// fist path speed: slow start, still accelerating into the target (the hold is the impact stop)
+// Peak extension speed before contact, with some velocity left at the pad.
 const punchCurve = (u) => u * u * (2.2 - 1.2 * u);
 // return to guard with a small snap past it, then settle
 const snapBack = (u) => 1 - ease(u) - 0.07 * Math.sin(Math.PI * u) * u * u;
@@ -154,7 +154,10 @@ export class Track {
     }
     // a bounce is a small hop: the body floats at the top and the knees absorb a quick dip at each landing
     const p = (((t + this.phase) * hz) % 1 + 1) % 1;
-    return -amp * (1 - Math.pow(Math.sin(Math.PI * p), 0.7));
+    // Zero vertical speed at both reversals. A squared cosine keeps the
+    // float long without the old velocity spike at the bottom of the dip.
+    const load = 0.5 + 0.5 * Math.cos(TAU * p);
+    return -amp * load * load;
   }
 
   envelope(a, t) {
@@ -176,6 +179,9 @@ export class Track {
     const r = t - a.t0;
     if (r < a.rise) {
       const u = clamp01((r / a.rise - c.r[0]) / (c.r[1] - c.r[0]));
+      // Straight punches turn over before impact. Hooks continue turning
+      // through the catch. Keep the authored arc and exact landing key.
+      if (group === 'roll' && a.tag === 'punch' && /^[12]/.test(a.meta?.punch)) return ease(Math.min(1, u / 0.86));
       return group === 'hand' ? punchCurve(u) : ease(u);
     }
     if (r < a.rise + a.hold) return 1;

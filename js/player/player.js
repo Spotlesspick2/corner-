@@ -974,6 +974,17 @@ export class Player {
   togglePause() {
     if (this.phase !== 'session') return;
     this.paused = !this.paused;
+    if (this.ghost && this.tracker) {
+      this.tracker.pauseScoring(this.paused);
+      if (this.paused) {
+        this.rep = this.liveHist = this.lastLive = null;
+        this.liveIt?.reset();
+        this.poseSm?.reset();
+        // A punch still awaiting judgement at the interruption has lost
+        // part of its observation window. Leave it out of the score.
+        for (const mark of this.sc.marks) if (mark.t <= this.st) mark.scored = true;
+      }
+    }
     // back from a long enough break with the camera on: take your guard again from where you are now
     if (this.paused) {
       this.pausedAt = performance.now();
