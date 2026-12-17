@@ -28,3 +28,72 @@ test('each graphics option caps the adaptive steps including fractional screen d
     }
   }
 });
+
+import { renderBudget, DrawClock } from '../js/core/graphics.js';
+import { gymLife } from '../js/engine/gym-life.js';
+import { Post } from '../js/engine/post.js';
+import * as THREE from '../vendor/three.min.js';
+
+test('graphics controls cap hardware work and preserve saved preferences', () => {
+  const s = { graphics: 'ultra', gymActivity: 2, shadowDetail: 1, renderScale: 95, frameTarget: 60 };
+  assert.equal(renderBudget(s).shadow, 512);
+  assert.equal(renderBudget(s, {}, true).activity, 0);
+  assert.equal(renderBudget({ ...s, graphics: 'medium' }).activity, 1);
+  assert.equal(renderBudget({ ...s, graphics: 'low' }).shadow, 0);
+  assert.equal(renderBudget({ renderScale: -10 }).scale, 0.55);
+  assert.equal(renderBudget({}).activity, 0);
+  assert.deepEqual(renderBudget({ ...s, batterySaver: true }), {
+    mode: 'low', scale: 0.85, fps: 30, shadow: 0, activity: 0, reduced: false, texture: 512,
+  });
+  assert.equal(renderBudget(s).scale, 0.95);
+});
+
+test('draw cap compensates for display cadence without a backlog after stalls', () => {
+  for (const hz of [60, 90, 120]) for (const fps of [30, 60]) {
+    const clock = new DrawClock(fps);
+    let count = 0;
+    for (let i = 0; i < hz * 10; i++) if (clock.due(i * 1000 / hz)) count++;
+    assert.equal(count, fps * 10);
+    assert.ok(clock.due(30000));
+    assert.ok(!clock.due(30001));
+  }
+});
+
+test('colour grading skips unused targets and can switch effects at the same size', () => {
+  let draws = 0;
+  const post = new Post({ getContext: () => null, getDrawingBufferSize: size => size.set(320, 160),
+    setRenderTarget() {}, render() { draws++; } });
+  const render = () => { draws = 0; post.render({}, { near: 1, far: 100 }); return draws; };
+  assert.equal(render(), 2);
+  assert.equal(post.lv.length, 0);
+  assert.equal(post.dof, null);
+  post.set({ bloom: 1, dof: 1 });
+  assert.equal(render(), 17);
+  assert.ok(post.rtScene.depthTexture);
+  post.lite = true;
+  assert.equal(render(), 8);
+  assert.equal(post.dof, null);
+  post.set({});
+  assert.equal(render(), 2);
+  assert.equal(post.mComp.uniforms.tB1.value, null);
+  post.dispose();
+});
+
+test('gym activity batches both partners and stops when frame budget drops', () => {
+  const group = new THREE.Group();
+  const bags = [-1, 1].map(dir => ({ x: dir * 200, z: -620, dir, offset: 0, pivot: new THREE.Group() }));
+  const tick = gymLife(group, bags, 0);
+  const mesh = group.children[0];
+  tick(0, false);
+  assert.equal(mesh.visible, false);
+  tick(0.8, true);
+  assert.equal(mesh.count, 40);
+  assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+  assert.ok(bags[0].pivot.rotation.z < 0);
+  const version = mesh.instanceMatrix.version;
+  tick(0.81, true);
+  assert.equal(mesh.instanceMatrix.version, version);
+  tick(0.82, false);
+  assert.equal(mesh.visible, false);
+  assert.equal(bags[0].pivot.rotation.z, 0);
+});

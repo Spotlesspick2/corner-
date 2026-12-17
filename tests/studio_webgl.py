@@ -18,6 +18,9 @@ def check(page, url):
         const s = await import('./js/core/store.js');
         s.setSetting('lowPower', false);
         s.setSetting('voiceOn', false);
+        s.setSetting('graphics', 'high');
+        s.setSetting('renderScale', 70);
+        s.setSetting('shadowDetail', 0);
         const { View } = await import('./js/player/view.js');
         const gate = View.prototype.gate;
         window.blocked = true;
@@ -36,6 +39,10 @@ def check(page, url):
     page.evaluate('window.__corner.player.togglePlay()')
     idle = 'window.__corner.player.raf === null'
     page.wait_for_function(idle)
+    assert page.evaluate('''() => {
+        const s = window.__corner.player.view.stage;
+        return s.dpr <= 0.7 && !s.renderer.shadowMap.enabled && !s.post.lv.length && !s.post.dof;
+    }''')
     frozen = page.evaluate('window.__corner.player.st')
     start = monotonic()
     page.evaluate("window.__corner.player.setCam('top')")

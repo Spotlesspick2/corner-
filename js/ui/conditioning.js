@@ -169,7 +169,7 @@ export function viewCampSession(id) {
   const exInfo = h('div', { class: 'camp-ex', 'aria-live': 'polite' });
   const body = h('div');
   let demo = null, sel = null, reaction = null;
-  try { demo = new CampDemo(demoBox, { lowPower: !!st0.lowPower, graphics: st0.graphics }); if (!demo.ok) { demo.dispose(); demo = null; } } catch (e) { demo = null; }
+  try { demo = new CampDemo(demoBox, { lowPower: !!st0.lowPower, graphics: st0.graphics, settings: st0 }); if (!demo.ok) { demo.dispose(); demo = null; } } catch (e) { demo = null; }
   if (demo) demo.prepare().catch(() => {});
   else demoBox.append(h('p', { class: 'muted small' }, 'The 3D demo needs WebGL. The instructions below still work.'));
 

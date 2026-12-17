@@ -691,6 +691,32 @@ function shiftActor(track, cs, t, S) {
   return { ...cs, pose, root };
 }
 
+// Limit GPU uploads before the first environment probe. Cached originals
+// remain untouched so switching back to Ultra restores their full detail.
+function limitRoomTextures(group, limit) {
+  const copies = new Map();
+  group.traverse(object => {
+    const m = object.material;
+    if (!m) return;
+    for (const key of ['map', 'bumpMap', 'metalnessMap', 'roughnessMap', 'alphaMap']) {
+      const tex = m[key], src = tex?.image;
+      if (!src || Math.max(src.width, src.height) <= limit) continue;
+      if (!copies.has(tex)) {
+        const scale = limit / Math.max(src.width, src.height);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(src.width * scale));
+        c.height = Math.max(1, Math.round(src.height * scale));
+        c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+        const copy = tex.clone();
+        copy.source = new THREE.Source(c);
+        copy.needsUpdate = true;
+        copies.set(tex, copy);
+      }
+      m[key] = copies.get(tex);
+    }
+  });
+}
+
 export class Stage3D {
   constructor(canvas, opts = {}) {
     this.low = !!opts.lowPower;
@@ -766,9 +792,10 @@ export class Stage3D {
     let cfg = null;
     if (name === 'ring' || name === 'show') cfg = buildHall(this.scene, this.low, { show: name === 'show' });
     else if (name === 'camp') cfg = buildSportsHall(this.scene, this.low);
-    else cfg = buildPadRoom(this.scene, this.low);
+    else cfg = buildPadRoom(this.scene, this.low, { activity: this.budget?.activity });
     this.envCfg = cfg;
     if (cfg) this.env = cfg.group;
+    if (this.env && this.budget) limitRoomTextures(this.env, this.budget.texture);
     const L = cfg && cfg.lights;
     if (L) {
       this.hemi.color.set(L.hemi[0]); this.hemi.groundColor.set(L.hemi[1]); this.hemi.intensity = L.hemi[2];
@@ -793,6 +820,7 @@ export class Stage3D {
       this.renderer.toneMappingExposure = 1.05;
       if (this.post) this.post.set({});
     }
+    if (this.post && this.budget?.reduced) this.post.s.grain = 0;
     this._bakeEnv(cfg ? cfg.probe : [0, 150, 70], L ? L.envIntensity : 0.4);
   }
 
@@ -826,7 +854,7 @@ export class Stage3D {
     F.base = Math.max(7, Math.min(F.base, avg));
     // the frame time to hold: the best this display has shown, and never worse than about 55 frames a second
     // (a phone that struggles from the very first frame would otherwise learn its slow pace as its best)
-    const target = Math.min(F.base, 1000 / 55);
+    const target = this.budget?.fps === 30 ? 1000 / 30 : Math.min(F.base, 1000 / 55);
     this.health = { avg, base: target, q: this.q };
     const slow = avg > Math.max(target * 1.3, 19), fast = avg < target * 1.12;
     if (slow) {
@@ -871,7 +899,13 @@ export class Stage3D {
     return E.f.f(v, dt);
   }
 
-  _render() {
+  _render(t) {
+    // Only spend time on background activity after a healthy frame sample.
+    // A heavy frame or a step down the quality ladder immediately stops it.
+    if (this.envCfg?.tick) {
+      const ok = this.health && this.q === 0 && this.health.avg <= this.health.base * 1.14;
+      this.envCfg.tick(t, ok && performance.now() - this.ft.last < 90);
+    }
     if (!this.still) this._pace();
     // shadows: drawn every frame, or every other frame when the phone needs the time (people move little in
     // a 30th of a second, so the shadows still look attached)
@@ -1040,7 +1074,7 @@ export class Stage3D {
       this.camera.updateMatrixWorld();
       this._placeLight((eye[0] + cJ.hip[0]) / 2, (eye[2] + cJ.hip[2]) / 2, eye);
       NEAR_FADE.value = o.nearFade ?? 13;
-      this._render();
+      this._render(t);
       NEAR_FADE.value = 0;
       this.camera.up.set(0, 1, 0);
       this.camera.near = 5;
@@ -1072,7 +1106,7 @@ export class Stage3D {
     this.camera.updateMatrixWorld();
     this._placeLight((pos[0] + cJ.hip[0]) / 2, (pos[2] + cJ.hip[2]) / 2);
     this._updateArms(sc, t, cJ, o, mirror);
-    this._render();
+    this._render(t);
     return { coachJ: cJ, projector: this.projector(false), mirror };
   }
 
@@ -1117,7 +1151,7 @@ export class Stage3D {
     this.camera.updateMatrixWorld();
     this._ringClear(camPos, look);
     this._placeLight(look[0], look[2], camPos);
-    this._render();
+    this._render(t);
     const proj = this.projector(mirror);
     proj.kind = 'side';
     proj.scale = (this.h / 2) / halfH;
@@ -1171,7 +1205,7 @@ export class Stage3D {
     this.camera.updateMatrixWorld();
     this._ringClear(camPos, look);
     this._placeLight(look[0], look[2], camPos);
-    this._render();
+    this._render(t);
     const proj = this.projector(mirror);
     proj.kind = 'side';
     proj.scale = (this.h / 2) / (d3 * Math.tan(this.camera.fov * Math.PI / 360));
@@ -1219,7 +1253,7 @@ export class Stage3D {
     this.camera.lookAt(lk[0], lk[1], lk[2]);
     this.camera.updateMatrixWorld();
     this._placeLight(lk[0], lk[2], camPos);
-    this._render();
+    this._render(t);
     const proj = this.projector(mirror);
     proj.kind = 'eye';
     const d = Math.hypot(lk[0] - camPos[0], lk[1] - camPos[1], lk[2] - camPos[2]);
@@ -1268,7 +1302,7 @@ export class Stage3D {
     this.camera.lookAt(cx, o.lookY ?? 95, cz);
     this.camera.updateMatrixWorld();
     this._placeLight(cx, cz);
-    this._render();
+    this._render(0);
     return { projector: this.projector(false) };
   }
 
@@ -1380,7 +1414,7 @@ export class Stage3D {
     arms.shoulder.visible = shoulderW > 0.05;
   }
 
-  dispose() { try { this.renderer.dispose(); } catch (e) { /* */ } }
+  dispose() { try { this.post?.dispose(); this.renderer.dispose(); } catch (e) { /* */ } }
 }
 
 // guard positions of my gloves in camera space (cm): x right, y up, z forward from the camera

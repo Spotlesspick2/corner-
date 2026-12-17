@@ -54,8 +54,10 @@ void main(){
     float coc = clamp((z - focus) / range, 0.0, 1.0) * dof;
     col = mix(col, texture2D(tDof, uv).rgb, coc);
   }
-  vec3 b = texture2D(tB1, uv).rgb * 0.45 + texture2D(tB2, uv).rgb * 0.35 + texture2D(tB3, uv).rgb * 0.4;
-  col += b * bloom;
+  if (bloom > 0.0) {
+    vec3 b = texture2D(tB1, uv).rgb * 0.45 + texture2D(tB2, uv).rgb * 0.35 + texture2D(tB3, uv).rgb * 0.4;
+    col += b * bloom;
+  }
   // grade: split tint (cool shadows, warm highlights), saturation, contrast around mid-grey
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col *= mix(shadowTint, tint, smoothstep(0.02, 0.6, l));
@@ -103,16 +105,19 @@ export class Post {
   set(opts) { this.s = { ...POST_DEFAULTS, ...opts }; }
 
   _alloc(w, h) {
-    if (w === this.w && h === this.h) return;
+    const bloom = this.s.bloom > 0 ? (this.lite ? 2 : 3) : 0;
+    const blur = this.s.dof > 0 && !this.lite;
+    if (w === this.w && h === this.h && this.lv?.length === bloom && !!this.dof === blur) return;
     this.dispose(true);
     this.w = w; this.h = h;
     const hf = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     const gl = this.r.getContext();
-    const ms = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) ? 4 : 0;
+    const ms = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) ? (this.samples ?? 4) : 0;
     this.rtScene = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: ms, depthBuffer: true });
-    this.rtScene.depthTexture = new THREE.DepthTexture(w, h);
+    if (blur) this.rtScene.depthTexture = new THREE.DepthTexture(w, h);
     const sz = (d) => [Math.max(1, Math.round(w / d)), Math.max(1, Math.round(h / d))];
-    this.lv = [2, 4, 8].map((d) => { const [a, b] = sz(d); return [new THREE.WebGLRenderTarget(a, b, hf), new THREE.WebGLRenderTarget(a, b, hf)]; });
+    this.lv = [2, 4, 8].slice(0, bloom).map((d) => { const [a, b] = sz(d); return [new THREE.WebGLRenderTarget(a, b, hf), new THREE.WebGLRenderTarget(a, b, hf)]; });
+    if (!blur) return;
     const [a, b] = sz(2);
     this.dof = [new THREE.WebGLRenderTarget(a, b, hf), new THREE.WebGLRenderTarget(a, b, hf)];
     const [c, d] = sz(4);
@@ -142,19 +147,22 @@ export class Post {
     const s = this.s;
     r.setRenderTarget(this.rtScene);
     r.render(scene, camera);
-    // bloom chain
-    this.mPre.uniforms.tSrc.value = this.rtScene.texture;
-    this.mPre.uniforms.texel.value.set(0.5 / this.w, 0.5 / this.h);
-    this.mPre.uniforms.threshold.value = s.threshold;
-    this.mPre.uniforms.knee.value = s.knee;
-    this._pass(this.mPre, this.lv[0][0]);
-    this._blur(this.lv[0], 1.0);
-    for (let i = 1; i < (this.lite ? 2 : 3); i++) {
-      const src = this.lv[i - 1][0];
-      this.mDown.uniforms.tSrc.value = src.texture;
-      this.mDown.uniforms.texel.value.set(0.5 / src.width, 0.5 / src.height);
-      this._pass(this.mDown, this.lv[i][0]);
-      this._blur(this.lv[i], 1.0 + i * 0.5);
+    // Colour grading is independent of bloom. Avoid the entire downsample
+    // and blur chain for the unlit highlights used in training rooms.
+    if (this.lv.length) {
+      this.mPre.uniforms.tSrc.value = this.rtScene.texture;
+      this.mPre.uniforms.texel.value.set(0.5 / this.w, 0.5 / this.h);
+      this.mPre.uniforms.threshold.value = s.threshold;
+      this.mPre.uniforms.knee.value = s.knee;
+      this._pass(this.mPre, this.lv[0][0]);
+      this._blur(this.lv[0], 1.0);
+      for (let i = 1; i < (this.lite ? 2 : 3); i++) {
+        const src = this.lv[i - 1][0];
+        this.mDown.uniforms.tSrc.value = src.texture;
+        this.mDown.uniforms.texel.value.set(0.5 / src.width, 0.5 / src.height);
+        this._pass(this.mDown, this.lv[i][0]);
+        this._blur(this.lv[i], 1.0 + i * 0.5);
+      }
     }
     // background blur for depth of field (quarter res, two blur passes)
     if (s.dof > 0 && !this.lite) {
@@ -170,8 +178,10 @@ export class Post {
     const U = this.mComp.uniforms;
     U.tScene.value = this.rtScene.texture;
     U.tDepth.value = this.rtScene.depthTexture;
-    U.tB1.value = this.lv[0][0].texture; U.tB2.value = this.lv[1][0].texture; U.tB3.value = this.lv[this.lite ? 1 : 2][0].texture;
-    U.tDof.value = this.dofQ[0].texture;
+    U.tB1.value = this.lv[0]?.[0].texture ?? null;
+    U.tB2.value = this.lv[1]?.[0].texture ?? null;
+    U.tB3.value = this.lv.at(-1)?.[0].texture ?? null;
+    U.tDof.value = this.dofQ?.[0].texture ?? null;
     for (const k of ['bloom', 'vignette', 'grain', 'ca', 'dof', 'focus', 'range', 'sat', 'contrast']) U[k].value = s[k];
     if (this.lite) U.dof.value = 0;
     U.cnear.value = camera.near; U.cfar.value = camera.far;
@@ -185,8 +195,9 @@ export class Post {
   dispose(keepMats) {
     const all = [this.rtScene, ...(this.lv || []).flat(), ...(this.dof || []), ...(this.dofQ || [])];
     for (const t of all) if (t) t.dispose();
-    if (this.rtScene && this.rtScene.depthTexture) this.rtScene.depthTexture.dispose();
+    if (this.rtScene?.depthTexture) this.rtScene.depthTexture.dispose();
     this.rtScene = null; this.lv = null; this.dof = null; this.dofQ = null; this.w = 0; this.h = 0;
+    if (!keepMats) this.quad.geometry.dispose();
     if (!keepMats) for (const m of [this.mPre, this.mDown, this.mBlur, this.mComp]) m.dispose();
   }
 }

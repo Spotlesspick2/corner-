@@ -139,8 +139,9 @@ export class FormStudio {
     root.append(h('div', { class: 'st-main' }, stage, bar, this.holdEl), side);
     document.body.append(root);
     document.body.style.overflow = 'hidden';
-    this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, graphics: this.s.graphics, env: 'gym' });
+    this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, graphics: this.s.graphics, settings: this.s, env: 'gym' });
     if (!this.view.use3d) this.camEls.forEach((b) => { b.disabled = true; });
+    if (this.view.budget.reduced) this.camEls[CAM_KEYS.indexOf('orbit')].disabled = true;
     this.setupDrag();
     this.onKey = (e) => this.key(e);
     addEventListener('keydown', this.onKey);
@@ -229,6 +230,7 @@ export class FormStudio {
     if (v !== 1 && v !== 0.5 && v !== 0.25) this.speedEls.forEach((b) => b.classList.remove('on'));
   }
   setCam(k) {
+    if (k === 'orbit' && this.view.budget.reduced) k = 'auto';
     this.camKey = k;
     this.requestFrame();
     this.drag = { a: 0, hgt: 0, zoom: 1 };
@@ -428,6 +430,7 @@ export class FormStudio {
       this.markActive(ai, false);
     }
     if (document.activeElement !== this.scrub) this.scrub.value = String(this.st);
+    if (!this.paused && !v.clock.due(ms)) { this.requestFrame(); return; }
     const movingCamera = this.render(this.paused ? elapsed : dt, meStyle);
     if (!this.paused || movingCamera) this.requestFrame();
     else if (this.raf === null) this.lastMs = null;
@@ -485,7 +488,7 @@ export class FormStudio {
     if (v.use3d) {
       const tgt = this.camTarget();
       const myRot = sc.me.rootAt(t).rot;
-      if (!this.cam) this.cam = { ...tgt, baseRot: myRot };
+      if (!this.cam || this.view.budget.reduced) this.cam = { ...tgt, baseRot: myRot };
       const k = 1 - Math.exp(-dt * (this.held ? 5 : 3.2));
       const c = this.cam;
       c.angle += wrapAngle(tgt.angle - c.angle) * k;

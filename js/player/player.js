@@ -83,8 +83,9 @@ export class Player {
     document.body.append(root);
     document.body.style.overflow = 'hidden';
     if (!this.audioMode) {
-      this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, graphics: this.s.graphics, tracking: this.s.trackMode === 'camera', env: this.o.env || 'gym' });
+      this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, graphics: this.s.graphics, settings: this.s, tracking: this.s.trackMode === 'camera', env: this.o.env || 'gym' });
     }
+    this.root.classList.toggle('quiet-motion', !!this.view?.budget.reduced);
     this.subTimer = null;
     onSubtitle((text) => this.subtitle(text));
     this.onKey = (e) => this.key(e);
@@ -232,7 +233,7 @@ export class Player {
       if (this.finished || this.paused) return;
       this.dispatch();
       this.showCall();
-      if (render && this.view) this.render();
+      if (render && this.view && this.view.clock.due(ms)) this.render();
       if ((this.pruneAt || 0) < this.st) { pruneScene(this.sc, this.st); this.pruneAt = this.st + 2; }
     }
   }

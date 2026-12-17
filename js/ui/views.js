@@ -1,6 +1,6 @@
 // SCREENS. Each view returns { title, crumbs, el }. Routes live in app.js.
 import { h, icon, toast, fmtTime } from './dom.js';
-import { GRAPHICS, graphicsMode } from '../core/graphics.js';
+import { GRAPHICS, graphicsMode, renderBudget } from '../core/graphics.js';
 import { steadyPads } from '../core/pads.js';
 import { viewMind, calmCharts, trendChart } from './mind.js';
 import { spaceSetting } from './stationary.js';
@@ -966,15 +966,48 @@ export function viewSettings() {
   const choice = quality.querySelector('select');
   const detail = h('small', { role: 'status' });
   quality.querySelector('label').append(detail);
-  const describe = () => {
-    choice.disabled = !!s.lowPower;
-    detail.textContent = s.lowPower ? 'Turn off low-power graphics to use 3D.' :
-      GRAPHICS[graphicsMode(choice.value, navigator)].detail + ' Resolution adapts during training.';
+  const controls = h('section', { class: 'graphics-controls', 'aria-label': 'Graphics controls' });
+  const summary = h('p', { class: 'graphics-budget', role: 'status' });
+  const sliders = [];
+  const slider = (key, label, min, max, step, format) => {
+    const out = h('output');
+    const input = h('input', { type: 'range', min, max, step, value: s[key], 'aria-label': label });
+    const update = () => {
+      out.textContent = format(+input.value);
+      input.setAttribute('aria-valuetext', out.textContent);
+    };
+    update();
+    input.oninput = () => { set(key, +input.value); update(); describe(); };
+    sliders.push(input);
+    return h('label', { class: 'graphics-slider' }, h('span', null, label), out, input);
   };
-  flat.querySelector('button').addEventListener('click', describe);
-  choice.addEventListener('change', describe);
+  const fps = select('frameTarget', 'Frame rate target', [[60, '60 fps'], [30, '30 fps']]);
+  const describe = () => {
+    const budget = renderBudget(s, navigator, matchMedia('(prefers-reduced-motion: reduce)').matches);
+    choice.disabled = !!s.lowPower || !!s.batterySaver;
+    fps.querySelector('select').disabled = !!s.batterySaver;
+    sliders.forEach((input, i) => {
+      input.disabled = !!s.lowPower || (i === 1 && budget.mode === 'low') ||
+        (i === 2 && (budget.mode === 'low' || budget.reduced));
+    });
+    detail.textContent = s.lowPower ? 'Turn off low-power graphics to use 3D.' :
+      GRAPHICS[budget.mode].detail + ' Resolution adapts during training.';
+    const effective = s.lowPower ? '2D' : [GRAPHICS[budget.mode].name, Math.round(budget.scale * 100) + '% scale',
+      budget.shadow ? budget.shadow + ' px shadows' : 'Shadows off', ['Still gym', 'Light activity', 'Full activity'][budget.activity]].join(' · ');
+    summary.textContent = effective + ' · ' + budget.fps + ' fps target';
+  };
+  controls.append(quality,
+    slider('renderScale', '3D resolution', 55, 100, 5, v => v + '%'),
+    slider('shadowDetail', 'Shadow limit', 0, 3, 1, v => ['Off', '512 px', '1024 px', '2048 px'][v]),
+    slider('gymActivity', 'Gym activity', 0, 2, 1, v => ['Still', 'Light', 'Full'][v]),
+    fps, toggle('batterySaver', 'Battery saver', 'Use Performance, up to 85% resolution and a 30 fps target. Keeps your choices for later.'),
+    toggle('reducedMotion', 'Reduce motion', 'Disable gym movement, automatic camera sweeps and hit jolts. Device motion preferences also apply.'),
+    flat, summary, h('small', { class: 'muted' }, 'Changes apply to the next session. Quality limits shadows and gym activity. Background boxers appear in the pad gym only when tracking is off and drawing stays smooth.'),
+    h('a', { class: 'btn', href: '#/form/tq-1' }, 'Check graphics with a jab'));
+  controls.addEventListener('change', describe);
+  controls.addEventListener('click', e => { if (e.target.closest('button')) describe(); });
   describe();
-  el.append(flat, quality);
+  el.append(controls);
   el.append(myBoxer(s, set));
   el.append(h('h2', null, 'Technique'));
   el.append(select('catchHand', 'Catch and parry the jab with', [['auto', 'Auto: by my guard (long: lead, Philly: rear, high: either)'], ['lead', 'My lead hand'], ['rear', 'My rear hand']]));

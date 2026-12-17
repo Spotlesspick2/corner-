@@ -1,6 +1,7 @@
 // The 3D rooms: an old boxing hall for sparring, a modern pad room for pads, and the camp.
 // All ORIGINAL designs (no real venue, logo or game look). Built entirely in code: procedural
 // canvas textures, merged static geometry (few draw calls), instanced crowd/chairs/bunting.
+import { gymLife } from './gym-life.js';
 import * as THREE from '../../vendor/three.min.js';
 
 export const RING = { half: 245, apron: 60, ropes: [40, 70, 100, 130], postH: 150 };
@@ -371,7 +372,20 @@ function blackCanvasTex() {
   return cached('blackCanvas', () => {
     const W = 2048, H = 2048, rand = rng(43);
     const [c, g] = cvs(W, H);
-    g.fillStyle = '#18191b'; g.fillRect(0, 0, W, H);
+    // Bake the soft pool of light, tension seams and weave into the
+    // existing canvas. These surface details cost no additional draws.
+    const pool = g.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.64);
+    pool.addColorStop(0, '#32343b'); pool.addColorStop(0.7, '#1b1e25'); pool.addColorStop(1, '#101118');
+    g.fillStyle = pool; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < H; i += 3) {
+      g.fillStyle = 'rgba(255,244,221,0.034)'; g.fillRect(0, i, W, 1);
+      g.fillStyle = 'rgba(0,0,0,0.13)'; g.fillRect(i, 0, 1, H);
+    }
+    for (const y of [480, H - 480]) {
+      g.fillStyle = '#0000004a'; g.fillRect(0, y, W, 4);
+      g.fillStyle = '#f0dbac22'; g.fillRect(0, y + 4, W, 2);
+      for (let x = 0; x < W; x += 13) g.fillRect(x, y - 5, 6, 2);
+    }
     blotches(g, W, H, rand, 60, 'rgba(60,60,64,A)', 0.12, 60, 280);
     const gold = '#b99a5f';
     // inset frame lines
@@ -615,7 +629,18 @@ function muralTex() {
   return cached('mural', () => {
     const W = 2048, H = 640, rand = rng(101);
     const [c, g] = cvs(W, H);
-    g.fillStyle = '#2b2c2f'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#252933'; g.fillRect(0, 0, W, H);
+    for (const x of [270, 1024, 1778]) {
+      const wash = g.createRadialGradient(x, 40, 0, x, 155, 445);
+      wash.addColorStop(0, '#ffda978a'); wash.addColorStop(0.46, '#ffdeb337'); wash.addColorStop(1, '#11172200');
+      g.fillStyle = wash; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#f5cc8d'; g.fillRect(x - 94, 46, 188, 5);
+    }
+    for (let y = 0; y < H; y += 64) {
+      g.fillStyle = '#07091259'; g.fillRect(0, y, W, 3);
+      for (let x = y % 128 ? 0 : 78; x < W; x += 156) g.fillRect(x, y, 3, 64);
+      g.fillStyle = '#ffffff0c'; g.fillRect(0, y + 3, W, 2);
+    }
     blotches(g, W, H, rand, 80, 'rgba(10,10,12,A)', 0.12, 40, 200);
     blotches(g, W, H, rand, 60, 'rgba(80,80,86,A)', 0.06, 40, 200);
     speckle(g, W, H, rand, 40000, 0.1, 0.05, 1.3);
@@ -925,18 +950,28 @@ function bagRow(batch, low, o) {
   batch.put(geo('box'), steelM, [0, BY, BZ], [0, 0, 0], [o.len, 16, 10], { cast: true });
   for (const x of o.posts) batch.put(geo('cyl8'), steelM, [x, (BY + top) / 2, BZ], [0, 0, 0], [1.2, top - BY, 1.2]);
   for (const b of bags) {
+    const active = o.live && o.live.length < o.activity && b.dir;
+    const pieces = active ? new Batch() : batch;
     const yTop = FLOOR + b.top;
     if (b.teardrop) {
-      batch.put(geo('sphere'), b.m, [b.x, yTop - 42, BZ], [0, 0, 0], [27, 40, 27], { cast: true });
-      batch.put(geo('cyl'), capM, [b.x, yTop - 4, BZ], [0, 0, 0], [8, 6, 8]);
+      pieces.put(geo('sphere'), b.m, [b.x, yTop - 42, BZ], [0, 0, 0], [27, 40, 27], { cast: true });
+      pieces.put(geo('cyl'), capM, [b.x, yTop - 4, BZ], [0, 0, 0], [8, 6, 8]);
     } else {
-      batch.put(geo('capsule'), b.m, [b.x, yTop - b.h / 2, BZ], [0, 0, 0], [b.r * 2, b.h / 2, b.r * 2], { cast: true });
-      batch.put(geo('cyl'), capM, [b.x, yTop - b.r * 0.45, BZ], [0, 0, 0], [b.r * 0.86, 4, b.r * 0.86]);
-      if (b.tape) batch.put(geo('cyl'), tapeM, [b.x, yTop - b.h * 0.55, BZ], [0, 0, 0], [b.r + 0.4, 12, b.r + 0.4]);
-      if (b.band) for (const f of [0.18, 0.82]) batch.put(geo('cyl'), b.band, [b.x, yTop - b.h * f, BZ], [0, 0, 0], [b.r + 0.3, f < 0.5 ? 7 : 4, b.r + 0.3]);
-      for (const a of [0.8, 2.4, 3.9, 5.5]) batch.add(geo('cyl8'), chainM, between(V(b.x + Math.cos(a) * b.r * 0.8, yTop - b.r * 0.3, BZ + Math.sin(a) * b.r * 0.8), V(b.x, yTop + 26, BZ), 0.5));
+      pieces.put(geo('capsule'), b.m, [b.x, yTop - b.h / 2, BZ], [0, 0, 0], [b.r * 2, b.h / 2, b.r * 2], { cast: true });
+      pieces.put(geo('cyl'), capM, [b.x, yTop - b.r * 0.45, BZ], [0, 0, 0], [b.r * 0.86, 4, b.r * 0.86]);
+      if (b.tape) pieces.put(geo('cyl'), tapeM, [b.x, yTop - b.h * 0.55, BZ], [0, 0, 0], [b.r + 0.4, 12, b.r + 0.4]);
+      if (b.band) for (const f of [0.18, 0.82]) pieces.put(geo('cyl'), b.band, [b.x, yTop - b.h * f, BZ], [0, 0, 0], [b.r + 0.3, f < 0.5 ? 7 : 4, b.r + 0.3]);
+      for (const a of [0.8, 2.4, 3.9, 5.5]) pieces.add(geo('cyl8'), chainM, between(V(b.x + Math.cos(a) * b.r * 0.8, yTop - b.r * 0.3, BZ + Math.sin(a) * b.r * 0.8), V(b.x, yTop + 26, BZ), 0.5));
     }
-    batch.put(geo('cyl8'), chainM, [b.x, (yTop + 26 + BY) / 2, BZ], [0, 0, 0], [0.9, BY - yTop - 26, 0.9]);
+    pieces.put(geo('cyl8'), chainM, [b.x, (yTop + 26 + BY) / 2, BZ], [0, 0, 0], [0.9, BY - yTop - 26, 0.9]);
+    if (active) {
+      const pivot = new THREE.Group(), local = new THREE.Group();
+      pivot.position.set(b.x, BY, BZ);
+      local.position.copy(pivot.position).negate();
+      pieces.build(local); pivot.add(local); o.group.add(pivot);
+      o.live.push({ pivot, x: b.x, z: BZ, dir: b.dir, offset: b.dir > 0 ? 0 : 1.6 });
+      blobs.push({ x: b.x - b.dir * 100, y: FLOOR, z: BZ, w: 98, d: 72 });
+    }
     blobs.push({ x: b.x, y: FLOOR, z: BZ, w: 70, d: 70 });
   }
 }
@@ -1405,11 +1440,12 @@ export function buildPadRoom(scene, low, opts = {}) {
   const steelP = std(low, { color: '#1a1a1c', rough: 0.45, metal: 0.6 });
   const LP = {};
   const leatherP = (color, rough = 0.38) => LP[color + rough] || (LP[color + rough] = std(low, { color, rough, envI: 1.1 }));
-  bagRow(batch, low, { FLOOR, BY: FLOOR + 400, BZ: -620, top: CEIL, blobs, len: 1200, posts: [-560, 0, 560], steelM: steelP, chainM, bags: [
+  const live = [];
+  bagRow(batch, low, { live, group: grp, activity: opts.activity, FLOOR, BY: FLOOR + 400, BZ: -620, top: CEIL, blobs, len: 1200, posts: [-560, 0, 560], steelM: steelP, chainM, bags: [
     { x: -470, r: 18, h: 120, top: 200, m: bagM, band: bandM },
-    { x: -230, r: 17, h: 165, top: 210, m: leatherP('#1b1b1d') , band: bandM },
+    { x: -230, dir: -1, r: 17, h: 165, top: 210, m: leatherP('#1b1b1d') , band: bandM },
     { x: 230, teardrop: true, top: 205, m: leatherP('#8a6a48', 0.48) },
-    { x: 470, r: 18, h: 120, top: 200, m: leatherP('#5c1a1f'), band: bandM },
+    { x: 470, dir: 1, r: 18, h: 120, top: 200, m: leatherP('#5c1a1f'), band: bandM },
   ] });
   // far wall: dumbbell rack, medicine-ball shelf, plyo boxes, round timer
   batch.put(geo('box'), rackM, [560, FLOOR + 40, -HZ + 45], [0, 0, 0], [300, 6, 50]);
@@ -1442,19 +1478,19 @@ export function buildPadRoom(scene, low, opts = {}) {
   return {
     group: grp,
     probe: [0, 160, 0],
+    tick: gymLife(grp, live, FLOOR),
     lights: {
-      hemi: ['#e8ecf2', '#2a2622', 0.4],
-      key: { type: 'spot', color: '#fffaf2', intensity: 5.5, pos: [60, 440, 180], target: [0, 0, 40], angle: 0.95, penumbra: 0.7 },
-      fill: { color: '#f2f4ff', intensity: 0.6 },
+      hemi: ['#e1edff', '#493324', 0.56],
+      key: { type: 'spot', color: '#fff0de', intensity: 5.15, pos: [132, 408, 184], target: [0, 0, 40], angle: 0.95, penumbra: 0.7 },
+      fill: { color: '#d6eaff', intensity: 0.78 },
       points: [
-        { pos: [0, 380, -700], color: '#fff4e6', intensity: 1.0, distance: 900 },
-        { pos: [-600, 380, 0], color: '#fff4e6', intensity: 0.9, distance: 900 },
-        { pos: [600, 380, 0], color: '#fff4e6', intensity: 0.7, distance: 900 },
+        { pos: [-110, 290, -360], color: '#98c6ff', intensity: 1.6, distance: 830 },
+        { pos: [380, 340, 180], color: '#fff4e6', intensity: 1.25, distance: 1000 },
       ],
       envIntensity: 1.0,
       exposure: 1.0,
     },
-    post: { bloom: 0, dof: 0, focus: 500, range: 900, vignette: 0.26, grain: 0.02, tint: [1.01, 1.0, 0.98], shadowTint: [0.97, 0.99, 1.03], sat: 1.02, contrast: 1.06 },
+    post: { bloom: 0, dof: 0, focus: 500, range: 900, vignette: 0.21, grain: 0.008, tint: [1.01, 1.0, 0.98], shadowTint: [0.97, 0.99, 1.03], sat: 1.02, contrast: 1.06 },
   };
 }
 

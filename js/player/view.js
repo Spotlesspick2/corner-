@@ -1,13 +1,16 @@
 // Rendering for the player: 3D stage (WebGL) with a 2D overlay for mitt numbers, demo arrows and
 // floor arrows. Falls back to the flat 2D renderer for low-power mode or when WebGL is missing.
-import { GRAPHICS, graphicsMode, qualitySteps } from '../core/graphics.js';
+import { DrawClock, renderBudget, qualitySteps } from '../core/graphics.js';
 import { Stage3D, webglAvailable } from '../engine/render3d.js';
 import { renderFP, renderSide, drawArrows, drawFloorArrows, drawLegend } from '../engine/render.js';
 import { jointsAt } from '../engine/choreo.js';
 
 export class View {
-  constructor(root, { lowPower = false, graphics = 'auto', tracking = false, env = 'gym' } = {}) {
+  constructor(root, { lowPower = false, graphics = 'auto', settings = {}, tracking = false, env = 'gym' } = {}) {
     this.root = root;
+    this.budget = renderBudget({ ...settings, graphics }, navigator, matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (tracking) this.budget.activity = 0;
+    this.clock = new DrawClock(this.budget.fps);
     this.c3 = document.createElement('canvas');
     this.c2 = document.createElement('canvas');
     this.c2.className = 'overlay';
@@ -17,12 +20,15 @@ export class View {
     this.lowPower = lowPower;
     if (!lowPower && webglAvailable()) {
       try {
-        this.graphics = graphicsMode(graphics, navigator);
-        const profile = GRAPHICS[this.graphics];
+        const profile = this.budget;
+        this.graphics = profile.mode;
         // Live tracking uses the detailed rig for head position and glove
         // contact. Keep that rig even at the lowest resolution.
         const stage = this.stage = new Stage3D(this.c3, { lowPower: this.graphics === 'low' && !tracking });
-        stage.ladder = qualitySteps(this.graphics, stage.maxDpr);
+        stage.budget = profile;
+        stage.ladder = qualitySteps(this.graphics, stage.maxDpr).map(level =>
+          ({ ...level, dpr: level.dpr * profile.scale }));
+        if (stage.post) stage.post.samples = this.graphics === 'ultra' ? 4 : this.graphics === 'high' ? 2 : 0;
         stage.renderer.shadowMap.enabled = !!profile.shadow;
         for (const light of [stage.spot, stage.key]) {
           light.castShadow = !!profile.shadow;

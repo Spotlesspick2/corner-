@@ -942,3 +942,14 @@ dialog.camp-run .cr-top { overflow-wrap: anywhere; }
   .st-main:has(.st-key:not(.hidden)) .st-cap { display: none; }
   .st-transport .st-play { color: var(--gold); border-color: var(--gold); }
 }
+
+.graphics-controls { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.graphics-controls .field { margin: 0; padding: 8px 0; gap: 12px; }
+.graphics-controls .field select { min-height: 44px; }
+.graphics-slider { display: grid; grid-template-columns: 1fr auto; align-items: center; font-weight: 650; }
+.graphics-slider input { margin: 0; width: 100%; grid-column: 1 / -1; height: 44px; accent-color: var(--gold); cursor: pointer; }
+.graphics-slider output { color: var(--gold); font-variant-numeric: tabular-nums; }
+.graphics-slider:has(:disabled) { opacity: .6; }
+.graphics-budget { background: var(--bg); padding: 12px; margin: 0; border-radius: 10px; line-height: 1.5; }
+.quiet-motion .jolt, .quiet-motion .flash.hitfx.go { animation: none; }
+@media (prefers-reduced-motion: reduce) { .jolt, .flash.hitfx.go { animation: none; } }
