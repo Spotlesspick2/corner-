@@ -2,7 +2,8 @@
 // charts that show whether it is working (calm score and eyes-closed over time, Defence Lab scores).
 import { h, fmtTime } from './dom.js';
 import * as S from '../core/store.js';
-import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
+import { roundCursor } from '../core/rounds.js';
+import { play, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
 import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
 import { COACHES } from '../../data/coaches.js';
@@ -69,78 +70,128 @@ export function runPlan(plan, onDone) {
   const visEl = h('div', { class: 'mr-vis' });
   const textEl = h('div', { class: 'mr-text', 'aria-live': 'polite' });
   const clockEl = h('div', { class: 'mr-clock' });
+  const pauseBtn = h('button', { class: 'btn primary' }, 'Pause');
   const stopBtn = h('button', { class: 'btn' }, 'Stop');
-  const root = h('div', { class: 'mind-run', role: 'dialog', 'aria-label': plan.title },
-    h('div', { class: 'mr-top' }, h('b', null, plan.title), clockEl), visEl, textEl, h('div', { class: 'mr-bar' }, stopBtn));
+  const root = h('dialog', { class: 'mind-run', 'aria-label': plan.title },
+    h('div', { class: 'mr-top' }, h('b', null, plan.title), clockEl),
+    h('div', { class: 'mr-body' }, visEl, textEl),
+    h('div', { class: 'mr-bar' }, pauseBtn, stopBtn));
   document.body.append(root);
-  let t = 0, last = performance.now(), raf = 0, iv = 0, lock = null, lastEv = -1, cur = null, done = false;
-  const sounds = [...(plan.beeps || []).map((x) => ({ t: x, name: 'countdown' })), ...(plan.bell != null ? [{ t: plan.bell, name: 'bell' }] : [])];
+  root.showModal();
+  let t = 0, last, raf, iv, lock, cur = null, done = false, paused = false;
+  const voice = roundCursor(plan.ev);
+  const sounds = roundCursor([...(plan.beeps || []).map(t => ({ t, name: 'countdown' })),
+    ...(plan.bell != null ? [{ t: plan.bell, name: 'bell' }] : [])]);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  function label(el, value) {
+    if (el.textContent !== value) el.textContent = value;
+  }
   // the box: a dot runs round a square, one side per phase
-  const box = h('div', { class: 'mr-box' }, h('i', { class: 'dot' }), h('span', { class: 'lab' }), h('span', { class: 'n' }));
-  const breath = h('div', { class: 'mr-breath' }, h('i'), h('span', { class: 'lab' }));
+  const box = h('div', { class: 'mr-box' }, h('i', { class: 'dot' }), h('span', { class: 'lab', 'aria-live': 'polite' }), h('span', { class: 'n' }));
+  const breath = h('div', { class: 'mr-breath' }, h('i'), h('span', { class: 'lab', 'aria-live': 'polite' }));
   function show(v) {
-    if (cur === v) return;
+    if (v && cur === v) return;
     cur = v;
     visEl.replaceChildren();
-    if (!v) return;
+    if (!v) { label(textEl, plan.bell ? RESET.go : ''); return; }
     if (v.kind === 'box') visEl.append(box);
     else if (v.kind === 'breath') { visEl.append(breath); if (v.tips) visEl.append(h('ol', { class: 'mr-tips small' }, v.tips.map((x) => h('li', null, x)))); }
     else if (v.kind === 'word') visEl.append(h('div', { class: 'mr-word' }, v.text));
     else if (v.kind === 'tips') visEl.append(h('ol', { class: 'mr-tips' }, v.tips.map((x) => h('li', null, x))));
     else if (v.dim) visEl.append(h('div', { class: 'mr-dim' }, v.dim));
-    if (v.kind === 'text' || v.kind === 'word') textEl.textContent = v.kind === 'word' ? 'Your word for today' : v.text;
+    if (v.kind === 'box') textEl.textContent = 'Keep it comfortable. Breathe normally whenever you need to.';
+    else if (v.kind === 'breath') textEl.textContent = v.tips ? 'Breathe. Your two things' : 'In through the nose, long and slow out through the mouth.';
+    else if (v.kind === 'tips') textEl.textContent = 'Two things for the next round';
+    else textEl.textContent = v.kind === 'word' ? 'Your word for today' : v.text;
   }
   function frame() {
+    if (paused || done) return;
     const ms = performance.now();
-    t += Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
+    t += (ms - last) / 1000;
     last = ms;
-    const look = document.hidden ? 1.6 : 0.12;
-    for (const e of plan.ev) if (e.t > lastEv && e.t <= t + look) setTimeout(() => { if (!done) speak(e.text, { priority: e.quiet ? 'cue' : 'info', coach: c }); }, Math.max(0, (e.t - t) * 1000));
-    for (const s of sounds) if (s.t > lastEv && s.t <= t + look) play(s.name, s.name === 'bell' ? { rings: 1 } : {}, audioNow() + Math.max(0, s.t - t));
-    lastEv = t + look;
+    // Never queue a future hold or bell that could play after Stop.
+    voice.advance(t, t, e => speak(e.text, { priority: e.quiet ? 'cue' : 'info', coach: c }));
+    sounds.advance(t, t, s => play(s.name, s.name === 'bell' ? { rings: 1 } : {}));
+    if (t >= plan.total) { finish(true); return; }
+    if (document.hidden) return;
     const v = plan.vis.find((x) => t >= x.t0 && t < x.t1) || null;
     show(v);
     if (v && v.kind === 'box') {
       const ph = Math.floor((t - v.t0) / v.sec) % 4, f = ((t - v.t0) % v.sec) / v.sec;
       // in: up the left side · hold: along the top · out: down the right · hold: along the bottom
-      const P = [[0, 1 - f], [f, 0], [1, f], [1 - f, 1]][ph];
-      box.firstChild.style.left = (P[0] * 100) + '%';
-      box.firstChild.style.top = (P[1] * 100) + '%';
-      box.children[1].textContent = ['Breathe in', 'Hold', 'Breathe out', 'Hold'][ph];
-      box.children[2].textContent = String(Math.max(1, Math.ceil(v.sec * (1 - f))));
-      textEl.textContent = 'Box breathing: in, hold, out, hold. Four seconds each.';
+      if (!reduced.matches) {
+        const P = [[0, 1 - f], [f, 0], [1, f], [1 - f, 1]][ph];
+        box.firstChild.style.left = (P[0] * 100) + '%';
+        box.firstChild.style.top = (P[1] * 100) + '%';
+      }
+      label(box.children[1], ['Breathe in', 'Hold', 'Breathe out', 'Hold'][ph]);
+      label(box.children[2], String(Math.max(1, Math.ceil(v.sec * (1 - f)))));
     }
     if (v && v.kind === 'breath') {
       const cyc = v.inS + v.outS, u = (t - v.t0) % cyc, inn = u < v.inS;
-      const k = inn ? u / v.inS : 1 - (u - v.inS) / v.outS;
-      breath.firstChild.style.transform = `scale(${0.45 + 0.55 * (0.5 - 0.5 * Math.cos(Math.PI * k))})`;
-      breath.children[1].textContent = inn ? 'In' : 'Out';
-      if (!v.tips) textEl.textContent = 'In through the nose, long and slow out through the mouth.';
-      else textEl.textContent = 'Breathe. Your two things:';
+      if (!reduced.matches) {
+        const k = inn ? u / v.inS : 1 - (u - v.inS) / v.outS;
+        breath.firstChild.style.transform = `scale(${0.45 + 0.55 * (0.5 - 0.5 * Math.cos(Math.PI * k))})`;
+      }
+      label(breath.children[1], inn ? 'In' : 'Out');
     }
-    if (v && v.kind === 'tips') textEl.textContent = 'Two things for the next round:';
-    clockEl.textContent = fmtTime(Math.max(0, plan.total - t));
-    if (t >= plan.total) { finish(true); return; }
-    if (!document.hidden) raf = requestAnimationFrame(frame);
+    label(clockEl, fmtTime(Math.max(0, plan.total - t)));
+    raf = requestAnimationFrame(frame);
+  }
+  function release() {
+    cancelAnimationFrame(raf);
+    clearInterval(iv);
+    stopKeepAlive();
+    lock?.release();
+    lock = null;
+    stopSpeech();
+  }
+  function resume() {
+    last = performance.now();
+    startKeepAlive();
+    lock = holdAwake();
+    iv = setInterval(() => { if (document.hidden) frame(); }, 250);
+    frame();
   }
   function finish(ok) {
     if (done) return;
     done = true;
-    cancelAnimationFrame(raf); clearInterval(iv); stopKeepAlive();
-    try { if (lock) lock.release(); } catch (e) { /* */ }
-    if (!ok) stopSpeech();
-    setTimeout(() => root.remove(), ok ? 1200 : 0);
+    release();
+    removeEventListener('hashchange', stop);
+    document.removeEventListener('visibilitychange', visibility);
+    root.close();
+    root.remove();
     running = null;
-    if (ok && onDone) onDone();
+    onDone?.(ok);
   }
-  stopBtn.onclick = () => finish(false);
-  iv = setInterval(() => { if (document.hidden) frame(); }, 250);
-  startKeepAlive();
-  lock = holdAwake();
-  raf = requestAnimationFrame(frame);
-  running = { stop: () => finish(false) };
-  // Back (or any move to another page) ends the session, as it ends the pad player
-  { const me = running; const onNav = () => { removeEventListener('hashchange', onNav); if (running === me) me.stop(); }; addEventListener('hashchange', onNav); }
+  function toggle() {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    if (paused) {
+      release();
+      // Rejoin box breathing on an inhale, never partway through a hold.
+      if (cur?.kind === 'box') {
+        t = cur.t0 + Math.floor((t - cur.t0) / (4 * cur.sec)) * 4 * cur.sec;
+        voice.seek(t);
+      }
+      show(null);
+      textEl.textContent = 'Paused. Breathe normally.';
+      label(clockEl, fmtTime(Math.max(0, plan.total - t)));
+    } else resume();
+  }
+  function visibility() {
+    cancelAnimationFrame(raf);
+    if (!document.hidden) frame();
+  }
+  const stop = () => finish(false);
+  pauseBtn.onclick = toggle;
+  stopBtn.onclick = stop;
+  root.oncancel = e => { e.preventDefault(); stop(); };
+  root.onkeydown = e => e.stopPropagation();
+  document.addEventListener('visibilitychange', visibility);
+  addEventListener('hashchange', stop);
+  running = { stop };
+  resume();
   return running;
 }
 
@@ -196,7 +247,7 @@ export function viewMind(m) {
     h('h2', null, PRE_SPAR.title, h('span', { class: 'muted small' }, ` · ${Math.round(prePl.total / 60)} min · audio-guided`)),
     h('p', { class: 'muted' }, PRE_SPAR.blurb),
     h('div', { class: 'field col' }, h('label', null, 'Your cue word'), h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } }, ...wbtns)),
-    h('button', { class: 'btn play', onclick: () => runPlan(prePlan(word), () => S.markDone('mind:pre', { kind: 'mind', mins: prePl.total / 60, title: PRE_SPAR.title })) }, 'Start routine')));
+    h('button', { class: 'btn play', onclick: () => runPlan(prePlan(word), ok => ok && S.markDone('mind:pre', { kind: 'mind', mins: prePl.total / 60, title: PRE_SPAR.title })) }, 'Start routine')));
   // 2. reset
   const saved = Array.isArray(s.resetTips) ? s.resetTips : [];
   const tips = [RESET_TIPS.includes(saved[0]) ? saved[0] : RESET_TIPS[0], RESET_TIPS.includes(saved[1]) ? saved[1] : RESET_TIPS[1]];
@@ -209,7 +260,7 @@ export function viewMind(m) {
     h('h2', null, RESET.title, h('span', { class: 'muted small' }, ' · 1 min')),
     h('p', { class: 'muted' }, RESET.blurb),
     sel(0), sel(1),
-    h('button', { class: 'btn play', onclick: () => runPlan(resetPlan(tips.slice()), () => S.markDone('mind:reset', { kind: 'mind', mins: 1, title: RESET.title })) }, 'Start the minute')));
+    h('button', { class: 'btn play', onclick: () => runPlan(resetPlan(tips.slice()), ok => ok && S.markDone('mind:reset', { kind: 'mind', mins: 1, title: RESET.title })) }, 'Start the minute')));
   // 3. journal
   el.append(journalForm(() => { location.hash = '#/m/mind?saved=' + Date.now(); }));
   el.append(calmCharts());

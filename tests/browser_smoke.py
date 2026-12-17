@@ -431,6 +431,61 @@ def footwork(page):
     print('Footwork preview, pause, rotation, partial log and Back passed')
 
 
+def mind(page):
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.emulate_media(reduced_motion='reduce')
+    page.evaluate("location.hash='/m/mind'")
+    start = page.get_by_role('button', name='Start routine', exact=True)
+    modal = page.locator('dialog.mind-run')
+    holders = "import('./js/core/wake.js').then(w => w.awakeHolders())"
+    count = "import('./js/core/store.js').then(s => s.progress().log.filter(e => e.kind === 'mind').length)"
+    before = page.evaluate(count)
+    page.evaluate("""() => {
+        const now = performance.now.bind(performance);
+        window.mindJump = 0;
+        performance.now = () => now() + window.mindJump;
+    }""")
+    start.click()
+    expect(modal).to_be_visible()
+    assert page.evaluate(holders) == 1
+    page.evaluate('mindJump += 13500')
+    expect(modal.locator('.lab')).to_have_text('Hold')
+    expect(modal.locator('.dot')).to_be_hidden()
+    page.set_viewport_size({'width': 568, 'height': 320})
+    expect(modal.get_by_role('button', name='Pause')).to_be_in_viewport()
+    modal.get_by_role('button', name='Pause').press('Space')
+    expect(modal.locator('.mr-text')).to_contain_text('Breathe normally')
+    assert page.evaluate(holders) == 0
+    page.evaluate('mindJump += 200000')
+    modal.get_by_role('button', name='Resume').click()
+    expect(modal.locator('.lab')).to_have_text('Breathe in')
+    assert page.evaluate(holders) == 1
+    page.keyboard.press('Escape')
+    expect(modal).to_have_count(0)
+    expect(start).to_be_focused()
+    assert page.evaluate(count) == before and page.evaluate(holders) == 0
+    page.get_by_role('button', name='Start the minute').click()
+    page.evaluate("""() => {
+        Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        mindJump += 41000;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    expect(modal.locator('.mr-tips li')).to_have_count(2)
+    expect(modal.get_by_role('button', name='Stop')).to_be_in_viewport()
+    page.evaluate('mindJump += 23000')
+    expect(modal).to_have_count(0)
+    assert page.evaluate(count) == before + 1
+    start.click()
+    page.go_back()
+    expect(modal).to_have_count(0)
+    assert page.evaluate(count) == before + 1 and page.evaluate(holders) == 0
+    page.emulate_media(reduced_motion='no-preference')
+    page.evaluate('delete performance.now')
+    print('Mind pause, natural breathing restart, rotation, hidden reset, Escape and Back passed')
+
+
 def offline(page, server):
     page.evaluate("location.hash='/timer'")
     page.get_by_role('button', name='Start', exact=True).click()
@@ -505,6 +560,7 @@ def offline(page, server):
     reaction(page)
     conditioning(page)
     pulse_entry(page)
+    mind(page)
 
 
 def run(browser, server):

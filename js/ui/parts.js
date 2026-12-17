@@ -63,7 +63,7 @@ export function launch(part, where, onDone) {
   const done = (ok) => onDone && onDone(!!ok);
   switch (part.kind) {
     case 'camp': return runCamp(partCamp(part.session), { onDone: done });
-    case 'calm': return runPlan(prePlan(part.word || 'Calm'), () => done(true));
+    case 'calm': return runPlan(prePlan(part.word || 'Calm'), done);
     case 'rounds': {
       const t = themeFor(part.theme), equip = t.id.startsWith('reflex') ? 'shadow' : part.equip || equipOf();
       return runRounds(roundsPlan(t.id, equip, { rounds: part.rounds || 3, work: part.work, rest: part.rest,

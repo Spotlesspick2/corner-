@@ -15,7 +15,7 @@ export function parseKey(key) {
 export const allKeys = (prog) => prog.plan.flatMap((_, i) => SESSION_LETTERS.map((__, k) => sessionKey(i + 1, k)));
 
 // the parts of a session: the seven, plus calm breathing after the warm-up in Eyes Open & Calm
-export const partsOf = (prog) => (prog.calm ? [PARTS[0], { id: 'calm', title: 'Calm breathing: 2 minutes', icon: 'mind' }, ...PARTS.slice(1)] : PARTS);
+export const partsOf = (prog) => (prog.calm ? [PARTS[0], { id: 'calm', title: 'Calm breathing · about 3 minutes', icon: 'mind' }, ...PARTS.slice(1)] : PARTS);
 export const need = (part) => (part.id === 'tech' ? 2 : 1);
 
 // the guard used for drills and defence: the programme's own, the week's own (Complete Boxer), else your pick
