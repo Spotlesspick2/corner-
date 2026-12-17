@@ -901,7 +901,9 @@ dialog.fw-sheet::backdrop { background: transparent; }
 .reads canvas { width: 100%; max-width: 400px; margin: auto; background: #101923; border-radius: 14px; }
 .reads h2 { font-size: clamp(18px, 4.5vw, 24px); scroll-margin-top: 44vh; }
 .reads .practice-card { margin-bottom: 16px; }
-.reads .btn[hidden], .read-buttons[hidden] { display: none; }
+.read-mode { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
+.read-mode input { width: 22px; height: 22px; accent-color: var(--gold); }
+.reads [hidden] { display: none; }
 .read-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .read-buttons .btn { padding: 8px; min-height: 56px; }
 @media (max-height: 460px) { .reads canvas { max-width: 215px; } }
