@@ -14,7 +14,18 @@ test('low ratings come back soon, high ratings later; needs-work list', () => {
   assert.equal(nw[0], 'a');
 });
 
-test('backup code round-trips and detects tampering', () => {
+function withStorage(t, setItem) {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { setItem } });
+  t.after(() => {
+    S._reset();
+    if (prior) Object.defineProperty(globalThis, 'localStorage', prior);
+    else delete globalThis.localStorage;
+  });
+}
+
+test('backup code round-trips and detects tampering', t => {
+  withStorage(t, () => {});
   S._reset();
   S.toggleFav('ph-roll-fire');
   S.markDone('ph-roll-fire', { mins: 5, rounds: 3 });
@@ -41,4 +52,51 @@ test('age box: young children get the slow feed and short rounds, youth boxers f
   assert.equal(S.settings().age, 9);
   S.setSetting('padSpeed', 1); // still changeable after
   assert.equal(S.settings().padSpeed, 1);
+});
+
+test('flush saves only pending edits and reports write failures', t => {
+  S._reset();
+  const calls = [];
+  withStorage(t, (key, json) => {
+    if (calls.length) throw new Error('quota');
+    calls.push(JSON.parse(json));
+  });
+  const saved = [];
+  t.after(S.onChange(ok => saved.push(ok)));
+  S.toggleFav('jab');
+  S.flushPending();
+  S.flushPending();
+  assert.deepEqual(calls[0].progress.favs, ['jab']);
+  S.toggleFav('cross');
+  S.flushPending();
+  assert.deepEqual(saved, [true, false]);
+  assert.ok(S.isFav('cross'));
+});
+
+test('failed restore keeps current data and pending changes', t => {
+  S._reset();
+  const backup = S.makeBackup();
+  S.toggleFav('jab');
+  let full = true, stored;
+  withStorage(t, (key, json) => {
+    if (full) throw new Error('quota');
+    stored = JSON.parse(json);
+  });
+  assert.throws(() => S.restoreBackup(backup), /storage/);
+  assert.ok(S.isFav('jab'));
+  full = false;
+  S.flushPending();
+  assert.deepEqual(stored.progress.favs, ['jab']);
+});
+
+test('well-checksummed backups with malformed progress are rejected before writing', t => {
+  S._reset();
+  S.progress().diary = 'bad';
+  const code = S.makeBackup();
+  S._reset();
+  let writes = 0;
+  withStorage(t, () => writes++);
+  assert.throws(() => S.restoreBackup(code), /Invalid backup/);
+  assert.equal(writes, 0);
+  assert.deepEqual(S.progress().diary, []);
 });

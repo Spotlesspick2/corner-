@@ -21,6 +21,13 @@ if (V.displayMode() === 'audio') document.body.classList.add('audio');
 
 const main = $('main');
 const crumbs = $('.crumbs');
+const storageWarning = h('div', { class: 'banner', role: 'alert', hidden: true },
+  h('span', { class: 'txt' }, 'Changes are in memory only. Copy a backup before closing the app.'),
+  h('a', { class: 'btn small', href: '#/settings?backup=1' }, 'Back up'));
+main.before(storageWarning);
+S.onChange(saved => { storageWarning.hidden = saved; });
+addEventListener('pagehide', S.flushPending);
+document.addEventListener('visibilitychange', () => { if (document.hidden) S.flushPending(); });
 let cleanup = null;
 let player = null;
 let lastViewRoute = null;
@@ -233,6 +240,7 @@ function route() {
   else if (a === 'scout' && b) v = V.viewScout(b);
   else v = V.viewNotFound();
   renderView(v);
+  if (a === 'settings' && params.has('backup')) main.querySelector('#backup')?.focus();
   // the age notice for the section, like the health notice when a game loads
   const sec = a === 'm' && b ? b : ['today', 'timer'].includes(a) ? a : null;
   if (sec) {
@@ -296,7 +304,7 @@ brand.replaceChildren(icon('glove', '#e0353f'), h('span', { class: 'word' }, 'CO
 // ---------- offline ----------
 // A session can live outside Player (timer, gym, conditioning). Only reload an idle Home screen.
 function idleHome() {
-  return !player && (!location.hash || location.hash === '#/') && !document.querySelector('[role=dialog], dialog');
+  return storageWarning.hidden && !player && (!location.hash || location.hash === '#/') && !document.querySelector('[role=dialog], dialog');
 }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const sw = navigator.serviceWorker;

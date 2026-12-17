@@ -93,6 +93,31 @@ def layouts(page):
             assert not overflow, (width, route, overflow)
 
 
+def storage(page):
+    page.evaluate("""async () => {
+        const store = await import('./js/core/store.js');
+        store.toggleFav('ph-roll-fire');
+        dispatchEvent(new PageTransitionEvent('pagehide'));
+        if (!JSON.parse(localStorage.getItem('corner.v1')).progress.favs.includes('ph-roll-fire'))
+            throw Error('pagehide lost changes');
+        window.originalSet = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+        store.toggleFav('ph-roll-fire');
+    }""")
+    alert = page.get_by_role('alert')
+    expect(alert).to_contain_text('memory only')
+    alert.get_by_role('link').click()
+    expect(page.locator('#backup')).to_be_focused()
+    page.get_by_role('button', name='Make backup code').click()
+    assert page.get_by_label('Backup code').input_value().startswith('CORNER1.')
+    page.evaluate("""async () => {
+        Storage.prototype.setItem = window.originalSet;
+        (await import('./js/core/store.js')).save(true);
+    }""")
+    expect(alert).to_be_hidden()
+    print('Suspension, quota warning and backup recovery passed')
+
+
 def offline(page, server):
     page.evaluate("location.hash='/timer'")
     page.get_by_role('button', name='Start', exact=True).click()
@@ -182,6 +207,7 @@ def run(browser, server):
     assert not server.requests
     training(page)
     layouts(page)
+    storage(page)
     offline(page, server)
     assert not errors, errors
     print('Training and 40 layout checks passed')

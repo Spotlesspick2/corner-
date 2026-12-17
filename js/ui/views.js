@@ -884,15 +884,15 @@ export function viewSettings() {
   el.append(h('h2', null, 'Technique'));
   el.append(select('catchHand', 'Catch and parry the jab with', [['auto', 'Auto: by my guard (long: lead, Philly: rear, high: either)'], ['lead', 'My lead hand'], ['rear', 'My rear hand']]));
   el.append(offlineBox());
-  el.append(h('h2', null, 'Back up progress'));
+  el.append(h('h2', { id: 'backup', tabindex: '-1' }, 'Back up progress'));
   const code = h('textarea', { class: 'code', readonly: true, 'aria-label': 'Backup code' });
-  el.append(h('div', { class: 'info' }, h('p', null, 'Your progress lives on this device only. Copy this code somewhere safe; paste it on any device to restore.'),
+  el.append(h('div', { class: 'info' }, h('p', null, 'This code contains your private profile and diary. It is not encrypted. Keep a copy somewhere safe and only restore your own codes.'),
     h('div', { class: 'row', style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
       h('button', { class: 'btn', onclick: async () => { code.value = S.makeBackup(); code.select(); try { await navigator.clipboard.writeText(code.value); toast('Backup code copied.'); } catch (e) { toast('Code ready: copy it from the box.'); } } }, 'Make backup code')),
     code));
   const paste = h('textarea', { class: 'code', placeholder: 'Paste a CORNER1… code here', 'aria-label': 'Restore code' });
   el.append(h('div', { class: 'info' }, h('p', null, 'Restore progress (replaces what is on this device).'), paste,
-    h('button', { class: 'btn gold', style: { marginTop: '8px' }, onclick: () => { try { S.restoreBackup(paste.value); toast('Progress restored.'); setTimeout(() => location.reload(), 600); } catch (e) { toast(e.message, 4000); } } }, 'Restore')));
+    h('button', { class: 'btn gold', style: { marginTop: '8px' }, onclick: () => { if (!confirm('Replace the profile, settings and training history on this device with this backup?')) return; try { S.restoreBackup(paste.value); toast('Progress restored.'); setTimeout(() => location.reload(), 600); } catch (e) { toast(e.message, 4000); } } }, 'Restore')));
   el.append(h('h2', null, 'Safety'), h('div', { class: 'info' },
     h('p', null, 'Warm up first. Drink water. Stop if you feel dizzy or have chest pain.'),
     h('p', null, 'If you get headaches, dizziness or blurred vision after sparring, stop and see a doctor.'),

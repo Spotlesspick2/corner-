@@ -76,14 +76,32 @@ export function applyAge(age) {
 export function settings() { if (!mem.settings) load(); return mem.settings; }
 export function progress() { if (!mem.progress) load(); return mem.progress; }
 
+function persist(state) {
+  const ls = storage();
+  if (!ls) return false;
+  try {
+    ls.setItem(KEY, JSON.stringify({ v: 1, ...state }));
+    return true;
+  } catch { return false; }
+}
+
+function writePending() {
+  saveTimer = null;
+  const saved = persist(mem);
+  listeners.forEach(fn => fn(saved));
+}
+
 export function save(immediate = false) {
-  const doSave = () => {
-    const ls = storage();
-    if (ls) { try { ls.setItem(KEY, JSON.stringify({ v: 1, settings: mem.settings, progress: mem.progress })); } catch (e) { /* full */ } }
-    listeners.forEach((fn) => fn());
-  };
   clearTimeout(saveTimer);
-  if (immediate) doSave(); else saveTimer = setTimeout(doSave, 150);
+  if (immediate) writePending();
+  else saveTimer = setTimeout(writePending, 150);
+}
+
+// Never write an idle tab's old copy over another tab's more recent progress.
+export function flushPending() {
+  if (saveTimer === null) return;
+  clearTimeout(saveTimer);
+  writePending();
 }
 
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -201,13 +219,32 @@ export function restoreBackup(code) {
   const m = clean.match(/^CORNER1\.([A-Za-z0-9+/=]+)\.([a-z0-9]+)$/);
   if (!m) throw new Error('That does not look like a CORNER backup code.');
   if (checksum(m[1]) !== m[2]) throw new Error('The code is incomplete or was changed. Copy it again.');
-  const data = JSON.parse(b64decode(m[1]));
-  if (!data || !data.progress) throw new Error('Backup has no progress in it.');
-  mem.settings = { ...clone(DEFAULT_SETTINGS), ...data.settings };
-  mem.progress = { ...clone(DEFAULT_PROGRESS), ...data.progress };
-  save(true);
+  let data;
+  try { data = JSON.parse(b64decode(m[1])); } catch { throw new Error('The backup could not be read.'); }
+  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const invalid = () => { throw new Error('Invalid backup data. Your progress has not been replaced.'); };
+  if (data?.v !== 1 || !record(data.settings) || !record(data.progress)) invalid();
+  const settings = { ...clone(DEFAULT_SETTINGS), ...data.settings };
+  const progress = { ...clone(DEFAULT_PROGRESS), ...data.progress };
+  // Older codes can lack newer fields. Reject bad containers before they reach the views.
+  for (const [key, value] of Object.entries(DEFAULT_PROGRESS)) {
+    if (Array.isArray(value) && !Array.isArray(progress[key])) invalid();
+    if (record(value) && !record(progress[key])) invalid();
+  }
+  if (!progress.favs.every(id => typeof id === 'string') ||
+      !Object.values(progress.mastery).every(record) || !record(settings.schedule)) invalid();
+  for (const key of ['club', 'run', 'rest', 'spar']) {
+    if (key in settings.schedule && !Array.isArray(settings.schedule[key])) invalid();
+  }
+  settings.schedule = { ...clone(DEFAULT_SETTINGS.schedule), ...settings.schedule };
+  // localStorage.setItem is atomic. Keep both the live session and any pending save on failure.
+  if (!persist({ settings, progress })) throw new Error('Restore failed. Check available storage. Your progress has not been replaced.');
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  Object.assign(mem, { settings, progress });
+  listeners.forEach(fn => fn(true));
   return true;
 }
 
 // For tests
-export function _reset() { mem.settings = clone(DEFAULT_SETTINGS); mem.progress = clone(DEFAULT_PROGRESS); }
+export function _reset() { clearTimeout(saveTimer); saveTimer = null; mem.settings = clone(DEFAULT_SETTINGS); mem.progress = clone(DEFAULT_PROGRESS); }
