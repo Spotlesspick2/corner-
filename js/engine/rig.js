@@ -6,7 +6,7 @@
 
 export const BONES = {
   spine: 52, neckToHead: 14, shoulderHalf: 20, shoulderDrop: 7, hipHalf: 10.5,
-  upperArm: 28, foreArm: 32, thigh: 43, shin: 44.5, ankle: 7,
+  upperArm: 28, foreArm: 32, thigh: 43, shin: 44.5, ankle: 7, toeReach: 14, ballFraction: 0.72,
   headR: 11, gloveR: 6.8, mittR: 10.5, handR: 4.5,
 };
 
@@ -215,12 +215,15 @@ export function localJoints(p, scale = 1) {
   const rKp = v.norm([-Math.sin(p.rfa) * 0.6 - 0.1, 0, Math.cos(p.rfa)]);
   const [lKn, lA] = ik2(lHip, lAnk, BONES.thigh * s, BONES.shin * s, lKp);
   const [rKn, rA] = ik2(rHip, rAnk, BONES.thigh * s, BONES.shin * s, rKp);
-  const toe = (ank, ang, side) => v.add([ank[0], 0.5 * s, ank[2]], [Math.sin(ang) * 14 * s * side, 0, Math.cos(ang) * 14 * s]);
-  const lToe = toe(lA, p.lfa, 1);
-  const rToe = toe(rA, p.rfa, -1);
+  // A stepping foot clears the canvas as a unit. A punch or pivot lifts
+  // the heel only, leaving the front of the boot in contact with the floor.
+  const reach = BONES.toeReach * s;
+  const toe = (ank, ang, lift) => [ank[0] + Math.sin(ang) * reach, (0.5 + lift) * s, ank[2] + Math.cos(ang) * reach];
+  const lToe = toe(lA, p.lfa, p.lLift || 0);
+  const rToe = toe(rA, -p.rfa, p.rLift || 0);
   return {
     hip, neck, head, lSh, rSh, lHip, rHip, lEl, rEl, lHand, rHand, lKn, rKn,
-    lAnk: lA, rAnk: rA, lToe, rToe, lHeel: [lA[0], 0.5 * s, lA[2]], rHeel: [rA[0], 0.5 * s, rA[2]],
+    lAnk: lA, rAnk: rA, lToe, rToe, lHeel: [lA[0], (0.5 + p.lf[1]) * s, lA[2]], rHeel: [rA[0], (0.5 + p.rf[1]) * s, rA[2]],
     spineDir, sa,
   };
 }

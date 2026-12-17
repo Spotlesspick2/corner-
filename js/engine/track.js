@@ -11,7 +11,7 @@
 //    planted foot.
 //  - Idle life: rhythm through the knees, a little weight shift and head movement, the lead hand pawing,
 //    breathing in the shoulders.
-import { lerp, ease, easeOut, bodyShift, localJoints } from './rig.js';
+import { BONES, lerp, ease, easeOut, bodyShift, localJoints } from './rig.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth01 = (x) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
@@ -326,12 +326,30 @@ export class Track {
     const from = mv.from, to = mv.to;
     const dRot = to.rot - from.rot;
     const travel = toL(from, [to.x, to.z]);
-    const pivot = Math.abs(dRot) > 0.25 && Math.hypot(travel[0], travel[1]) < 45;
+    // A 90 degree pivot can carry the hips more than 45 cm. Identify
+    // a planted forefoot from its endpoints rather than hip travel alone.
+    const radius = BONES.toeReach * BONES.ballFraction;
+    const ball = (r, b, f) => {
+      const [x, z] = toW(r, b[f]), a = angW(b, f, r);
+      return [x + Math.sin(a) * radius, z + Math.cos(a) * radius];
+    };
+    let anchor;
+    if (Math.abs(dRot) > 0.25) {
+      for (const f of ['lf', 'rf']) {
+        const a = ball(from, b0, f), b = ball(to, b1, f);
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.1) {
+          anchor = { foot: f, a, b };
+          break;
+        }
+      }
+    }
+    const pivot = !!anchor || (Math.abs(dRot) > 0.25 && Math.hypot(travel[0], travel[1]) < 45);
     // which foot leads the step
     const leadKey = (b0.lf[2] >= b0.rf[2]) ? 'lf' : 'rf';
     const rearKey = leadKey === 'lf' ? 'rf' : 'lf';
     let first;
-    if (pivot) {
+    if (anchor) first = anchor.foot;
+    else if (pivot) {
       // turn on the planted foot (the one that ends up where it started)
       const dl = Math.hypot(...toW(from, b0.lf).map((x, i) => x - toW(to, b1.lf)[i]));
       const dr = Math.hypot(...toW(from, b0.rf).map((x, i) => x - toW(to, b1.rf)[i]));
@@ -339,7 +357,7 @@ export class Track {
     } else if (Math.abs(travel[1]) >= Math.abs(travel[0]) * 0.7) first = travel[1] >= 0 ? leadKey : rearKey;
     else first = travel[0] >= 0 ? 'lf' : 'rf';
     const win = pivot ? { [first]: [0, 1], other: [0.12, 1] } : { [first]: [0, 0.62], other: [0.36, 1] };
-    const lift = Math.min(4.5, (mv.lift || 7) * 0.6);
+    const lift = Math.min(4.5, (mv.lift ?? 7) * 0.6);
     for (const f of ['lf', 'rf']) {
       const w = win[f] || win.other;
       const uf = clamp01((u - w[0]) / (w[1] - w[0]));
@@ -347,11 +365,29 @@ export class Track {
       const p0 = toW(from, b0[f]), p1 = toW(to, b1[f]);
       const moved = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
       const pw = [lerp(p0[0], p1[0], e), lerp(p0[1], p1[1], e)];
+      const facing = lerp(angW(b0, f, from), angW(b1, f, to), e);
+      if (anchor?.foot === f) {
+        // Sweep the heel around the ball rather than cutting through the arc.
+        pw[0] = lerp(anchor.a[0], anchor.b[0], e) - Math.sin(facing) * radius;
+        pw[1] = lerp(anchor.a[1], anchor.b[1], e) - Math.cos(facing) * radius;
+      } else if (anchor && b0 === b1) {
+        // A straight chord across a quarter turn pulls the rear boot
+        // nearly 18 cm inward. Swing it around the same planted point.
+        const x = p0[0] - anchor.a[0], z = p0[1] - anchor.a[1];
+        const c = Math.cos(dRot * e), s = Math.sin(dRot * e);
+        pw[0] = lerp(anchor.a[0], anchor.b[0], e) + x * c + z * s;
+        pw[1] = lerp(anchor.a[1], anchor.b[1], e) - x * s + z * c;
+      }
       const pl = toL(root, pw);
-      const up = moved > 3 && !(pivot && f === first) ? Math.sin(Math.PI * uf) * lift : 0;
+      // Zero vertical velocity at takeoff and landing, including when
+      // scrubbing across either edge of the stepping window.
+      const arc = uf > 0 && uf < 1 ? Math.sin(Math.PI * uf) ** 2 : 0;
+      const up = moved > 3 && !(pivot && f === first) ? arc * lift : 0;
+      const heel = anchor?.foot === f ? 1.25 * arc : 0;
       const cur = pose[f] || b0[f];
-      pose[f] = [pl[0], Math.max(cur[1], 0) + up, pl[1]];
-      const a = lerp(angW(b0, f, from), angW(b1, f, to), e) - root.rot;
+      pose[f === 'lf' ? 'lLift' : 'rLift'] = up;
+      pose[f] = [pl[0], Math.max(cur[1], heel) + up, pl[1]];
+      const a = facing - root.rot;
       if (f === 'lf') pose.lfa = a; else pose.rfa = -a;
     }
   }

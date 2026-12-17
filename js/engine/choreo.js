@@ -1,7 +1,7 @@
 // Choreographer: turns parsed beats into a timed performance for two actors (me + coach),
 // plus on-screen calls, speech, sounds, first-person glove moves and demo arrows.
 import { Track } from './track.js';
-import { localJoints, toWorld, v, mittNormal, GLOVE_REACH, MITT_FACE, PAD_GIVE } from './rig.js';
+import { BONES, localJoints, toWorld, v, mittNormal, GLOVE_REACH, MITT_FACE, PAD_GIVE } from './rig.js';
 import {
   guardPose, presentPose, presentInfo, punchPose, defencePose, feintPose, attackPose, coachWindPose,
   coachReaction, COACH_SHELL, isHook, isUpper, isBody, GUARD_POSES,
@@ -31,6 +31,9 @@ export function mirrorPose(p) {
   m.lElb = p.rElb; m.rElb = p.lElb;
   m.lSh = p.rSh; m.rSh = p.lSh;
   m.lfa = p.rfa; m.rfa = p.lfa;
+  if (p.lLift !== undefined || p.rLift !== undefined) {
+    m.lLift = p.rLift || 0; m.rLift = p.lLift || 0;
+  }
   m.lMitt = p.rMitt; m.rMitt = p.lMitt;
   m.lRoll = p.rRoll; m.rRoll = p.lRoll;
   m.yaw = -p.yaw; m.hipYaw = -p.hipYaw; m.tilt = -p.tilt;
@@ -42,7 +45,7 @@ export function mirrorPartial(p) {
   const fx = (a) => [-a[0], a[1], a[2]];
   for (const k in p) {
     const val = p[k];
-    const swap = { lh: 'rh', rh: 'lh', lf: 'rf', rf: 'lf', lElb: 'rElb', rElb: 'lElb', lSh: 'rSh', rSh: 'lSh', lfa: 'rfa', rfa: 'lfa', lRoll: 'rRoll', rRoll: 'lRoll' }[k];
+    const swap = { lh: 'rh', rh: 'lh', lf: 'rf', rf: 'lf', lLift: 'rLift', rLift: 'lLift', lElb: 'rElb', rElb: 'lElb', lSh: 'rSh', rSh: 'lSh', lfa: 'rfa', rfa: 'lfa', lRoll: 'rRoll', rRoll: 'lRoll' }[k];
     const key = swap || k;
     if (Array.isArray(val)) out[key] = fx(val);
     else if (k === 'yaw' || k === 'hipYaw' || k === 'tilt') out[key] = -val;
@@ -142,7 +145,7 @@ function myMoveTarget(sc, move, root, t) {
       // lead foot. The check hook turns the other way, clockwise, ~65°: the rear foot swings round behind me
       // to the left, so I leave his line to my left as the hook lands and he carries on past my right side.
       const an = sc.switched ? J.rAnk : J.lAnk, toe = sc.switched ? J.rToe : J.lToe;
-      const foot = [an[0] + (toe[0] - an[0]) * 0.72, 0, an[2] + (toe[2] - an[2]) * 0.72];
+      const foot = [an[0] + (toe[0] - an[0]) * BONES.ballFraction, 0, an[2] + (toe[2] - an[2]) * BONES.ballFraction];
       const d = { 'pivot right': -1.0, 'pivot 90': Math.PI / 2, 'pivot 90 right': -Math.PI / 2, 'check pivot': -1.15 }[move] ?? 1.15;
       pivotAbout(foot, d);
       break;

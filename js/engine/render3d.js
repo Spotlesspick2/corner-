@@ -225,6 +225,51 @@ function lightHead() {
   g.computeVertexNormals();
   return g;
 }
+// Joined sole, toe box and ankle cuff. Each row is height, half-width,
+// back, front and tint. Both feet reuse one geometry and one material.
+function lightBoot(trainer) {
+  const top = trainer ? 10.5 : 13.5;
+  const rows = [
+    [0, 4.4, -12.8, 13, 0.026],
+    [0.38, 4.7, -13.3, 13.5, 0.04],
+    [1.5, 4.75, -13.4, 13.5, 0.075],
+    [1.72, 4.7, -13.4, 13.4, 0.53],
+    [1.96, 4.64, -13.3, 13.25, 0.88],
+    [3.4, 4.68, -13, 12.95, 0.91],
+    [4.6, 4.53, -12.7, 11.8, 0.7],
+    [5.1, 4.47, -12.6, 10.4, 0.96],
+    [6, 4.19, -12.35, 6.3, 0.87],
+    [7.7, 4, -12, 1.5, 0.69],
+    [9.1, 3.94, -11.7, -0.4, 0.98],
+    [top - 1.2, 4.15, -11.1, -1, 0.83],
+    [top - 0.95, 4.28, -11.2, -0.96, 0.38],
+    [top, 4.32, -11.3, -0.9, 0.52],
+    [top, 3.64, -10.6, -1.55, 0.095],
+  ];
+  const pos = [], colors = [], indices = [], sides = 14;
+  for (const [row, [y, width, back, front, tone]] of rows.entries()) {
+    for (let i = 0; i < sides; i++) {
+      const angle = i * 2 * Math.PI / sides;
+      const f = Math.cos(angle);
+      pos.push(width * Math.sin(angle) * (1 + 0.09 * f), y, lerp(back, front, (1 + f) / 2));
+      const shade = tone * (f > 0.79 && row >= 8 && row <= 10 ? 0.48 : 1);
+      colors.push(shade, shade, shade);
+      if (!row) continue;
+      const a = (row - 1) * sides + i, b = (row - 1) * sides + (i + 1) % sides;
+      indices.push(a, b, a + sides, b, b + sides, a + sides);
+    }
+  }
+  const last = (rows.length - 1) * sides;
+  for (let i = 1; i < sides - 1; i++) {
+    indices.push(0, i + 1, i, last, last + i, last + i + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
 const GEO = {};
 function geo(name) {
   if (GEO[name]) return GEO[name];
@@ -239,6 +284,7 @@ function geo(name) {
     // torso pieces: unit lathes; scaled elliptically per character
     case 'chest': g = lathe([[0.001, -0.02], [0.7, 0.0], [0.8, 0.25], [0.96, 0.55], [1, 0.76], [0.88, 0.93], [0.5, 1.02], [0.001, 1.03]], 18); break;
     case 'abdomen': g = lathe([[0.001, -0.02], [0.9, 0], [0.86, 0.4], [0.84, 0.75], [0.86, 1], [0.001, 1.02]], 18); break;
+    case 'boot': case 'trainer': g = lightBoot(name === 'trainer'); break;
     case 'lightHead': g = lightHead(); break;
     case 'sphere': g = new THREE.SphereGeometry(1, 20, 14); break;
     case 'sphereLo': g = new THREE.SphereGeometry(1, 10, 8); break;
@@ -310,7 +356,8 @@ export class Person3D {
     const trim = mat(style.trim || '#ccc', { rough: 0.7, lambert: lam });
     const shorts = mat(style.shorts || '#222', { rough: 0.6, lambert: lam });
     const shoe = mat(style.shoes || '#eee', { rough: 0.5, lambert: lam });
-    const sole = mat('#1a1a1a', { rough: 0.9, lambert: lam });
+    shoe.vertexColors = true;
+    const boot = style.trainers ? 'trainer' : 'boot';
     const hair = mat(style.hair || '#1b1b1b', { rough: 0.95, lambert: lam });
     const dark = mat('#141414', { rough: 0.4, lambert: lam });
     const white = mat('#ddd6cb', { rough: 0.4, lambert: lam });
@@ -338,8 +385,7 @@ export class Person3D {
       lShortLeg: add('sleeve', shorts), rShortLeg: add('sleeve', shorts),
       lKnee: add('sphereLo', style.longPants ? shorts : skin, false), rKnee: add('sphereLo', style.longPants ? shorts : skin, false),
       lShin: add('shin', style.longPants ? shorts : skin), rShin: add('shin', style.longPants ? shorts : skin),
-      lShoe: add('sphere', shoe), rShoe: add('sphere', shoe),
-      lSole: add('box', sole, false), rSole: add('box', sole, false),
+      lShoe: add(boot, shoe), rShoe: add(boot, shoe),
     };
     if (style.tee) { this.p.lSleeve = add('sleeve', top); this.p.rSleeve = add('sleeve', top); }
     if (style.trim && !style.bare) { this.p.stripeL = add('box', trim, false); this.p.stripeR = add('box', trim, false); }
@@ -520,15 +566,16 @@ export class Person3D {
       // shoe
       const heel = J[s + 'Heel'], toe = J[s + 'Toe'];
       const sf = norm3([toe[0] - heel[0], 0, toe[2] - heel[2]]);
+      // A 27 cm sole extends past both markers. Keep its front edge on
+      // the mat during a heel raise and lift the whole shoe on a step.
+      const pitch = Math.max(0, Math.min(0.6, (heel[1] - toe[1]) / 20));
+      const flat = Math.sqrt(1 - pitch * pitch);
+      sf[0] *= flat; sf[1] = -pitch; sf[2] *= flat;
       const mid = lerp3(heel, toe, 0.45);
+      // The front edge of the flat sole is 13 cm from the origin.
       const shoeM = P[s + 'Shoe'];
-      shoeM.position.set(mid[0], 4.2, mid[2]);
+      shoeM.position.set(mid[0], toe[1] - 0.5 + pitch * 13, mid[2]);
       setBasis(shoeM, sf, [0, 1, 0]);
-      shoeM.scale.set(4.6, 4.4, 13.5);
-      const so = P[s + 'Sole'];
-      so.position.set(mid[0], 0.9, mid[2]);
-      setBasis(so, sf, [0, 1, 0]);
-      so.scale.set(9, 1.8, 27);
       // hands
       const h = this.hands[s];
       const hand = J[s + 'Hand'];
