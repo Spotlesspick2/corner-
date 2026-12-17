@@ -4,10 +4,12 @@ import { PoseTracker } from '../js/track/pose.js';
 
 function fixture(t) {
   const calls = { stopped: 0, removed: 0, terminated: 0 };
-  const stream = { getTracks: () => [{ stop: () => calls.stopped++ }] };
+  const track = new EventTarget();
+  track.stop = () => calls.stopped++;
+  const stream = { getTracks: () => [track] };
   const mediaDevices = { getUserMedia: async () => stream };
-  const video = { setAttribute() {}, play: async () => {}, readyState: 2 };
-  const document = { createElement: tag => tag === 'video' ? video : { append() {}, remove: () => calls.removed++ } };
+  const video = { requestVideoFrameCallback() {}, setAttribute() {}, play: async () => {}, readyState: 2 };
+  const document = { createElement: tag => tag === 'video' ? video : { style: {}, append() {}, remove: () => calls.removed++ } };
   const replace = (obj, key, value) => {
     const desc = Object.getOwnPropertyDescriptor(obj, key);
     Object.defineProperty(obj, key, { value, configurable: true });
@@ -17,10 +19,15 @@ function fixture(t) {
   replace(globalThis, 'document', document);
   replace(globalThis, 'createImageBitmap', () => {});
   replace(globalThis, 'Worker', class {
-    postMessage() {}
+    postMessage(d) {
+      if (d.type === 'init' && video.loaded) queueMicrotask(() => this.onmessage({ data: { type: 'ready' } }));
+    }
     terminate() { calls.terminated++; }
   });
-  return { tracker: new PoseTracker(), mediaDevices, calls, video, stream };
+  const failures = [], tracker = new PoseTracker({ onFailure: err => failures.push(err.message) });
+  tracker.draw = () => {};
+  video.currentTime = 0;
+  return { tracker, mediaDevices, calls, video, stream, failures, track, replace };
 }
 
 test('denied permission leaves the camera off and gives a recovery message', async t => {
@@ -65,3 +72,65 @@ for (const stage of ['preview', 'worker']) {
     assert.equal(tracker.running, false);
   });
 }
+
+test('disconnect during worker startup rejects once without reporting a second runtime failure', async t => {
+  const { tracker, failures, track, calls } = fixture(t);
+  const pending = tracker.start();
+  await new Promise(resolve => setImmediate(resolve));
+  track.dispatchEvent(new Event('ended'));
+  await assert.rejects(pending, /disconnected/);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(calls, { stopped: 1, removed: 1, terminated: 1 });
+});
+
+test('revoked capture stops inference, clears tracking and notifies once', async t => {
+  const { tracker, track, failures, calls, video, replace } = fixture(t);
+  video.loaded = true;
+  let complete;
+  replace(globalThis, 'createImageBitmap', () => new Promise(resolve => { complete = resolve; }));
+  await tracker.start();
+  const oldWorker = tracker.worker;
+  track.dispatchEvent(new Event('ended'));
+  track.dispatchEvent(new Event('ended'));
+  assert.deepEqual(failures, ['Camera disconnected.']);
+  assert.equal(tracker.running, false);
+  assert.equal(tracker.analyser, null);
+  assert.deepEqual(calls, { stopped: 1, removed: 1, terminated: 1 });
+  let closed = false;
+  const late = complete;
+  await tracker.start();
+  oldWorker.onmessage({ data: { type: 'pose', ts: performance.now(), ms: 1 } });
+  late({ close: () => { closed = true; } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(closed);
+  assert.equal(tracker.nRead, 0);
+  assert.ok(tracker.inflight);
+  tracker.stop();
+});
+
+test('stale poses count towards processing diagnostics but never update the skeleton', async t => {
+  const { tracker, video, replace } = fixture(t);
+  replace(globalThis, 'createImageBitmap', async () => ({}));
+  video.loaded = true;
+  await tracker.start();
+  tracker.onWorker({ type: 'pose', ts: performance.now() - 600, lm: [1], wl: [1] });
+  assert.equal(tracker.last, null);
+  assert.equal(tracker.nRead, 1);
+  assert.equal(tracker.analyser.frames.length, 0);
+  assert.equal(tracker.inflight, false);
+  tracker.stop();
+});
+
+test('a broken bitmap transfer retries transient errors, then switches away from the worker', async t => {
+  const { tracker, video, calls, replace } = fixture(t);
+  replace(globalThis, 'createImageBitmap', async () => { throw Error('unsupported'); });
+  video.loaded = true;
+  await tracker.start();
+  video.currentTime++;
+  await tracker.pump();
+  assert.equal(calls.terminated, 0);
+  video.currentTime++;
+  await tracker.pump();
+  assert.equal(calls.terminated, 1);
+  tracker.stop();
+});

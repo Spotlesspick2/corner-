@@ -69,10 +69,11 @@ function previewReady(video, signal) {
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [0, 11], [0, 12], [23, 25], [25, 27], [24, 26], [26, 28]];
 
 export class PoseTracker {
-  constructor({ southpaw = false, capture = 'upper', onStatus = null } = {}) {
+  constructor({ southpaw = false, capture = 'upper', onStatus = null, onFailure = null } = {}) {
     this.southpaw = southpaw;
     this.capture = capture;
     this.onStatus = onStatus || (() => {});
+    this.onFailure = onFailure || (() => {});
     this.running = false;
     this.analyser = null;
     this.last = null;
@@ -104,6 +105,14 @@ export class PoseTracker {
       throw signal.reason;
     }
     this.stream = stream;
+    for (const track of stream.getTracks()) {
+      const ended = () => this.fail(signal, 'Camera disconnected.');
+      track.addEventListener('ended', ended, { once: true, signal });
+      if (track.readyState === 'ended') {
+        ended();
+        throw signal.reason;
+      }
+    }
     const video = document.createElement('video');
     video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
     video.srcObject = this.stream;
@@ -132,8 +141,13 @@ export class PoseTracker {
       throw signal.reason;
     }
     this.worker = worker;
-    if (this.worker) { this.worker.onmessage = (e) => this.onWorker(e.data); if (this.worker.info) { this.modelFile = this.worker.info.file; this.gpu = this.worker.info.gpu; } }
-    else {
+    if (worker) {
+      worker.onmessage = e => { if (worker === this.worker) this.onWorker(e.data); };
+      worker.onerror = e => { e.preventDefault(); this.fallback(worker); };
+      worker.onmessageerror = () => this.fallback(worker);
+      this.modelFile = worker.info.file;
+      this.gpu = worker.info.gpu;
+    } else {
       const model = await loadModel();
       if (signal.aborted) throw signal.reason;
       this.model = model;
@@ -144,8 +158,36 @@ export class PoseTracker {
     this.analyser = new MoveAnalyser({ southpaw: this.southpaw, aspect, mode: this.capture });
     this.running = true;
     this.lastVideoT = -1;
+    this.transferErrors = this.detectErrors = 0;
     this.loop();
     this.onStatus('Stand in your guard where the camera sees you from head to hips.');
+  }
+
+  fail(signal, message) {
+    if (signal.aborted) return;
+    const notify = this.running;
+    const error = new Error(message);
+    this.stop(error);
+    if (notify) this.onFailure(error); // startup errors go back through start()
+  }
+
+  async fallback(worker) {
+    if (!worker || worker !== this.worker) return;
+    worker.terminate();
+    this.worker = null;
+    this.inflight = false;
+    this.last = null;
+    const { signal } = this.controller;
+    this.onStatus('Restarting the tracker on this device…');
+    try {
+      const model = await loadModel();
+      if (!signal.aborted) {
+        this.model = model;
+        this.modelFile = 'pose_landmarker_lite.task';
+      }
+    } catch {
+      this.fail(signal, 'Tracking could not restart.');
+    }
   }
 
   now() { return performance.now() / 1000; }
@@ -173,18 +215,18 @@ export class PoseTracker {
   onWorker(d) {
     if (!this.running) return;
     if (d.type === 'model') { this.modelFile = d.file; this.gpu = d.gpu; return; }
-    if (d.type === 'blank') {
-      // this browser can't pass camera frames to a worker: run the tracker here instead
-      try { this.worker.terminate(); } catch (e) { /* */ }
-      this.worker = null; this.inflight = false;
-      loadModel().then((m) => { this.model = m; }).catch(() => this.onStatus('The tracker could not start on this phone.'));
-      return;
-    }
+    if (d.type === 'blank' || d.type === 'error') return this.fallback(this.worker);
     if (d.type !== 'pose') return;
     this.inflight = false;
     this.nRead = (this.nRead || 0) + 1;
     this.ms = this.ms ? this.ms * 0.9 + d.ms * 0.1 : d.ms;
     if (typeof d.luma === 'number') this.luma = d.luma;
+    // After suspension or a long inference, skip stale landmarks and request a fresh frame.
+    if (performance.now() - d.ts >= 400) {
+      this.last = null;
+      this.pump();
+      return;
+    }
     if (d.w && d.h) this.sizeIs(d.w, d.h);
     this.last = d.lm || null;
     if (d.lm && d.wl) { this.analyser.push(d.ts / 1000, d.lm, d.wl); this.analyser.arrived = performance.now() / 1000; }
@@ -193,17 +235,26 @@ export class PoseTracker {
   }
 
   // Send the newest camera frame to the worker, only when the last one is back: no queue, so no lag builds up.
-  pump() {
-    const v = this.video;
-    if (this.inflight && performance.now() - this.sentAt > 1500) this.inflight = false; // a lost reply
+  async pump() {
+    const v = this.video, worker = this.worker;
+    if (!worker) return;
+    if (this.inflight && performance.now() - this.sentAt > 5000) return this.fallback(worker);
     if (this.inflight || !this.running || v.readyState < 2 || v.currentTime === this.lastVideoT) return;
     this.lastVideoT = v.currentTime;
     this.inflight = true;
     const ts = this.sentAt = performance.now();
-    createImageBitmap(v).then((bitmap) => {
-      if (!this.running || !this.worker) { bitmap.close(); this.inflight = false; return; }
-      this.worker.postMessage({ type: 'frame', bitmap, ts }, [bitmap]);
-    }).catch(() => { this.inflight = false; });
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(v);
+      if (this.worker !== worker) { bitmap.close(); return; }
+      worker.postMessage({ type: 'frame', bitmap, ts }, [bitmap]);
+      this.transferErrors = 0;
+    } catch {
+      bitmap?.close();
+      if (this.worker !== worker) return;
+      this.inflight = false;
+      if (++this.transferErrors >= 3) this.fallback(worker);
+    }
   }
 
   loop() {
@@ -217,20 +268,29 @@ export class PoseTracker {
         this.sizeIs(v.videoWidth, v.videoHeight);
         const res = this.model.detectForVideo(v, tMs);
         this.nRead = (this.nRead || 0) + 1;
+        this.detectErrors = 0;
+        if (performance.now() - tMs >= 400) { this.last = null; return this.scheduleFrame(v); }
         const lm = res.landmarks && res.landmarks[0];
         const wl = res.worldLandmarks && res.worldLandmarks[0];
         this.last = lm || null;
         if (lm && wl) { this.analyser.push(tMs / 1000, lm, wl); this.analyser.arrived = performance.now() / 1000; }
         this.draw(lm);
-      } catch (e) { /* a dropped frame is fine */ }
+      } catch {
+        if (++this.detectErrors >= 5) return this.fail(this.controller.signal, 'Tracking stopped on this device.');
+      }
       const ms = performance.now() - tMs;
       this.ms = this.ms ? this.ms * 0.9 + ms * 0.1 : ms;
       this.detEnd = performance.now();
     }
     // the picture in the preview keeps the camera's pace even when the tracker reads fewer frames
     if (performance.now() - (this.drawnAt || 0) > 30) this.draw(this.last);
-    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => this.loop());
-    else requestAnimationFrame(() => this.loop());
+    this.scheduleFrame(v);
+  }
+
+  scheduleFrame(v) {
+    const next = () => { if (this.video === v) this.loop(); };
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(next);
+    else requestAnimationFrame(next);
   }
 
   // How bright the camera picture is (0-1, or null): the worker reads it from the frames it already has;
@@ -303,15 +363,20 @@ export class PoseTracker {
     }
   }
 
-  stop() {
+  stop(reason) {
     this.running = false;
-    this.controller?.abort();
+    this.controller?.abort(reason);
     this.controller = null;
     if (this.worker) { this.worker.terminate(); this.worker = null; }
     if (this.video) { this.video.srcObject = null; this.video = null; }
     if (this.stream) for (const tr of this.stream.getTracks()) tr.stop();
     this.stream = null;
     if (this.box) this.box.remove();
-    this.box = null;
+    this.box = this.canvas = this.dot = null;
+    this.analyser = this.last = this.model = null;
+    this.inflight = false;
+    this.luma = this.lumaT = this.statT = this.ms = null;
+    this.nRead = this.nDrawn = this.blackN = 0;
+    this.noPicture = false;
   }
 }

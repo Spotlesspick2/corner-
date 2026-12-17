@@ -129,11 +129,16 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
   const record = roundCounts(tl);
   const out = { rounds: record.counts, tracker: null };
   const visible = () => handsVisible(out.tracker?.analyser, performance.now() / 1000);
+  const withoutCamera = error => {
+    if (done) return;
+    out.tracker = null;
+    update(outEl, (error.message || 'Camera unavailable.') + ' Continue without a count.');
+  };
   if (counting) (async () => {
     try {
       const { PoseTracker } = await import('../track/pose.js');
       if (done) return;
-      out.tracker = new PoseTracker({ southpaw: mirror, capture: s.trackBody === 'full' ? 'full' : 'upper',
+      out.tracker = new PoseTracker({ southpaw: mirror, onFailure: withoutCamera, capture: s.trackBody === 'full' ? 'full' : 'upper',
         onStatus: m => { if (!done && !visible()) update(outEl, m); } });
       await out.tracker.start(root);
       if (done) return;
@@ -143,8 +148,7 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
         if (seg?.type === 'work') out.rounds[seg.round - 1]++;
       };
     } catch (error) {
-      if (!done) update(outEl, error.message || 'Camera unavailable. Continue without a count.');
-      out.tracker = null;
+      withoutCamera(error);
     }
   })();
   function showOutput(st) {
@@ -173,7 +177,7 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
         later(delay + 1300, () => say('Time. Rest. Long slow breath.', 'info'));
         if (counting) later(delay + 3800, () => {
           const i = e.round - 1;
-          if (record.canCompare(i) && out.rounds[i]) say(OUTPUT_CALLS[outputTrend(out.rounds[i-1], out.rounds[i])], 'cue');
+          if (out.tracker && record.canCompare(i) && out.rounds[i]) say(OUTPUT_CALLS[outputTrend(out.rounds[i-1], out.rounds[i])], 'cue');
         });
       }
     } else if (e.name === 'clapper' || e.name === 'countdown') play(e.name, {}, when);
@@ -228,7 +232,7 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
       rounds: completed, title: plan.theme.title + (ok ? '' : ' · partial'),
     });
     if (ok) {
-      const summary = counting && record.summary();
+      const summary = counting && out.tracker && record.summary();
       if (summary) {
         S.addOutput({ theme: plan.theme.id, equip, rounds: summary.rounds, ppm: summary.ppm });
         toast(summary.total + ' punches detected · about ' + summary.ppm + ' per minute', 5000);

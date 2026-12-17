@@ -6,7 +6,13 @@
 const BASE = new URL('../../vendor/mediapipe/', import.meta.url).href;
 // The model's wasm loader is a classic script. A module worker cannot importScripts it, and the bundle
 // then asks self.import: run it at global scope, where it defines ModuleFactory.
-self.import = async (url) => { const src = await (await fetch(url)).text(); (0, eval)(src); };
+self.import = async (url) => {
+  const loader = BASE + 'wasm/vision_wasm_internal.js';
+  if (url !== loader) throw new Error('Unexpected tracker loader');
+  const response = await fetch(loader, { redirect: 'error' });
+  if (!response.ok || response.url !== loader || response.redirected) throw new Error('Tracker loader unavailable');
+  (0, eval)(await response.text());
+};
 
 let vision = null;
 async function make(file, delegate) {
@@ -26,7 +32,7 @@ async function load(file, cpuOk = true) {
   }
 }
 
-let cur = null, lastTs = 0, times = [], upgrading = false, allowFull = true, checks = 0, blanks = 0;
+let detectErrors = 0, cur = null, lastTs = 0, times = [], upgrading = false, allowFull = true, checks = 0, blanks = 0;
 // How the page's 3D picture is coping (sent every 2 s): the tracker and the picture share the phone's GPU,
 // so the tracker only takes more of it while the picture keeps its full frame rate, and gives some back
 // when the picture slows down.
@@ -114,9 +120,16 @@ self.onmessage = async (e) => {
     let lm = null, wl = null;
     try {
       const r = cur.m.detectForVideo(bmp, ts);
+      detectErrors = 0;
       lm = (r.landmarks && r.landmarks[0]) || null;
       wl = (r.worldLandmarks && r.worldLandmarks[0]) || null;
-    } catch (err) { /* a dropped frame is fine */ }
+    } catch {
+      if (++detectErrors >= 5) {
+        bmp.close();
+        self.postMessage({ type: 'error' });
+        return;
+      }
+    }
     const ms = performance.now() - t0;
     const lu = luma(bmp, d.ts);
     const bw = bmp.width, bh = bmp.height;

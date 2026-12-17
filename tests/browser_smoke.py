@@ -141,7 +141,8 @@ def synthetic_camera(page):
     # Supply a blank local canvas instead of requesting access to a physical camera.
     result = page.evaluate("""async () => {
         const {PoseTracker} = await import('./js/track/pose.js');
-        const tracker = new PoseTracker();
+        let error;
+        const tracker = new PoseTracker({onFailure: e => error = e});
         const canvas = document.createElement('canvas');
         canvas.width = 320;
         canvas.height = 240;
@@ -155,8 +156,12 @@ def synthetic_camera(page):
             const deadline = performance.now() + 10000;
             while (!tracker.nRead && performance.now() < deadline)
                 await new Promise(resolve => setTimeout(resolve, 100));
-            if (!tracker.nRead || tracker.analyser.ready) throw Error('Expected an uncalibrated tracker');
-            return tracker.worker ? 'worker' : 'main thread';
+            if (!tracker.nRead || tracker.analyser.ready) throw Error('Expected an uncalibrated tracker ' + JSON.stringify({stats:tracker.stats(),error:error?.message, running:tracker.running}));
+            const mode = tracker.worker ? 'worker' : 'main thread';
+            stream.getTracks()[0].dispatchEvent(new Event('ended'));
+            if (!error || tracker.running || tracker.worker || tracker.analyser || document.querySelector('.cam-box'))
+                throw Error('Disconnect left capture running');
+            return mode;
         } finally {
             clearInterval(paint);
             delete media.getUserMedia;
