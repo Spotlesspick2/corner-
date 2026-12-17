@@ -6,6 +6,7 @@ Use Node 24 and npm from the repository root. No build or runtime dependency ins
 
 ```sh
 npm test
+CORNER_PAD_SWEEP=1 node --test --test-name-pattern="pads: every punch" tests/engine.test.js
 python3 tests/browser_smoke.py
 python3 tests/studio_webgl.py  # optional, requires WebGL
 python3 tests/training_webgl.py
@@ -22,6 +23,19 @@ git diff --check
 For runtime edits, change `js/core/version.js` before running `node tools/precache.mjs`. Review generated diffs and rerun tests. Verify that the helper produces the same output a second time. There is no npm build or type-check script.
 
 ## Latest verified runtime
+
+**corner-g96 at 36f8cdc5** on `codex/corner-mobile`. Development only.
+
+* **521a78f9** passed 214 Node tests. In both stances and five guards the stationary punch tests keep both forefoot markers within 0.01 cm. Travelling crosses and hooks retain their shoe turn, including at the step boundaries. The boot mesh check covers eight actions. Counter and check-hook tests verify the correct hand, turn direction and recovery.
+* **2436ad98** passed 219 Node tests including switches by all seven sparring partners, two-foot timing, quiet tracking steps, foot feints, the coach's attack step and the return after a hook. One initial assertion expected the left foot to lead both halves of a switch. The return starts with the right foot. The corrected check verifies both.
+* **f728a45f** passed 220 Node tests and the 14-character audit. A separate comparison confirmed the new boot paint kept the mesh and contact measurements unchanged. The player's detailed pair still uses 21,408 triangles. An offline High jab at pixel ratio one used 141 draws, 595,542 triangles and 23 textures. Its six draw intervals had a median of 370.5 ms under software rendering. A staged, silent six-second slow-motion render shows a switch, a step-cross and a check hook in this build.
+* **d64fa89a** passed 221 Node tests. In g94, 11 boundaries in the normal course run still exceeded the 0.01 cm tolerance. The final regression samples nine joints one microsecond either side of each step start and end. Across 548 variations with the lesson pace and 0.6 s reaction, fast with 0.35 s, and slow with 1.2 s, all 7,930 boundaries passed. Pad contact, reaction timing and roll checks passed. This build changes chained retreats, the holder's follow after a lunge and the time before a following attack.
+* **36f8cdc5** passed 221 Node tests. The expanded pad test checks all 548 drill variations at the earlier start phase and at three more combinations of pace and reaction time, for 5,156 scheduled contacts. A separate run at three paces and five reaction times passed all 19,335 contacts. The largest wrist-to-pad-face distance was 9.92 cm or less and the lowest approach cosine was above 0.72. The thresholds remained 11 cm and 0.7. These are virtual geometry checks. See the [pad range notes](graphics-motion-research.md).
+* Each build passed the Chromium 156 offline suite with 76 layout checks, 3D camera settling, paused replay, Performance padwork and sparring, and tracked rig selection. Syntax checks passed and the precache and optional manifest regenerated identically. The synthetic camera benchmark gave the same output hash on all 1,766 frames. No physical camera was used.
+* In the 390 × 844 Performance jab at pixel ratio 0.75 all five builds retained 151 draws and 27,934 triangles. Medians over 60 intervals were 21, 27, 34.5, 27 and 23.5 ms respectively. The variable software timings include a slower g94 sample. They do not establish real device speed. A separate Node comparison of 12,000 pairs of poses across four actions per run gave medians of 0.0112 ms per pair in g91 and 0.0106 in g93 across seven alternating runs. This excludes the renderer, camera and speech.
+* Next review check hooks and switches from both sides with a coach. Check audio delay, glove clearance, sustained performance and heat during tracked rounds on older phones and tablets. The measurements cover sampled sequences in software. Freely generated sparring, hand tracking under occlusion and full-speed form still need device review. See the [motion study](graphics-motion-research.md).
+
+## Pivot paths and sole contact
 
 **corner-g91 at 5d026c66** on `codex/corner-mobile`. Development only.
 

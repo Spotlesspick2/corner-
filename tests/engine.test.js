@@ -169,12 +169,15 @@ test('check hook: I turn right on the lead foot and leave his line to my LEFT, t
 
 test('pads: every punch of every drill lands on its pad, on the face of it and square to it', async () => {
   const { localJoints, toWorld, mittNormal } = await import('../js/engine/rig.js');
-  let n = 0;
+  const sweep = process.env.CORNER_PAD_SWEEP === '1';
+  let n = 0, maxGap = 0, minCos = 1;
   const bad = [];
   for (const l of lessons()) {
     // Keep the original start phase and default pace too. The bounce
     // changes where the pad is as the glove begins its final approach.
-    const cases = [[1, undefined, 0.6], [0.5, l.pace, 0.6], [0.5, 'fast', 0.35], [0.5, 'slow', 1.2]];
+    const cases = sweep
+      ? ['fast', 'medium', 'slow'].flatMap(pace => [0.35, 0.45, 0.6, 0.85, 1.2].map(r => [0.5, pace, r]))
+      : [[1, undefined, 0.6], [0.5, l.pace, 0.6], [0.5, 'fast', 0.35], [0.5, 'slow', 1.2]];
     for (const beats of l.alts) for (const [start, pace, reaction] of cases) {
       const sc = createScene({ guard: l.guard || 'high' });
       scheduleRep(sc, beats, start, { pace, reaction });
@@ -193,11 +196,14 @@ test('pads: every punch of every drill lands on its pad, on the face of it and s
         const d = toWorld({ d: [b[0] - a[0], b[1] - a[1], b[2] - a[2]] }, { x: 0, z: 0, rot: ms.root.rot }).d;
         const cos = -(d[0] * nrm[0] + d[1] * nrm[1] + d[2] * nrm[2]) / (Math.hypot(...d) || 1);
         if (!(gap <= 11 && cos >= 0.7)) bad.push(`${l.id} ${pace} ${reaction} ${p} ${gap.toFixed(1)} cm, square ${cos.toFixed(2)}`);
+        maxGap = Math.max(maxGap, gap);
+        minCos = Math.min(minCos, cos);
         n++;
       }
     }
   }
-  assert.ok(n > 5000, 'punches checked ' + n);
+  if (sweep) console.log('Pad contacts', n, 'max gap (cm)', maxGap, 'minimum cosine', minCos);
+  assert.ok(n > (sweep ? 19000 : 5000), 'punches checked ' + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} punches off their pad`);
 });
 

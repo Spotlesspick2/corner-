@@ -65,6 +65,26 @@ A straight path between the endpoints of a quarter turn follows a chord. Halfway
 
 Joint positions alone missed a second defect. With the previous fixed ankle angle, the player's actual sole extended about 2.94 cm under the floor in guard. The offline audit now applies the skeleton transforms to the finished boot geometry and compares each lowest point to the requested clearance. In the tested stance, steps, pivots and cross the player stays within 0.1 cm. The check covers vertical contact. Horizontal contact of the full deforming sole, transitions with simultaneous attacks and each athlete's preferred stance still need visual review.
 
+## Stepping punches, switches and recovery
+
+Review the [guard, footwork and kinetic chain notes](animation-research.md). For a rear straight, look for the heel turning out as the rear side drives through. For a check hook, watch for a single turn over the lead forefoot. In a switch, look at both gloves while the shoulders change sides. Details of heel height, timing and central guard are animation choices for this rig. They still need review by a qualified coach.
+
+In the previous animation the ball marker moved 8.32 cm on a standing cross and 6.91 cm on a lead hook. The ankle followed a fixed horizontal target while the toe changed heading. At the end of a sideways step the cross could snap by 5.31 cm as the motion track released the shoe. The updated heel rotates around the ball after step placement. On a check hook the pivot supplies the turn and the lead shoe starts up to 0.15 radians ahead. The knee solver uses a small reach margin and limits additional heel roll to the rig's 11.5 cm range. Check both the foot marker and the lowest skinned vertex because the mesh extends beyond the toe marker.
+
+The upper body used to change sides in a single sample at the middle of a stance switch. Sampling one microsecond either side found a 42.27 cm long-guard wrist jump and a 34.75 cm shoulder jump in the Philly shell. A smooth turn and a temporary high guard remove the abrupt change. This test checks continuity. A coach should assess the path and timing separately.
+
+The pad holder could also start two returns toward the same place. A later movement could be inserted before a previously scheduled step, leaving the earlier start position stored for the later step. Check the full course at each movement boundary, including a double retreat and a check hook after bouncing out. Wait for an existing return to finish, avoid a second follow on the same lunge and give an incoming roll space to start. The player can complete the first retreat before moving the next foot without delaying the incoming one-two.
+
+## Pad range after combinations
+
+The earlier test covered at most two variations per lesson with one start phase and reaction time. A wider run in g95 found 24 out-of-range or oblique approaches among 3,867 scheduled contacts. This was reproducible in g91 too. A slow double roll could send the holder more than 33 cm beyond pad range. The second attack cue started while the first step was still underway. The animation measured from the cue, then advanced from a different place and subtracted both distances when returning. Measure the distance at the start of each step. For a roll to the side, allow the holder to finish squaring up before presenting the next target.
+
+The simultaneous catch-jab from the Philly shell arrived at a steep upward angle. The new path brings the lead glove up earlier when the target is more than 20 cm above the guard. The extra height is capped at 6 cm, reaches zero at the target and does not apply to a body jab. Check wrist travel in the last 30 ms against the pad normal, removing the boxer's foot travel. The expected wrist distance from the pad face at full contact is 9 cm from the glove reach and pad compression in this rig. The course checks now include the original start phase and both speed extremes.
+
+## Boot contrast
+
+For the detailed boots the white tongue and laces had little separation under the gym lights. The worker now shades the tongue, winds a light lace across it, binds the cuff and changes panel colour along the existing shoe profile. Across 14 builds the position, normal, index, joint, weight and sole measurement arrays matched the previous build. The visual check used the full-body view and a close view of a step-cross. Vertex colours limit how sharp the diagonals look at very close range.
+
 ## Rendering and packaging
 
 [MDN WebGL best practices](https://github.com/mdn/content/blob/main/files/en-us/web/api/webgl_api/webgl_best_practices/index.md) informed the resolution ceilings, batching and allocation checks. The colour pass now skips disabled effects. Gym activity is opt-in. Both distant partners share a draw and update at up to 15 Hz only after a healthy rendering sample. Tracking, motion reduction, battery saver and Performance suppress it. The optional activity still adds bag geometry. Check the side and first-person views on a real device before increasing defaults.
@@ -76,5 +96,7 @@ In g88 the same 120 core paths total 8,057,439 bytes, an increase of 18,643 unco
 The g89 adaptive antialiasing change takes the same core to 8,058,159 bytes and the runtime to 150,231,643 bytes. The optional roster audit runs outside the shipped app. See the [fixed-resolution tests](validation.md) for performance and transition costs.
 
 The g91 offline core totals 8,063,911 bytes. With optional downloads the runtime totals 150,237,395 bytes. The measurement utilities and test clips are outside the app.
+
+The same 120 core paths total 8,066,340 bytes in g92, 8,068,930 in g93, 8,069,557 in g94, 8,070,237 in g95 and 8,069,802 in g96. The latest complete runtime is 150,243,286 bytes including optional assets. The new motion tests and demonstration video are outside that download.
 
 CORNER is a web app. These figures do not establish the size, signing status or review eligibility of an iOS package. Current Apple guidance could not be retrieved from this network. Before a store submission, verify the actual signed build and per-device download size against [App Store Connect](https://developer.apple.com/help/app-store-connect/reference/app-uploads/maximum-build-file-sizes/) and [review guidelines](https://developer.apple.com/app-store/review/guidelines/). Measure sustained frame pacing, tracking delay, memory and heat in full rounds on both older and current phones and tablets. Validate the motion with a qualified coach before adopting tighter performance or technique thresholds.
