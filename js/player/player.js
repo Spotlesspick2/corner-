@@ -615,6 +615,7 @@ export class Player {
     }
     // lost you in the middle of a round: say what is wrong with the picture
     if (!an.visible(nowW)) {
+      this.rep = null;
       this.lostAt = this.lostAt || nowW;
       if (nowW - this.lostAt > 1.2 && this.phaseEl.textContent.startsWith('Camera')) this.phaseEl.textContent = 'Camera: ' + this.framingNow(nowW).msg;
       return;
@@ -627,17 +628,13 @@ export class Player {
     }
     for (const m of this.sc.marks) {
       if (m.scored) continue;
-      if (m.kind === 'hit' && this.st > m.t + 0.55) {
+      if ((m.kind === 'hit' || m.kind === 'sim') && this.st > m.t + 0.55) {
         m.scored = true;
-        const r = an.takePunch(m.punch, this.wallOf(m.t));
-        this.score.punch(m.punch, r);
-        this.noteRep(m.t, punchFault(r), an);
-      } else if (m.kind === 'sim' && this.st > m.t + 0.55) {
-        m.scored = true;
-        const r = an.takePunch(m.mine, this.wallOf(m.t));
-        this.score.punch(m.mine, r);
-        this.noteRep(m.t, punchFault(r), an);
-        this.judgeDefence(m, an);
+        const expected = m.kind === 'hit' ? m.punch : m.mine;
+        const r = an.takePunch(expected, this.wallOf(m.t));
+        if (this.score.punch(expected, r) !== null) this.noteRep(m.t, punchFault(r), an);
+        else this.rep = null;
+        if (m.kind === 'sim') this.judgeDefence(m, an);
       } else if (m.kind === 'def' && !m.short && this.st > m.t + 0.08) {
         m.scored = true;
         this.judgeDefence(m, an);
@@ -948,13 +945,15 @@ export class Player {
     const an = this.tracker && this.tracker.analyser;
     if (!this.score || !an || !an.ready) return null;
     const r = this.score.result(an.guardReport());
-    if (!r.punches.of && !r.defence.of) return null;
+    if (!r.punches.of && !r.defence.of) return r.punches.skipped
+      ? h('p', { class: 'muted' }, 'Too little tracking for a score. Keep both gloves in view or try Automatic.') : null;
     if (this.o.defence && r.defence.of >= 3 && !this.eyesSaved) { this.eyesSaved = true; S.addEyesOpen({ made: r.defence.made, of: r.defence.of, pace: this.o.defence.pace, level: this.o.defence.level }); }
     const col = r.score >= 85 ? '#3ccf7a' : r.score >= 65 ? '#ffb02e' : '#ff6b75';
-    this.say(`You scored ${r.score} out of a hundred. ${r.tips[0]}`, 'info');
+    this.say(`Camera estimate, ${r.score} out of a hundred. ${r.tips[0]}`, 'info');
     return h('div', { class: 'scorecard' },
       h('div', { class: 'big', style: { color: col } }, String(r.score), h('small', null, '/100')),
-      h('p', { class: 'muted' }, `Punches ${r.punches.thrown}/${r.punches.of} · defended ${r.defence.made}/${r.defence.of}${r.defence.hit ? ` · hit ${r.defence.hit}` : ''}`),
+      h('p', { class: 'muted' }, 'Camera estimate' + (r.punches.skipped ? ' · ' + r.punches.skipped + ' calls excluded for incomplete tracking' : '')),
+      h('p', { class: 'muted' }, `Detected punches ${r.punches.thrown}/${r.punches.of} · defended ${r.defence.made}/${r.defence.of}${r.defence.hit ? ` · hit ${r.defence.hit}` : ''}`),
       h('ul', { class: 'tips' }, ...r.tips.map((t) => h('li', null, t))));
   }
 

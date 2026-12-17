@@ -277,3 +277,37 @@ test('camera mode: with the phone tilted, stepping in and out is not a crouch; a
     assert.ok(duck.length > 5 && mDuck > 8, `pitch ${pitch}: a duck reads ${mDuck.toFixed(1)} cm`);
   }
 });
+
+test('a lost picture interrupts calibration and cannot join two halves of a punch', () => {
+  const an = new MoveAnalyser({ aspect: 1 });
+  run(an, 0, 8, () => body());
+  run(an, 2, 6, () => body());
+  assert.equal(an.ready, false);
+  run(an, 2.2, 16, () => body());
+  assert.ok(an.ready);
+  an.push(4, ...body());
+  assert.equal(an.frames.length, 1);
+  assert.equal(an.arm.l.hist.length, 1);
+  assert.deepEqual(an.takePunch('1', 3), { thrown: false, seen: false });
+});
+
+test('unseen calls are unscored, including one missing glove in either stance', () => {
+  for (const southpaw of [false, true]) {
+    const an = new MoveAnalyser({ aspect: 1, southpaw });
+    run(an, 0, 60, () => body());
+    for (const f of an.frames) if (Math.abs(f.t - 1.3) <= 0.15) f.arms[an.lead].ok = false;
+    const s = new SessionScore();
+    assert.equal(s.punch('1', an.takePunch('1', 1.3)), null);
+    assert.equal(s.punch('2', an.takePunch('2', 1.3)), 0);
+    assert.equal(s.p.missed, 1);
+    assert.deepEqual(s.result().punches, { thrown: 0, of: 1, skipped: 1 });
+    assert.match(s.result().tips[0], /camera/);
+  }
+});
+
+test('a detected punch with partial credit still counts as one detected punch', () => {
+  const score = new SessionScore();
+  score.punch('1', { thrown: true, handOk: true, kindOk: false, bodyOk: true, dt: 0, p: { kind: 'hook', back: 0.2 } });
+  assert.equal(score.result().score, 60);
+  assert.equal(score.result().punches.thrown, 1);
+});

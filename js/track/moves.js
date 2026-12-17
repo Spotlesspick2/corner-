@@ -157,6 +157,17 @@ export class MoveAnalyser {
         [lm[15], lm[16]] = [lm[16], lm[15]]; [wl[15], wl[16]] = [wl[16], wl[15]];
       }
     }
+    // Do not join fragments of a guard across a break in the picture.
+    // A shoulder occlusion can interrupt usable samples even when frames arrive.
+    if (this.lastSeen >= 0 && t - this.lastSeen >= 0.4) {
+      this.calib = [];
+      this.calTries = 0;
+      this.frames = [];
+      this.arm = { l: { state: 'idle' }, r: { state: 'idle' } };
+      this.det = null;
+      this.punches = [];
+      this.sF.reset();
+    }
     this.lastSeen = t;
     const f = this.measure(t, lm, wl, dt, gap);
     if (!this.base) f.raw = { lm, wl };
@@ -862,7 +873,20 @@ export class MoveAnalyser {
       const sc = (p.hand === (lead ? 'lead' : 'rear') ? 2 : 0) + (p.kind === kind ? 1 : 0) + (p.body === body ? 0.5 : 0) - Math.abs(p.t - t) * 0.5;
       if (sc > bestS) { bestS = sc; best = p; }
     }
-    if (!best) return { thrown: false };
+    if (!best) {
+      // A missing detection can only be evaluated if the expected hand was
+      // visible before, through and after the target time. Ignore stale calls.
+      const hand = lead ? this.lead : (this.lead === 'l' ? 'r' : 'l');
+      let previous = null;
+      for (const frame of this.frames) {
+        if (frame.t < t - 0.35 || !frame.arms[hand].ok) continue;
+        if (previous === null && frame.t > t - 0.12) break;
+        if (previous !== null && frame.t - previous > 0.2) break;
+        previous = frame.t;
+        if (frame.t >= t + 0.12) return { thrown: false, seen: true };
+      }
+      return { thrown: false, seen: false };
+    }
     best.used = true;
     const handOk = best.hand === (lead ? 'lead' : 'rear');
     return { thrown: true, handOk, kindOk: best.kind === kind, bodyOk: best.body === body, dt: best.t - t, p: best };
@@ -925,10 +949,12 @@ export class MoveAnalyser {
 const HEAD_DEF = /slip|roll|pull|dip|lean|duck|weave/;
 const STEP_DEF = /step|pivot|l-step|side-step/;
 export class SessionScore {
-  constructor() { this.p = { exp: 0, got: 0, wrongHand: 0, wrongKind: 0, missed: 0, late: 0, short: 0, wide: 0, slowBack: 0, missedBy: {} }; this.d = { exp: 0, got: 0, hit: 0, other: 0 }; }
+  constructor() { this.p = { exp: 0, detected: 0, skipped: 0, got: 0, wrongHand: 0, wrongKind: 0, missed: 0, late: 0, short: 0, wide: 0, slowBack: 0, missedBy: {} }; this.d = { exp: 0, got: 0, hit: 0, other: 0 }; }
   punch(expected, r) {
+    if (r.seen === false) { this.p.skipped++; return null; }
     this.p.exp += 1;
     if (!r.thrown) { this.p.missed += 1; this.p.missedBy[expected] = (this.p.missedBy[expected] || 0) + 1; return 0; }
+    this.p.detected++;
     let c = r.handOk ? (r.kindOk ? 1 : 0.6) : 0.3;
     if (r.handOk && !r.bodyOk) c -= 0.15;
     if (!r.handOk) this.p.wrongHand += 1; else if (!r.kindOk) this.p.wrongKind += 1;
@@ -962,17 +988,18 @@ export class SessionScore {
     if (P.slowBack > 2) tips.push([P.slowBack / Math.max(1, P.exp), 'Bring every punch straight back to your face: it comes home as fast as it went out.']);
     if (P.missed > 1) {
       const worst = Object.entries(P.missedBy).sort((a, b) => b[1] - a[1])[0];
-      tips.push([P.missed / Math.max(1, P.exp), `${P.missed} called punches were not thrown${worst ? ` (most often the ${worst[0]})` : ''}. Stay in rhythm with the calls.`]);
+      tips.push([P.missed / Math.max(1, P.exp), `${P.missed} called punches were not detected${worst ? ` (most often the ${worst[0]})` : ''}. Stay in rhythm with the calls.`]);
     }
     if (P.wrongHand > 1) tips.push([P.wrongHand / Math.max(1, P.exp), `Wrong hand ${P.wrongHand} times. Odd numbers are your lead hand, even numbers your rear hand.`]);
-    if (P.short > 2) tips.push([P.short / Math.max(1, P.exp), 'Straight punches are short. Turn the hip and the back foot and let the arm reach full length.']);
+    if (P.short > 2) tips.push([P.short / Math.max(1, P.exp), 'Some straights looked short. Check your range and stay balanced. Keep the elbow soft.']);
     if (P.wide > 1) tips.push([P.wide / Math.max(1, P.exp), 'Hooks are going wide. Keep the elbow bent about 90 degrees and turn your body, not just the arm.']);
     if (P.wrongKind > 2) tips.push([P.wrongKind / Math.max(1, P.exp), 'Some punches were the wrong type: a 3 is a hook, a 5 is an uppercut. Watch the call and the mitt.']);
     if (P.late > 2) tips.push([P.late / Math.max(1, P.exp), 'You are a beat late on the calls. Punch as you hear the number, not after.']);
     if (guard.chinUp > 0.2) tips.push([guard.chinUp, 'Chin is coming up. Tuck it and look through your eyebrows.']);
     if (D.other > 2) tips.push([0.05, 'You defended, but not always the way the drill asks. Try the called defence: it sets up the counter.']);
     tips.sort((a, b) => b[0] - a[0]);
-    if (!tips.length) tips.push([0, 'Clean session. Next time, go a level up or turn the speed up.']);
-    return { score, punches: { thrown: Math.round(P.got * 10) / 10, of: P.exp }, defence: { made: D.exp - D.hit, of: D.exp, hit: D.hit }, tips: tips.slice(0, 3).map((x) => x[1]) };
+    if (P.skipped || !tot) tips.unshift([1, 'The camera missed part of the session. Check that both gloves stay in frame.']);
+    if (!tips.length) tips.push([0, 'Review your balance and guard before increasing the pace.']);
+    return { score, punches: { thrown: P.detected, of: P.exp, skipped: P.skipped }, defence: { made: D.exp - D.hit, of: D.exp, hit: D.hit }, tips: tips.slice(0, 3).map((x) => x[1]) };
   }
 }
