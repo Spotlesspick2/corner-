@@ -311,3 +311,59 @@ test('a detected punch with partial credit still counts as one detected punch', 
   assert.equal(score.result().score, 60);
   assert.equal(score.result().punches.thrown, 1);
 });
+
+test('invalid or empty poses do not poison the next guard calibration', () => {
+  const a = new MoveAnalyser({ aspect: 1 });
+  const [lm, wl] = body();
+  assert.equal(a.push(NaN, lm, wl), false);
+  assert.equal(a.push(1, lm.slice(0, 25), wl), false);
+  assert.equal(a.push(1, lm, wl.slice(0, 12)), false);
+  assert.equal(a.push(1, lm, wl.map((w, i) => i === 15 ? { ...w, z: NaN } : w)), false);
+  assert.equal(a.push(1, lm.map(() => lm[0]), wl), false);
+  assert.equal(a.frames.length, 0);
+  run(a, 0, 25, () => [lm.map((p, i) => i < 11 ? { ...p, visibility: 0 } : p), wl]);
+  assert.equal(a.ready, false);
+  run(a, 1, 15, () => body());
+  assert.ok(a.ready && a.live.hand.l.every(Number.isFinite));
+});
+
+test('recalibration drops old calls and requires a fresh guard even after a long session', () => {
+  const a = new MoveAnalyser({ aspect: 1 });
+  run(a, 0, 60, () => body());
+  assert.ok(a.ready && a.live);
+  a.punches.push({ t: 1.8, hand: 'lead', kind: 'straight' });
+  a.calTries = 55;
+  a.recalibrate();
+  assert.equal(a.visible(2), false);
+  assert.equal(a.liveBody(), null);
+  assert.equal(a.frames.length, 0);
+  assert.equal(a.punches.length, 0);
+  assert.equal(a.eur.l.x, null);
+  run(a, 2, 14, () => {
+    const [lm, wl] = body();
+    lm[16].visibility = 0;
+    return [lm, wl];
+  });
+  assert.equal(a.ready, false);
+  run(a, 2.5, 18, () => body());
+  assert.ok(a.ready);
+  assert.equal(a.defended(2.05, '3').seen, false);
+  a.setAspect(1.4);
+  assert.equal(a.ready, false);
+  assert.equal(a.bone.l.f2.length, 0);
+});
+
+test('a missing glove cannot count as a failed defence, in either stance', () => {
+  for (const southpaw of [true, false]) {
+    const a = new MoveAnalyser({ aspect: 1, southpaw });
+    run(a, 0, 60, () => body());
+    const side = southpaw ? 'l' : 'r';
+    const score = new SessionScore();
+    for (const f of a.frames) f.arms[side].ok = false;
+    for (const punch of ['3', '2b']) assert.equal(score.defence('cover', a.defended(1.5, punch)), null);
+    for (const f of a.frames) f.arms[a.lead].ok = false;
+    assert.equal(score.defence('cover', a.defended(1.5, '1')), null);
+    assert.deepEqual(score.result().defence, { made: 0, of: 0, hit: 0, skipped: 3 });
+    assert.match(score.result().tips[0], /camera/);
+  }
+});

@@ -239,6 +239,13 @@ export class PoseTracker {
     };
   }
 
+  observe(ts, lm, wl) {
+    if (!lm || !wl || this.analyser.push(ts / 1000, lm, wl) === false) {
+      this.landmarks = null;
+    } else this.analyser.arrived = performance.now() / 1000;
+    this.draw(this.landmarks);
+  }
+
   // a pose back from the worker, for the frame captured at d.ts
   onWorker(d) {
     if (!this.running) return;
@@ -255,8 +262,7 @@ export class PoseTracker {
       return;
     }
     if (d.w && d.h) this.sizeIs(d.w, d.h);
-    if (d.lm && d.wl) { this.analyser.push(d.ts / 1000, d.lm, d.wl); this.analyser.arrived = performance.now() / 1000; }
-    this.draw(d.lm);
+    this.observe(d.ts, d.lm, d.wl);
     this.pump(); // a newer frame may already be waiting
   }
 
@@ -298,8 +304,7 @@ export class PoseTracker {
         const lm = res.landmarks && res.landmarks[0];
         const wl = res.worldLandmarks && res.worldLandmarks[0];
         if (this.acceptFrame(tMs, lm)) {
-          if (lm && wl) { this.analyser.push(tMs / 1000, lm, wl); this.analyser.arrived = performance.now() / 1000; }
-          this.draw(lm);
+          this.observe(tMs, lm, wl);
         }
       } catch {
         if (++this.detectErrors >= 5) return this.fail(this.controller.signal, 'Tracking stopped on this device.');

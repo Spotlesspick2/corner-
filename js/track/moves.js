@@ -119,11 +119,20 @@ export class MoveAnalyser {
   P(lm, i) { return [lm[i].x * this.aspect, lm[i].y]; }
 
   push(t, lm, wl) {
-    if (!lm || !wl || lm.length < 25) return;
-    if (this.lastT !== null && t <= this.lastT) return;
+    // Never let a malformed frame poison a filter or advance the sample clock.
+    if (!Number.isFinite(t) || !lm || !wl || lm.length < 33 || wl.length < 33) return false;
+    for (let i = 0; i < 33; i++) {
+      const p = lm[i], w = wl[i];
+      if (!p || !w || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.visibility ?? 1)
+        || !Number.isFinite(w.x) || !Number.isFinite(w.y) || !Number.isFinite(w.z)) return false;
+    }
+    if (lm[11].x === lm[12].x && lm[11].y === lm[12].y) return false;
+    if (this.lastT !== null && t <= this.lastT) return false;
     const dt = this.lastT === null ? 1 / 30 : Math.min(0.25, t - this.lastT);
     const gap = this.lastT !== null && t - this.lastT > 0.25;
     this.lastT = t;
+    if ((lm[11].visibility ?? 1) < 0.35 || (lm[12].visibility ?? 1) < 0.35) return false;
+    if (this.lastSeen >= 0 && t - this.lastSeen >= 0.4) this.resetMotion();
     // The tracker now and then swaps left and right. Facing the camera (whose picture is not mirrored) my
     // left shoulder and hip are on the right of the picture, but a side-on stance turned further by a big
     // hook can really show them the other way round. So between frames go by continuity: a swap makes the
@@ -147,8 +156,6 @@ export class MoveAnalyser {
     this.flipped = flip;
     if (flip) { lm = swapLR(lm); wl = swapLR(wl); }
     this.prevLm = lm; this.prevLmT = t;
-    const v = (i) => lm[i].visibility ?? 1;
-    if (v(11) < 0.35 || v(12) < 0.35) return;
     // a fist crossing the body can be given to the wrong arm for a frame: each wrist goes with the elbow
     // that fits its forearm
     if (this.base) {
@@ -160,27 +167,17 @@ export class MoveAnalyser {
         [lm[15], lm[16]] = [lm[16], lm[15]]; [wl[15], wl[16]] = [wl[16], wl[15]];
       }
     }
-    // Do not join fragments of a guard across a break in the picture.
-    // A shoulder occlusion can interrupt usable samples even when frames arrive.
-    if (this.lastSeen >= 0 && t - this.lastSeen >= 0.4) {
-      this.calib = [];
-      this.calTries = 0;
-      this.frames = [];
-      this.arm = { l: { state: 'idle' }, r: { state: 'idle' } };
-      this.det = null;
-      this.punches = [];
-      this.sF.reset();
-    }
     this.lastSeen = t;
     const f = this.measure(t, lm, wl, dt, gap);
     if (!this.base) f.raw = { lm, wl };
     this.frames.push(f);
     while (this.frames.length && this.frames[0].t < t - HIST) this.frames.shift();
-    if (!this.base) { this.calibrate(f); return; }
+    if (!this.base) { this.calibrate(f); return true; }
     this.adapt(f);
     this.trackGuard(f);
     for (const s of ['l', 'r']) this.trackArm(s, f);
     this.capture(f, dt);
+    return true;
   }
 
   // ---------- one frame: scale, anchors, both arms rebuilt in 3D ----------
@@ -370,7 +367,8 @@ export class MoveAnalyser {
     const prev = this.calib[this.calib.length - 1];
     const still = !prev || (d2(f.head, prev.head) < f.sw * 0.08 && seen.every((s) => d2(f.arms[s].wr2, prev.arms[s].wr2) < f.sw * 0.12));
     const feetOk = this.mode !== 'full' || f.anklesOk;
-    if (!handsUp || !feetOk || !still) { this.bad = (this.bad || 0) + 1; if (this.bad > 2) this.calib = []; return; }
+    const headOk = FACE.some(i => (f.raw.lm[i].visibility ?? 1) >= 0.3);
+    if (!headOk || !handsUp || !feetOk || !still) { this.bad = (this.bad || 0) + 1; if (this.bad > 2) this.calib = []; return; }
     this.bad = 0;
     this.calib.push(f);
     if (this.calib.length < 10) return;
@@ -442,12 +440,32 @@ export class MoveAnalyser {
     if (!(a > 0) || Math.abs(a / this.aspect - 1) < 0.02) return false;
     this.aspect = a;
     if (!this.focalSet) this.F = a >= 1 ? 0.78 * a : 0.78;
-    this.frames = []; this.prevLm = null;
     for (const s of ['l', 'r']) { this.bone[s].u2.clear(); this.bone[s].f2.clear(); } // bone lengths seen in the picture
     this.recalibrate();
     return true;
   }
-  recalibrate() { this.base = null; this.calib = []; this.live = null; this.gLive = null; this.tiltFit = null; this.arm = { l: { state: 'idle' }, r: { state: 'idle' } }; }
+  // A gap ends any in-flight punch, step or head movement. Retain learned
+  // proportions and aggregate session counts, never interpolate over a gap.
+  resetMotion() {
+    this.frames = [];
+    this.punches = [];
+    this.prevLm = this.backT = this.det = this.root = this.live = this.lastHead = null;
+    this.calib = [];
+    this.calTries = this.bad = 0;
+    this.arm = { l: { state: 'idle' }, r: { state: 'idle' } };
+    this.sF.reset();
+    this.eur.head.reset();
+    this.eur.trunk?.reset();
+    for (const s of ['l', 'r']) {
+      this.eur[s].reset();
+      this.eur.el[s].reset();
+    }
+  }
+  recalibrate() {
+    this.resetMotion();
+    this.lastSeen = -1;
+    this.base = this.gLive = this.tiltFit = this.zg = this.faceOff = this.s = null;
+  }
 
   // While I box, my guard drifts (tired arms, a different stance): every quiet moment nudges the guard
   // spots towards where my fists really rest.
@@ -668,7 +686,7 @@ export class MoveAnalyser {
     return R.pos.slice();
   }
   liveBody() { return this.base ? this.live || null : null; }
-  visible(t) { return t - this.lastSeen < 0.4; }
+  visible(t) { return this.lastSeen >= 0 && t >= this.lastSeen && t - this.lastSeen < 0.4; }
 
   trackGuard(f) {
     if (this.arm.l.state !== 'idle' || this.arm.r.state !== 'idle') return;
@@ -901,7 +919,7 @@ export class MoveAnalyser {
     if (!fr.length || !this.base) return { seen: false };
     const at = (tt) => { let best = fr[0]; for (const x of fr) if (Math.abs(x.t - tt) < Math.abs(best.t - tt)) best = x; return best; };
     const f0 = at(t - 0.6), f1 = at(t);
-    if (Math.abs(f1.t - t) > 0.25) return { seen: false };
+    if (Math.abs(f1.t - t) > 0.25 || Math.abs(f0.t - (t - 0.6)) > 0.25) return { seen: false };
     // the head against the hips (a slip or a pull moves the head, not the hips), in metres; and how high the
     // head is against my guard (a duck or a roll drops the hips with it, by bending the knees: the shoulders'
     // drop from their guard height, the camera's tilt taken off, counts it)
@@ -931,6 +949,7 @@ export class MoveAnalyser {
     // a glove in its guard spot (or closer to the face) covers that side
     const near = (s) => { const a = f1.arms[s]; return a.ok && d3(a.W, sub(f1.head3, f1.sh3)) < 0.25; };
     if (body) {
+      if (!f1.arms.l.ok || !f1.arms.r.ok) return { seen: false };
       const elbowsIn = ['l', 'r'].every((s) => f1.arms[s].ok && f1.arms[s].E[1] < f1.arms[s].S[1] - 0.12);
       return { seen: true, ok: elbowsIn, how: elbowsIn ? 'cover' : null };
     }
@@ -939,6 +958,8 @@ export class MoveAnalyser {
     const side = p === '3' || p === '5' ? 'r' : p === '4' || p === '6' ? 'l' : null; // his lead hook lands on my right side
     const mySide = this.lead === 'r' && side ? (side === 'l' ? 'r' : 'l') : side;
     const ok = mySide ? near(mySide) : near('l') || near('r');
+    // A visible cover can earn credit. A missing glove cannot establish a miss.
+    if (!ok && (mySide ? !f1.arms[mySide].ok : !f1.arms.l.ok || !f1.arms.r.ok)) return { seen: false };
     return { seen: true, ok, how: ok ? 'cover' : null };
   }
 
@@ -952,7 +973,7 @@ export class MoveAnalyser {
 const HEAD_DEF = /slip|roll|pull|dip|lean|duck|weave/;
 const STEP_DEF = /step|pivot|l-step|side-step/;
 export class SessionScore {
-  constructor() { this.p = { exp: 0, detected: 0, skipped: 0, got: 0, wrongHand: 0, wrongKind: 0, missed: 0, late: 0, short: 0, wide: 0, slowBack: 0, missedBy: {} }; this.d = { exp: 0, got: 0, hit: 0, other: 0 }; }
+  constructor() { this.p = { exp: 0, detected: 0, skipped: 0, got: 0, wrongHand: 0, wrongKind: 0, missed: 0, late: 0, short: 0, wide: 0, slowBack: 0, missedBy: {} }; this.d = { exp: 0, skipped: 0, got: 0, hit: 0, other: 0 }; }
   punch(expected, r) {
     if (r.seen === false) { this.p.skipped++; return null; }
     this.p.exp += 1;
@@ -970,8 +991,8 @@ export class SessionScore {
     return c;
   }
   defence(expectedDef, r) {
+    if (!r.seen) { this.d.skipped++; return null; }
     this.d.exp += 1;
-    if (!r.seen) { this.d.exp -= 1; return null; } // he was out of view: not counted either way
     if (!r.ok) { this.d.hit += 1; return 0; }
     const want = HEAD_DEF.test(expectedDef || '') ? 'head' : STEP_DEF.test(expectedDef || '') ? 'step' : 'cover';
     const c = !expectedDef || want === r.how || (want === 'step' && r.how === 'head') ? 1 : 0.75;
@@ -1001,8 +1022,8 @@ export class SessionScore {
     if (guard.chinUp > 0.2) tips.push([guard.chinUp, 'Chin is coming up. Tuck it and look through your eyebrows.']);
     if (D.other > 2) tips.push([0.05, 'You defended, but not always the way the drill asks. Try the called defence: it sets up the counter.']);
     tips.sort((a, b) => b[0] - a[0]);
-    if (P.skipped || !tot) tips.unshift([1, 'The camera missed part of the session. Check that both gloves stay in frame.']);
+    if (P.skipped || D.skipped || !tot) tips.unshift([1, 'The camera missed part of the session. Check that both gloves stay in frame.']);
     if (!tips.length) tips.push([0, 'Review your balance and guard before increasing the pace.']);
-    return { score, punches: { thrown: P.detected, of: P.exp, skipped: P.skipped }, defence: { made: D.exp - D.hit, of: D.exp, hit: D.hit }, tips: tips.slice(0, 3).map((x) => x[1]) };
+    return { score, punches: { thrown: P.detected, of: P.exp, skipped: P.skipped }, defence: { made: D.exp - D.hit, of: D.exp, hit: D.hit, skipped: D.skipped }, tips: tips.slice(0, 3).map((x) => x[1]) };
   }
 }

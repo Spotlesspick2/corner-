@@ -153,3 +153,15 @@ test('a stalled frame expires without another camera callback and timings are bo
   tracker.stop();
   assert.equal(tracker.timingStats(), null);
 });
+
+test('a malformed worker result clears the preview and does not strand the next request', async t => {
+  const { tracker, video, replace } = fixture(t);
+  replace(globalThis, 'createImageBitmap', async () => ({}));
+  video.loaded = true;
+  await tracker.start();
+  tracker.onWorker({ type: 'pose', ts: performance.now(), lm: [null], wl: [null] });
+  assert.equal(tracker.last, null);
+  assert.equal(tracker.inflight, false);
+  assert.equal(tracker.analyser.frames.length, 0);
+  tracker.stop();
+});
