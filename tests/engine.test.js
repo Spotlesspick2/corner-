@@ -286,3 +286,24 @@ test('the free wrist protects the moving cheek on both sides and at both levels'
     }
   }
 });
+
+test('the boxer and holder stay continuous at both ends of scheduled moves across the drill library', () => {
+  const keys = ['head', 'lSh', 'rSh', 'lHand', 'rHand', 'lAnk', 'rAnk', 'lToe', 'rToe'];
+  for (const lesson of lessons()) for (const beats of lesson.alts) {
+    for (const [pace, reaction] of [[lesson.pace, 0.6], ['fast', 0.35], ['slow', 1.2]]) {
+      const sc = createScene({ guard: lesson.guard });
+      scheduleRep(sc, beats, 0.5, { pace, reaction });
+      for (const actor of ['me', 'coach']) {
+        const track = sc[actor];
+        for (const m of track.roots.slice(1)) for (const t of [m.t0, m.t0 + m.dur]) {
+          const before = jointsAt(track, t - 1e-6), after = jointsAt(track, t + 1e-6);
+          for (const k of keys) {
+            const a = before[k], b = after[k];
+            const jump = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+            assert.ok(jump < 0.01, lesson.id + ' ' + pace + ' ' + actor + ' ' + k + ' at ' + t + ' jumps ' + jump);
+          }
+        }
+      }
+    }
+  }
+});

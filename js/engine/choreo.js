@@ -572,16 +572,21 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       if (d && !b.short && !ghost) {
         const isMoveDef = !!MOVE_DUR[d];
         if (isMoveDef) {
-          const dur = MOVE_DUR[d];
-          const to = myMoveTarget(sc, d, me.rootAt(tImpact - 0.26), tImpact - 0.26);
-          me.moveRoot(tImpact - 0.26, dur, to);
-          if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: tImpact - 0.26, b: tImpact - 0.26 + dur, t0: tImpact - 0.3, t1: tImpact + 0.8, label: 'FEET' });
+          // On a fast one-two the second retreat can start while the
+          // lead foot is still airborne. Finish the first step without
+          // delaying the punch or shortening the next retreat.
+          const start = Math.max(tImpact - 0.26, moveEnd(me));
+          const end = tImpact - 0.26 + MOVE_DUR[d];
+          const dur = Math.max(0.2, end - start);
+          const to = myMoveTarget(sc, d, me.rootAt(start), start);
+          me.moveRoot(start, dur, to);
+          if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: start, b: start + dur, t0: tImpact - 0.3, t1: tImpact + 0.8, label: 'FEET' });
           // he turns and re-sets on my new angle a beat after I land (a person reacts, he doesn't wait for me
           // to walk back in front of him), unless his next punch is already coming
           const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
           if (!ghost && !chainedNext && !(next && next.type === 'move' && next.actor === 'me')) {
             const delay = /pivot|step off|l-step|step around/.test(d) ? 0.22 : 0.1;
-            followEnd = coachFollow(sc, tImpact - 0.26 + dur + delay, 0.42);
+            followEnd = coachFollow(sc, start + dur + delay, 0.42);
           }
         } else {
           if (d === 'catch' || d === 'parry') { sc.nCatch = (sc.nCatch || 0) + 1; DEF_OPTS.catchLead = catchLeadFor(DEF_OPTS.catchMode, sc.myGuard, sc.nCatch); }
@@ -673,8 +678,9 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       lastImpact = tImpact; lastStart = tStart;
       afterDefence = true;
       t = tImpact + (b.type === 'sim' ? 0.08 : 0.1);
-      // the coach re-sets after a lunge
-      if (b.lunge && !(next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step)) {
+      // A defensive step or check pivot already scheduled the coach's
+      // return. A second reset would take over halfway through that step.
+      if (b.lunge && followEnd < 0 && !(next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step)) {
         coachFollow(sc, tImpact + 0.35, 0.4);
       }
     } else if (b.type === 'move' && b.actor === 'coach') {
@@ -715,12 +721,17 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: t, b: t + dur, t0: t - 0.05, t1: t + dur + 0.6, label: 'FEET' });
       sc.floor.push({ move: b.move, t0: t - 0.25, t1: t + dur + 0.2, from: me.rootAt(t), to });
       // does the coach follow me?
-      const suppress = next && ((next.type === 'incoming' && (next.short || next.lunge)) || (next.type === 'move' && next.actor === 'me') || (next.type === 'move' && next.actor === 'coach'));
+      const incoming = next?.type === 'incoming' || next?.type === 'sim';
+      const suppress = (incoming && (next.short || next.lunge))
+        || (next?.type === 'move' && (next.actor === 'me' || next.actor === 'coach'));
       const endT = t + dur;
       if (!suppress && b.move !== 'step across left' && b.move !== 'step across right') {
         const delay = /pivot|step off|l-step|step around/.test(b.move) ? 0.3 : 0.12;
         const fEnd = coachFollow(sc, endT + delay, 0.42);
         if (next && next.type === 'hit') t = Math.max(endT + (ghost ? 0.45 : 0), fEnd - pc.counterLead + (ghost ? 0.4 : 0.12));
+        // A roll can start 60 ms before the incoming cue. Give the
+        // holder that space to finish following a step back.
+        else if (next?.follow && next.type === 'incoming') t = Math.max(endT + (ghost ? 0.45 : 0), fEnd + 0.06);
         else t = endT + (ghost ? 0.45 : 0);
       } else t = endT + (ghost ? 0.45 : 0);
       quickNext = true;
