@@ -57,6 +57,14 @@ Use a close-up to check waist trim, jaw shape and the edge of the mitt. Then zoo
 
 The glove retains extra geometry around its lettering. One fewer refinement step and a coarser mitt surface move detail into shading. Both hands share the rigid mitt geometries while retaining separate highlight materials. The gym windows, streetscape, painted brick and lamp pools are original canvas graphics. Window light is baked and has no parallax. Performance creates the wall maps at 512 pixels wide. The changes use the existing [MakeHuman base](../assets/mh/LICENSE.md) under CC0 and original code. They add no network requests for new art or third-party services.
 
+## Pivot and shoe checks
+
+The [footwork notes](animation-research.md) call for a turn around the lead forefoot. Use the same reference point for the movement path and the visible boot, 72% of the distance from ankle to toe in the horizontal plane. This fraction belongs to the game rig. The check measures drift within a virtual scene and cannot establish an individual boxer's biomechanics.
+
+A straight path between the endpoints of a quarter turn follows a chord. Halfway around a 90Â° turn, a radius of 60.91 cm became 43.07 cm. In the original high guard, the ball of the lead foot also travelled about 2.95 cm as the heel turned. Reconstruct the heel position around the intended contact point, rotate the rear foot around that point and let its height follow a squared sine. This gives zero lift speed at departure and landing. The radius is preserved in the unchanged-stance check. A change of stance still uses its authored endpoints.
+
+Joint positions alone missed a second defect. With the previous fixed ankle angle, the player's actual sole extended about 2.94 cm under the floor in guard. The offline audit now applies the skeleton transforms to the finished boot geometry and compares each lowest point to the requested clearance. In the tested stance, steps, pivots and cross the player stays within 0.1 cm. The check covers vertical contact. Horizontal contact of the full deforming sole, transitions with simultaneous attacks and each athlete's preferred stance still need visual review.
+
 ## Rendering and packaging
 
 [MDN WebGL best practices](https://github.com/mdn/content/blob/main/files/en-us/web/api/webgl_api/webgl_best_practices/index.md) informed the resolution ceilings, batching and allocation checks. The colour pass now skips disabled effects. Gym activity is opt-in. Both distant partners share a draw and update at up to 15 Hz only after a healthy rendering sample. Tracking, motion reduction, battery saver and Performance suppress it. The optional activity still adds bag geometry. Check the side and first-person views on a real device before increasing defaults.
@@ -66,5 +74,7 @@ The offline core grew from 8,022,149 to 8,038,796 uncompressed bytes across g84â
 In g88 the same 120 core paths total 8,057,439 bytes, an increase of 18,643 uncompressed bytes. The runtime including optional downloads totals 150,230,923 bytes. These figures exclude regenerated model caches and graphics memory.
 
 The g89 adaptive antialiasing change takes the same core to 8,058,159 bytes and the runtime to 150,231,643 bytes. The optional roster audit runs outside the shipped app. See the [fixed-resolution tests](validation.md) for performance and transition costs.
+
+The g91 offline core totals 8,063,911 bytes. With optional downloads the runtime totals 150,237,395 bytes. The measurement utilities and test clips are outside the app.
 
 CORNER is a web app. These figures do not establish the size, signing status or review eligibility of an iOS package. Current Apple guidance could not be retrieved from this network. Before a store submission, verify the actual signed build and per-device download size against [App Store Connect](https://developer.apple.com/help/app-store-connect/reference/app-uploads/maximum-build-file-sizes/) and [review guidelines](https://developer.apple.com/app-store/review/guidelines/). Measure sustained frame pacing, tracking delay, memory and heat in full rounds on both older and current phones and tablets. Validate the motion with a qualified coach before adopting tighter performance or technique thresholds.

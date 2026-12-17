@@ -23,6 +23,15 @@ For runtime edits, change `js/core/version.js` before running `node tools/precac
 
 ## Latest verified runtime
 
+**corner-g91 at 5d026c66** on `codex/corner-mobile`. Development only.
+
+* **d72d9d80** corrected the step height and pivot paths and rebuilt the Performance boots. All 210 Node tests passed. Across five guards, five turns and two stances, 101 samples per turn kept the lead forefoot within 0.01 cm of its mark and the rear ankle within 0.25 cm of its starting radius. Forward, backward and lateral steps lift the correct foot first. A quarter-turn replay exposed clipping on the detailed rig.
+* **5d026c66** measures the actual boot profile. All 211 Node tests passed. The new skinned-vertex check sampled both soles at 11 points in each of five actions. The maximum permitted vertical error is 1 mm. The separate offline audit checked both feet in the default pose for 14 characters. Explicit exercise foot orientations bypass the boxing correction. See the [motion measurements](graphics-motion-research.md).
+* Both builds passed the Chromium 156 offline suite with 76 layout checks, paused 3D camera checks, Performance padwork and sparring, and tracked rig selection. The 1,766-frame synthetic tracking result retained the previous SHA-256. Syntax checks passed and the service worker and optional manifest regenerated identically.
+* At 390 × 844 and pixel ratio 0.75 the untracked Performance jab used 151 draw calls and 27,934 triangles. The previous geometry used 155 draws and 28,398 triangles. The latest 60 intervals had a median of 26 ms, compared with 27 ms in the previous build and 21 ms in the pooled g88 comparison. The independent runs varied. Small differences in geometry do not establish sustained frame pacing. Check on physical tablets and phones with a camera active, especially during long rounds, turns and quality changes.
+
+## Adaptive Ultra and character audit
+
 **corner-g89 at 090cfdd7** on `codex/corner-mobile`. Development only.
 
 * All 207 Node tests passed. Chromium 156 passed the offline suite including 76 layout checks, the 3D studio camera and material checks, Performance padwork, sparring and tracking rig selection. Changed JavaScript passed syntax checks. Regenerating the 120-file precache and optional manifest produced identical hashes.
