@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g58';
+const VERSION = 'corner-g59';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -111,29 +111,53 @@ const FILES = [
   './vendor/three.min.js',
 ];
 
-self.addEventListener('install', (e) => {
-  // one missing file must not stop the update: each file is cached on its own
-  // cache: 'reload' skips the browser's own HTTP cache, so the new version never gets yesterday's files
-  e.waitUntil(caches.open(VERSION).then((c) => Promise.all(FILES.map((f) => c.add(new Request(f, { cache: 'reload' })).catch(() => null)))).then(() => self.skipWaiting()));
-});
-// Big files that never change at the same URL (voice clips are named by a hash of their text, the
-// pose tracker by its version) live in their own cache, so an app update does not download them again.
+// Cache Storage is origin-wide. Other apps and other CORNER branches can share this host.
+const SCOPE = self.registration.scope;
+const PREFIX = 'corner-shell:' + SCOPE + ':';
+const SHELL = PREFIX + VERSION;
 const STATIC = 'corner-static-1';
 const isStatic = (url) => /\/assets\/voice\/[^/]+\/[0-9a-f]+(?:-\d)?\.mp3$|\/vendor\/mediapipe\//.test(url);
-self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== STATIC).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+const shellUrls = new Set(FILES.map(path => new URL(path, SCOPE).href));
+
+self.addEventListener('install', (event) => {
+  // addAll commits atomically. A missing module or quota error must leave the active worker intact.
+  event.waitUntil(caches.open(SHELL).then(cache =>
+    cache.addAll(FILES.map(path => new Request(path, { cache: 'reload' })))));
 });
-// Cache first (fast and offline), refresh the cache in the background.
-self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+
+// Normally activate when the last tab closes. A client can also request an update from Home.
+self.addEventListener('message', (event) => {
+  if (event.data === 'activate-update') event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(key => key.startsWith(PREFIX) && key !== SHELL)
+      .map(key => caches.delete(key))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET' || !req.url.startsWith(SCOPE)) return;
   if (isStatic(req.url)) {
-    e.respondWith(caches.open(STATIC).then(async (cache) => (await cache.match(req)) || fetch(req).then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; })));
+    // The explicit pack downloader writes its own response and reports storage failures.
+    if (req.headers.has('X-Corner-Pack')) return;
+    const result = caches.match(req, { cacheName: STATIC }).then(async hit => {
+      if (hit) return { response: hit };
+      const response = await fetch(req);
+      if (response.status !== 200) return { response };
+      const copy = response.clone();
+      return { response, write: caches.open(STATIC).then(cache => cache.put(req, copy)).catch(() => {}) };
+    });
+    event.waitUntil(result.then(r => r.write));
+    event.respondWith(result.then(r => r.response));
     return;
   }
-  e.respondWith(caches.open(VERSION).then(async (cache) => {
-    const hit = await cache.match(req, { ignoreSearch: true });
-    const net = fetch(req).then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);
-    return hit || (await net) || (req.mode === 'navigate' ? cache.match('./index.html') : Response.error());
-  }));
+  const url = new URL(req.url);
+  url.search = '';
+  url.hash = '';
+  if (!shellUrls.has(url.href)) return;
+  // Keep each version coherent. Only a new installation refreshes the shell.
+  event.respondWith(caches.match(url.href, { cacheName: SHELL }).then(hit => hit || fetch(req)));
 });

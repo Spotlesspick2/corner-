@@ -2,6 +2,7 @@
 // line) and the camera tracker download a piece at a time, the first time they are used. This fetches
 // them all now, into the same cache the service worker serves them from, so a gym with no signal still
 // has every coach line and camera tracking.
+import { VERSION } from './version.js';
 const STATIC = 'corner-static-1'; // the service worker's cache for files that never change at their URL (sw.js)
 const ROOT = new URL('../../', import.meta.url);
 const VOICE = new URL('assets/voice/', ROOT);
@@ -10,7 +11,9 @@ export const supported = () => typeof caches !== 'undefined' && typeof fetch ===
 
 let listP = null;
 export function packList() {
-  if (!listP) listP = fetch(new URL('assets/offline.json', ROOT)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!listP) listP = fetch(new URL('assets/offline.json', ROOT))
+    .then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(list => { if (!list) listP = null; return list; });
   return listP;
 }
 
@@ -28,14 +31,19 @@ export async function status() {
   const cache = await caches.open(STATIC);
   const have = new Set((await cache.keys()).map((r) => r.url));
   const voices = {};
-  for (const [id, v] of Object.entries(list.voices)) {
-    let n = 0;
+  const stored = [...have];
+  for (const id of Object.keys(list.voices)) {
     const pre = new URL(id + '/', VOICE).href;
-    for (const u of have) if (u.startsWith(pre) && u.endsWith('.mp3')) n++;
-    voices[id] = Math.min(1, n / Math.max(1, v.n));
+    // Old takes may still be stored. Only current index entries count towards readiness.
+    voices[id] = 0;
+    if (!stored.some(url => url.startsWith(pre))) continue;
+    const expected = await voiceUrls(id);
+    voices[id] = expected.filter(url => have.has(url)).length / Math.max(1, expected.length);
   }
   const tu = trackerUrls(list);
-  return { voices, tracker: tu.filter((u) => have.has(u)).length / tu.length };
+  const cacheName = 'corner-shell:' + ROOT.href + ':' + VERSION;
+  const shell = !!navigator.serviceWorker?.controller && !!(await caches.match(ROOT.href, { cacheName }));
+  return { shell, voices, tracker: tu.filter((u) => have.has(u)).length / tu.length };
 }
 
 // Ask the phone to keep the files even when space runs low (home-screen apps are usually granted it).
@@ -67,7 +75,7 @@ export async function download({ coaches = [], tracker = false }, onProgress = (
       if (signal && signal.aborted) return;
       const u = urls[i++];
       try {
-        const res = await fetch(u, { cache: 'no-cache', signal });
+        const res = await fetch(u, { cache: 'no-cache', headers: { 'X-Corner-Pack': '1' }, signal });
         if (!res.ok) throw new Error(res.status);
         await cache.put(u, res);
       } catch (e) {

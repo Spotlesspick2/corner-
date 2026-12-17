@@ -119,7 +119,6 @@ function openPlayer(opts, fallbackHref, Kind = Player) {
     onClose: (reason) => {
       player = null;
       if (reason === 'replace') return;
-      if (reloadWanted && !(reason && reason.startsWith('next:'))) { reloadWanted = false; setTimeout(reloadForUpdate, 300); }
       if (reason && reason.startsWith('next:')) { location.replace('#/play/' + reason.slice(5)); return; }
       if (cameFromApp && lastViewRoute) history.back();
       else location.replace(fallbackHref);
@@ -295,21 +294,42 @@ const brand = $('.brand');
 brand.replaceChildren(icon('glove', '#e0353f'), h('span', { class: 'word' }, 'CORNER'));
 
 // ---------- offline ----------
-// A new version installs itself in the background and takes over at once; the page then reloads to run it,
-// straight away, or as soon as the drill on screen closes (never in the middle of a round).
-let reloadWanted = false;
-const reloadForUpdate = () => {
-  if (player) { reloadWanted = true; return; }
-  try { sessionStorage.setItem('corner-updated', '1'); } catch (e) { /* private mode */ }
-  location.reload();
-};
+// A session can live outside Player (timer, gym, conditioning). Only reload an idle Home screen.
+function idleHome() {
+  return !player && (!location.hash || location.hash === '#/') && !document.querySelector('[role=dialog], dialog');
+}
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  const hadController = !!navigator.serviceWorker.controller; // not on the very first visit
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadForUpdate(); });
+  const sw = navigator.serviceWorker;
+  let hadController = !!sw.controller;
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController) { hadController = true; return; }
+    if (!idleHome()) {
+      toast('Update ready. Reload after training to use it.', 5000);
+      return;
+    }
+    try { sessionStorage.setItem('corner-updated', '1'); } catch (e) { /* private mode */ }
+    location.reload();
+  });
   addEventListener('load', () => {
     // ask the phone to keep the progress and the stored voices even when space runs low
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {}); } catch (e) { /* not offered */ }
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const activate = () => {
+        if (idleHome() && reg.waiting) reg.waiting.postMessage('activate-update');
+      };
+      const watch = () => {
+        const worker = reg.installing;
+        worker?.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && sw.controller) {
+            if (idleHome()) activate();
+            else toast('Update ready. Return Home after training to install it.', 5000);
+          }
+        });
+      };
+      reg.addEventListener('updatefound', watch);
+      addEventListener('hashchange', activate);
+      watch();
+      activate();
       const check = () => reg.update().catch(() => { /* offline */ });
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
       setInterval(check, 30 * 60 * 1000);

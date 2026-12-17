@@ -2,6 +2,7 @@
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from shutil import which
+import re
 from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
@@ -22,7 +23,21 @@ class Handler(SimpleHTTPRequestHandler):
         self.server.requests.append(self.path)
         if self.server.fail and self.path == '/icons/corner-glove-512.png':
             return self.send_error(503)
-        super().do_GET()
+        if self.server.upgrade and self.path in ('/sw.js', '/js/core/version.js'):
+            # Simulate a new deployment without touching the checkout.
+            body = re.sub(r"const VERSION = '[^']+'", "const VERSION = 'corner-test-upgrade'",
+                          (ROOT / self.path[1:]).read_text()).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/javascript')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        try:
+            super().do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            # The browser cancels outstanding requests when addAll rejects.
+            pass
 
 
 def training(page):
@@ -78,12 +93,84 @@ def layouts(page):
             assert not overflow, (width, route, overflow)
 
 
+def offline(page, server):
+    page.evaluate("location.hash='/timer'")
+    page.get_by_role('button', name='Start', exact=True).click()
+    before = page.evaluate('caches.keys()')
+    shell = next(key for key in before if key.startswith('corner-shell:' + page.url.split('#')[0]))
+    assert 'another-app' in before
+    assert 'corner-shell:other-scope:old' in before
+    pack = page.evaluate("""async () => {
+        const off = await import('./js/core/offline.js');
+        const result = await off.download({tracker:true});
+        if (result.failed || !result.done) throw Error('tracker download');
+        const index = await (await fetch('assets/voice/eli/index.json')).json();
+        const clip = 'assets/voice/eli/' + Object.keys(index)[0] + '.mp3';
+        const size = (await (await fetch(clip)).arrayBuffer()).byteLength;
+        return {clip, size, count:result.done};
+    }""")
+    assert pack['size'] > 0
+    page.wait_for_function("path=>caches.match(path).then(r=>!!r)", arg=pack['clip'])
+    server.upgrade = server.fail = True
+    state = page.evaluate("""async () => {
+        const reg = await navigator.serviceWorker.ready;
+        const outcome = new Promise(resolve => reg.addEventListener('updatefound', () => {
+            const worker = reg.installing;
+            worker.addEventListener('statechange', () => {
+                if (['redundant','installed','activated'].includes(worker.state)) resolve(worker.state);
+            });
+        }, {once:true}));
+        await reg.update();
+        return outcome;
+    }""")
+    assert state == 'redundant', state
+    assert shell in page.evaluate('caches.keys()')
+    expect(page.get_by_role('button', name='Pause')).to_be_visible()
+    page.context.set_offline(True)
+    assert page.evaluate("fetch('./js/app.js').then(r=>r.ok)")
+    page.context.set_offline(False)
+    server.fail = False
+    page.evaluate('navigator.serviceWorker.ready.then(reg=>reg.update()).then(()=>true)')
+    page.wait_for_function('navigator.serviceWorker.ready.then(reg=>!!reg.waiting)')
+    expect(page.get_by_role('button', name='Pause')).to_be_visible()
+    page.evaluate("location.hash='/'")
+    expect(page.locator('.toast')).to_contain_text('Updated', timeout=10000)
+    after = page.evaluate('caches.keys()')
+    assert shell not in after and 'another-app' in after and 'corner-static-1' in after
+    assert 'corner-shell:other-scope:old' in after
+    assert any(key.endswith(':corner-test-upgrade') for key in after)
+    page.context.set_offline(True)
+    page.reload()
+    page.evaluate("location.hash='/settings'")
+    expect(page.locator('.offline-box')).to_contain_text('App and drills stored')
+    expect(page.locator('.off-row.ready')).to_have_count(1)
+    assert page.evaluate('''async ({clip,size,count}) => {
+        const off = await import('./js/core/offline.js');
+        if ((await off.status()).tracker !== 1) throw Error('tracker not ready');
+        if ((await off.download({tracker:true})).total !== 0) throw Error('repeated download');
+        if ((await (await fetch(clip)).arrayBuffer()).byteLength !== size) throw Error('clip changed');
+        const tracker = (await off.packList()).tracker.files;
+        for (const path of tracker) if (!(await fetch(path)).ok) throw Error(path);
+        const deleted = await off.remove({tracker:true, coaches:['eli']});
+        if (deleted < count + 1) throw Error('removed ' + deleted + ', expected at least ' + (count + 1));
+        const status = await off.status();
+        return status.tracker === 0 && !status.voices.eli;
+    }''', pack)
+    print('Offline tracker pack, voice sample, retry and removal passed')
+    page.evaluate("location.hash='/timer'")
+    page.get_by_role('button', name='Start', exact=True).click()
+    expect(page.locator('.timer-face .s')).to_have_text('GET READY')
+    print('Failed update, safe activation, cache isolation and offline restart passed')
+
+
 def run(browser, server):
     url = f'http://127.0.0.1:{server.server_port}/corner-/'
     page = browser.new_page(viewport={'width': 320, 'height': 568})
     page.set_default_timeout(10000)
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(url + 'data/age.js')
+    page.evaluate("Promise.all(['another-app','corner-shell:other-scope:old','corner-static-1'].map(k=>caches.open(k)))")
     page.goto(url)
     page.wait_for_function('!!navigator.serviceWorker.controller')
     print('Cold load event (ms)', page.evaluate('performance.getEntriesByType("navigation")[0].loadEventEnd'))
@@ -92,8 +179,10 @@ def run(browser, server):
         .map(async path => { const r = await fetch(path,{cache:'no-store'}); if (!r.ok) throw Error(path); await r.text(); }))""")
     page.wait_for_timeout(500)
     print('Five cached fetches, server requests', server.requests)
+    assert not server.requests
     training(page)
     layouts(page)
+    offline(page, server)
     assert not errors, errors
     print('Training and 40 layout checks passed')
 
@@ -101,7 +190,7 @@ def run(browser, server):
 if __name__ == '__main__':
     ThreadingHTTPServer.request_queue_size = 128
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, sync_playwright() as pw:
-        server.fail = False
+        server.fail = server.upgrade = False
         server.requests = []
         Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=which('chromium'))

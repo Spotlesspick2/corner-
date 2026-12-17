@@ -239,7 +239,7 @@ function viewSpar(m) {
   el.append(list,
     h('div', { class: 'info' }, h('h3', null, 'How it works'),
       h('p', null, 'Automatic mode: your boxer on screen throws, defends and moves for you while you shadowbox along in the room. Listen to the corner: when he makes his mistake, they call the counter.'),
-      h('p', null, 'Camera tracking (Settings › How you train): your real punches land or miss on him, his punches land when you do not defend, and the report shows your real weaknesses.'),
+      h('p', null, 'Camera tracking (Settings › How you train): your real punches land or miss on him, his punches land when you do not defend, and the report estimates patterns in your tracked movements.'),
       h('p', { class: 'muted small' }, 'Every fighter here is fictional. Sparring is about learning: no knockouts, no damage counters.')));
   return { title: m.title, crumbs: [[m.title]], el };
 }
@@ -537,15 +537,15 @@ function offlineBox() {
   const box = h('div', { class: 'offline-box' });
   let ctl = null;
   const draw = async () => {
-    const list = await OFF.packList(), st = await OFF.status();
-    if (!list || !st) { box.replaceChildren(h('h2', null, 'Use it offline'), h('p', { class: 'muted small' }, 'This browser cannot store the voices for offline use.')); return; }
-    const pct = (f) => (f >= 0.999 ? 'ready ✓' : f > 0 ? `${Math.floor(f * 100)}% stored` : 'not stored');
+    const list = await OFF.packList(), st = await OFF.status().catch(() => null);
+    if (!list || !st) { box.replaceChildren(h('h2', null, 'Use it offline'), h('p', { class: 'muted small' }, 'Could not check offline storage. Check your connection and browser storage permissions.'), h('button', { class: 'btn', onclick: draw }, 'Try again')); return; }
+    const pct = (f) => (f === 1 ? 'ready ✓' : f > 0 ? `${Math.floor(f * 100)}% stored` : 'not stored');
     const ticks = {};
     const rowOf = (key, label, mb, f) => {
-      const cb = h('input', { type: 'checkbox', checked: f < 0.999 });
+      const cb = h('input', { type: 'checkbox', checked: f < 1 });
       ticks[key] = cb;
       cb.onchange = sum;
-      return h('label', { class: 'off-row' + (f >= 0.999 ? ' ready' : '') }, cb, h('span', null, h('b', null, label), h('small', { class: 'muted' }, ` · ${Math.round(mb)} MB · ${pct(f)}`)));
+      return h('label', { class: 'off-row' + (f === 1 ? ' ready' : '') }, cb, h('span', null, h('b', null, label), h('small', { class: 'muted' }, ` · ${Math.round(mb)} MB · ${pct(f)}`)));
     };
     const rows = [
       ...Object.entries(list.voices).map(([id, v]) => rowOf(id, `${COACHES[id] ? COACHES[id].name : id}'s voice`, v.mb, st.voices[id] || 0)),
@@ -554,7 +554,7 @@ function offlineBox() {
     const go = h('button', { class: 'btn gold' }, 'Download');
     const stop = h('button', { class: 'btn', hidden: true }, 'Stop');
     const bar = h('div', { class: 'off-bar', hidden: true }, h('i'));
-    const note = h('p', { class: 'muted small' });
+    const note = h('p', { class: 'muted small', role: 'status' });
     const choice = () => ({ coaches: Object.keys(list.voices).filter((id) => ticks[id].checked), tracker: ticks.tracker.checked });
     function sum() {
       const c = choice(), mb = c.coaches.reduce((a, id) => a + list.voices[id].mb * (1 - (st.voices[id] || 0)), 0) + (c.tracker ? list.tracker.mb * (1 - st.tracker) : 0);
@@ -563,7 +563,10 @@ function offlineBox() {
     }
     sum();
     go.onclick = async () => {
+      if (ctl) return;
       ctl = new AbortController();
+      for (const cb of Object.values(ticks)) cb.disabled = true;
+      if (remove) remove.disabled = true;
       go.hidden = true; stop.hidden = false; bar.hidden = false;
       note.textContent = 'Starting… keep the app open, on Wi-Fi if you can.';
       try {
@@ -571,7 +574,7 @@ function offlineBox() {
           bar.firstChild.style.width = (total ? (100 * done) / total : 100) + '%';
           note.textContent = total ? `${done} of ${total} files${failed ? ` · ${failed} failed` : ''}` : 'Everything ticked is already stored.';
         }, ctl.signal);
-        toast(ctl.signal.aborted ? 'Stopped. Press Download again to carry on.' : r.failed ? `${r.failed} files failed: press Download again to retry them.` : 'Stored. The coaches talk and the camera works with no signal.', 4000);
+        toast(ctl.signal.aborted ? 'Stopped. Press Download again to carry on.' : r.failed ? `${r.failed} files failed: press Download again to retry them.` : 'Selected files stored on this device.', 4000);
       } catch (e) { toast(e.message || 'Download failed.', 4000); }
       ctl = null;
       draw();
@@ -579,13 +582,25 @@ function offlineBox() {
     stop.onclick = () => { if (ctl) ctl.abort(); };
     const space = await OFF.used();
     const anyStored = Object.values(st.voices).some((f) => f > 0) || st.tracker > 0;
+    const remove = anyStored ? h('button', { class: 'btn', onclick: async () => {
+      if (ctl || !confirm('Remove all the stored voices and the camera tracker? They download again bit by bit as you use them.')) return;
+      go.disabled = remove.disabled = true;
+      for (const cb of Object.values(ticks)) cb.disabled = true;
+      try {
+        await OFF.remove({ coaches: Object.keys(list.voices), tracker: true });
+        toast('Space freed.');
+      } catch { toast('Could not remove all files. Check browser storage.'); }
+      draw();
+    } }, 'Free up the space') : null;
     box.replaceChildren(
       h('h2', null, 'Use it offline'),
-      h('p', { class: 'muted small' }, 'The app, the drills and the 3D gym are already on your phone. The coach voices and the camera tracker download bit by bit the first time you use them. Store them now so everything works at a gym with no signal.'),
+      st.shell ? h('p', { class: 'small' }, 'App and drills stored on this device.')
+        : h('div', { class: 'info' }, h('p', null, 'Offline setup is not confirmed. Stay online until the app finishes installing.'),
+          h('button', { class: 'btn small', onclick: draw }, 'Check again')),
+      h('p', { class: 'muted small' }, 'Choose the voices and camera files you want before training without a signal. Your browser may clear stored files when space runs low.'),
       h('div', { class: 'off-list' }, ...rows),
       bar, note,
-      h('div', { class: 'row mb-actions' }, go, stop,
-        anyStored ? h('button', { class: 'btn', onclick: async () => { if (!confirm('Remove all the stored voices and the camera tracker? They download again bit by bit as you use them.')) return; await OFF.remove({ coaches: Object.keys(list.voices), tracker: true }); toast('Space freed.'); draw(); } }, 'Free up the space') : null),
+      h('div', { class: 'row mb-actions' }, go, stop, remove),
       space ? h('p', { class: 'muted small' }, `This app uses ${space.mb} MB on this phone.`) : null);
   };
   draw();
@@ -755,7 +770,7 @@ export function viewSettings() {
   const tmBtns = [];
   const tmNote = h('small', null, '');
   const tmText = (m) => (m === 'camera'
-    ? 'The front camera watches you (nothing is recorded or sent anywhere). Your punches, slips and steps move your boxer; miss a defence and you get hit; you get a score out of 100. Prop the phone about 2 m away at chest height.'
+    ? 'Camera frames stay on this device and are not saved. Scores and punch counts are estimates. Poor light or hidden joints can cause missed movements. The camera cannot measure force or judge your full technique. Prop the phone about 2 m away at chest height.'
     : 'Your boxer on screen does every move for you: you shadow it.');
   const tmBtn = (m, label) => {
     const b = h('button', { class: 'btn small' + ((s.trackMode || 'auto') === m ? ' gold' : ''), 'aria-pressed': String((s.trackMode || 'auto') === m),
@@ -882,7 +897,7 @@ export function viewSettings() {
     h('p', null, 'Warm up first. Drink water. Stop if you feel dizzy or have chest pain.'),
     h('p', null, 'If you get headaches, dizziness or blurred vision after sparring, stop and see a doctor.'),
     h('p', null, 'Pad drills here are shadow pads: punch the air in front of the screen, never toward a TV or a wall. Clear your space first.')));
-  const upd = h('button', { class: 'btn small', onclick: () => { if (window.__cornerCheckUpdate) { window.__cornerCheckUpdate(); toast('Checking… the app reloads by itself if there is a new version.'); } else toast('Updates need the installed app online.'); } }, 'Check for update');
+  const upd = h('button', { class: 'btn small', onclick: () => { if (window.__cornerCheckUpdate) { window.__cornerCheckUpdate(); toast('Checking… return Home after training to apply updates.'); } else toast('Updates need the installed app online.'); } }, 'Check for update');
   el.append(h('div', { class: 'field' }, h('label', null, 'App version', h('small', null, VERSION.replace('corner-', ''))), upd));
   el.append(h('p', { class: 'muted small' }, 'CORNER · all characters are original · 3D engine: three.js (MIT licence).'));
   return { title: 'Settings', crumbs: [['Settings']], el };

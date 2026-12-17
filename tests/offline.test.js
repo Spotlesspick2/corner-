@@ -11,7 +11,8 @@ test('offline pack: every coach voice and the tracker files are listed and exist
   for (const id of coaches) {
     const idx = Object.keys(JSON.parse(readFileSync(root + `assets/voice/${id}/index.json`, 'utf8')));
     assert.equal(list.voices[id].n, readdirSync(root + 'assets/voice/' + id).filter((f) => f.endsWith('.mp3')).length, id);
-    for (const h of idx.slice(0, 50)) assert.ok(existsSync(root + `assets/voice/${id}/${h}.mp3`), `${id}/${h}`);
+    const clips = readdirSync(root + 'assets/voice/' + id).filter(f => f.endsWith('.mp3'));
+    assert.deepEqual(idx.map(h => h + '.mp3').sort(), clips.sort(), id);
   }
   assert.ok(list.tracker.files.some((f) => f.endsWith('.wasm')) && list.tracker.files.some((f) => f.endsWith('.task')));
   for (const f of list.tracker.files) assert.ok(existsSync(root + f), f);
