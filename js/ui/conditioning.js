@@ -6,10 +6,11 @@ import * as S from '../core/store.js';
 import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
 import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
+import { roundCursor } from '../core/rounds.js';
 import { trueRange } from '../core/rng.js';
 import { COACHES } from '../../data/coaches.js';
 import { EXERCISES, SESSIONS, SAFETY, CAMP_TALK } from '../../data/conditioning.js';
-import { buildPlan, segAt, exName, campSession, weekLoad, checkSession, campWeek, jumpLimit, gymJumps } from '../core/camp.js';
+import { buildPlan, campProgress, segAt, exName, campSession, weekLoad, checkSession, campWeek, jumpLimit, gymJumps } from '../core/camp.js';
 import { CampDemo } from './campdemo.js';
 import { ageBand, pulseLimit } from '../../data/age.js';
 
@@ -80,7 +81,7 @@ function weekPanel() {
       if (!(v > 0 && v <= 1000)) { n.focus(); return; }
       p.jumps.push({ date: S.todayStr(), n: v });
       if (p.jumps.length > 400) p.jumps.splice(0, p.jumps.length - 400);
-      S.save(); toast(`${v} jumps added to this week`); draw();
+      S.save(); toast(`${v} estimated jumps this week from this session`); draw();
     };
     put(box, 
       h('div', { class: 'cw-stats' },
@@ -167,7 +168,7 @@ export function viewCampSession(id) {
   const demoBox = h('div', { class: 'camp-demo' });
   const exInfo = h('div', { class: 'camp-ex', 'aria-live': 'polite' });
   const body = h('div');
-  let demo = null, sel = null;
+  let demo = null, sel = null, reaction = null;
   try { demo = new CampDemo(demoBox, { lowPower: !!st0.lowPower }); if (!demo.ok) { demo.dispose(); demo = null; } } catch (e) { demo = null; }
   if (demo) demo.prepare().catch(() => {});
   else demoBox.append(h('p', { class: 'muted small' }, 'The 3D demo needs WebGL. The instructions below still work.'));
@@ -188,6 +189,7 @@ export function viewCampSession(id) {
   };
 
   function render() {
+    reaction?.dispose();
     const s = campSession(id, isHome(), ageOf());
     const st = S.settings(), p = S.progress();
     const plan = staticPlan(s);
@@ -204,9 +206,11 @@ export function viewCampSession(id) {
     const start = () => {
       const stop = warn.find((x) => x.level === 'stop');
       if (stop && !confirm(`${stop.text}\n\nStart anyway?`)) return;
+      reaction?.cancel();
       runCamp(s, { demo, onDone: () => { if (demo) demo.mount(demoBox); render(); if (sel) showEx(sel); } });
     };
-    put(body, 
+    reaction = s.id === 'speed' || s.id === 'coord' ? reactionTest() : null;
+    put(body,
       h('div', { class: 'camp-head' },
         h('span', { class: 'cc-load ' + s.load }, LOAD[s.load]),
         h('span', { class: 'muted' }, `${minsOf(s)} min with warm-up and cool-down · ${s.kit}${plan.contacts ? ` · about ${plan.contacts} jumps` : ''}`)),
@@ -219,7 +223,7 @@ export function viewCampSession(id) {
       h('div', { class: 'cx-list' }, rows.map(exRow)),
       cool === 'static' ? listRow('Cool-down', phaseList('cool')) : null,
       h('details', { class: 'camp-safe' }, h('summary', null, 'Safety'), h('ul', null, safety.map((x) => h('li', null, x)))),
-      s.id === 'speed' || s.id === 'coord' ? reactionTest() : null);
+      reaction?.el);
     const first = rows.find((r) => r.ex);
     showEx(sel && body.querySelector(`.cx-row[data-ex="${sel}"]`) ? sel : first ? first.ex : 'jogSpot', first && first.side);
   }
@@ -227,14 +231,14 @@ export function viewCampSession(id) {
   render();
   S.setLast('m/conditioning/' + id, `Conditioning Camp › ${base.title}`);
   return { title: base.title, crumbs: [[m.title, '#/m/conditioning'], [base.title]], el,
-    cleanup: () => { if (running) running.stop(); if (demo) demo.dispose(); } };
+    cleanup: () => { if (running) running.stop(); reaction?.dispose(); if (demo) demo.dispose(); } };
 }
 
 // ---------- the reaction test: tap the moment the box turns green; your fastest is kept ----------
 function reactionTest() {
   const p = S.progress();
   const best = p.reactionBest;
-  const pad = h('button', { class: 'rt-pad', 'aria-label': 'Reaction pad' }, 'Tap to start');
+  const pad = h('button', { class: 'rt-pad', 'aria-live': 'polite' }, 'Tap to start');
   const out = h('p', { class: 'small muted' }, best ? `Fastest: ${best.ms} ms (${best.date})` : 'Five tries. Tap the moment it turns green.');
   let state = 'idle', timer = 0, shownAt = 0, times = [];
   const reset = (txt) => { pad.className = 'rt-pad'; pad.textContent = txt; };
@@ -242,14 +246,14 @@ function reactionTest() {
     state = 'wait'; pad.className = 'rt-pad wait'; pad.textContent = 'Wait for green…';
     timer = setTimeout(() => { state = 'go'; shownAt = performance.now(); pad.className = 'rt-pad go'; pad.textContent = 'TAP!'; }, trueRange(1500, 4000));
   };
-  pad.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
+  const press = () => {
+    if (document.hidden) return;
     if (state === 'idle') { times = []; arm(); return; }
     if (state === 'wait') { clearTimeout(timer); state = 'idle'; reset('Too early! Tap to try again'); return; }
     if (state === 'go') {
       const ms = Math.round(performance.now() - shownAt);
       times.push(ms);
-      if (times.length < 5) { pad.className = 'rt-pad'; pad.textContent = `${ms} ms`; state = 'gap'; setTimeout(arm, 900); return; }
+      if (times.length < 5) { pad.className = 'rt-pad'; pad.textContent = `${ms} ms`; state = 'gap'; timer = setTimeout(arm, 900); return; }
       state = 'idle';
       const fast = Math.min(...times), avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
       const pr = S.progress();
@@ -260,8 +264,29 @@ function reactionTest() {
       reset(`Best ${fast} ms · average ${avg} ms. Tap to go again`);
       out.textContent = isBest ? `New fastest: ${fast} ms!` : `Fastest: ${pr.reactionBest.ms} ms (${pr.reactionBest.date})`;
     }
+  };
+  pad.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    press();
   });
-  return h('div', { class: 'rt' }, h('h2', null, 'Reaction test'), h('p', { class: 'small' }, 'A quick check of your reaction speed, done fresh. Under 250 ms is quick; track it over the weeks.'), pad, out);
+  // Keyboard and assistive clicks have no pointer down.
+  pad.addEventListener('click', e => { if (!e.detail) press(); });
+  pad.addEventListener('keydown', e => { if (e.repeat) e.preventDefault(); });
+  function cancel() {
+    clearTimeout(timer);
+    if (state !== 'idle') reset('Interrupted · start again');
+    state = 'idle';
+  }
+  const hide = () => { if (document.hidden) cancel(); };
+  document.addEventListener('visibilitychange', hide);
+  return {
+    el: h('div', { class: 'rt' }, h('h2', null, 'Reaction test'),
+      h('p', { class: 'small' }, 'Tap or press Enter when you see TAP! Five tries. Screen and input delay affect your result. Compare sessions on the same device.'),
+      pad, out, h('a', { href: '#/iq/read', class: 'btn' }, 'Practise decisions · Catch or hold?')),
+    cancel,
+    dispose() { cancel(); document.removeEventListener('visibilitychange', hide); },
+  };
 }
 
 // ---------- the live runner ----------
@@ -287,30 +312,44 @@ export function runCamp(s, { demo = null, onDone } = {}) {
   const skipBtn = h('button', { class: 'btn' }, 'Skip');
   const slowBtn = h('button', { class: 'btn warn', hidden: true, title: 'Your speed dropped: stop this exercise here' }, 'Slowed down');
   const stopBtn = h('button', { class: 'btn' }, 'Stop');
-  const root = h('div', { class: 'camp-run' + (s.audio ? ' audio' : ''), role: 'dialog', 'aria-label': s.title },
+  const root = h('dialog', { class: 'camp-run' + (s.audio ? ' audio' : ''), 'aria-label': s.title },
     h('div', { class: 'cr-top' }, h('b', null, s.title + (s.home ? ' · home' : '')), h('span', { class: 'cr-total' })),
     h('div', { class: 'cr-prog' }, fill), demoEl, exEl, subEl, h('div', { class: 'cr-face' }, clockEl, stateEl), callEl, pulseEl,
     h('div', { class: 'cr-bar' }, pauseBtn, skipBtn, slowBtn, stopBtn), flashEl);
   document.body.append(root);
-  if (demo && !s.audio) demo.mount(demoEl); else demo = null;
+  root.showModal();
+  if (demo && !s.audio) demo.mount(demoEl);
+  else { demo?.stop(); demo = null; demoEl.hidden = true; }
   const totalEl = root.querySelector('.cr-total');
-  let t = 0, last = performance.now(), lastEv = -1, paused = false, hold = false, done = false;
+  let t = 0, last = performance.now(), paused = false, hold = false, done = false;
   let raf = 0, iv = 0, lock = null, cur = null, shown = null, flashTxt = null, pulse = null;
   const segIdx = new Map(plan.segs.map((g, i) => [g, i]));
   const isWork = (g) => g.kind === 'work' || g.kind === 'react';
   const nextWork = (g) => { for (let i = segIdx.get(g) + 1; i < plan.segs.length; i++) if (isWork(plan.segs[i])) return plan.segs[i]; return null; };
 
+  const tracked = campProgress(plan);
+  const sounds = roundCursor(plan.sounds), calls = roundCursor(plan.calls), display = roundCursor(plan.calls);
+  const pending = new Set();
+  let latest = null, pulseTimer, focusTimer;
+  function cancelCalls() {
+    pending.forEach(clearTimeout);
+    pending.clear();
+    stopSpeech();
+  }
   function schedule(look) {
-    for (const e of plan.sounds) {
-      if (e.t <= lastEv || e.t > t + look) continue;
+    const until = t + look;
+    sounds.advance(t, until, e => {
       const { t: at, name, ...o } = e;
       play(name, o, audioNow() + Math.max(0, at - t));
-    }
-    for (const c of plan.calls) {
-      if (c.t <= lastEv || c.t > t + look) continue;
-      setTimeout(() => { if (!done && !paused && !hold) say(c.text, PRI[c.kind] || 'call'); }, Math.max(0, (c.t - t) * 1000));
-    }
-    lastEv = t + look;
+    });
+    calls.advance(t, until, c => {
+      const id = setTimeout(() => {
+        pending.delete(id);
+        if (!done && !paused && !hold) say(c.text, PRI[c.kind] || 'call');
+      }, Math.max(0, (c.t - t) * 1000));
+      pending.add(id);
+    });
+    display.advance(t, t, c => { latest = c; });
   }
   const stateOf = (g) => (g.kind === 'prep' ? 'GET READY' : g.kind === 'rest' ? 'REST' : g.phase === 'warm' || g.block === 'warm' ? 'WARM-UP'
     : g.phase === 'cool' || g.block === 'cool' ? 'COOL-DOWN' : g.kind === 'react' ? 'REACT' : 'WORK');
@@ -357,17 +396,17 @@ export function runCamp(s, { demo = null, onDone } = {}) {
         if (p.pulse.length > 600) p.pulse.splice(0, p.pulse.length - 600);
         S.save();
         if (bpm > plim) { pulse.high = true; pulse.stage = 'high'; pulse.bpm = bpm; say(CAMP_TALK.pulseHighAt[plim] || CAMP_TALK.pulseHigh, 'call'); }
-        else { pulse.stage = 'ok'; pulse.bpm = bpm; say(CAMP_TALK.pulseOk, 'call'); setTimeout(closePulse, 2200); }
+        else { pulse.stage = 'ok'; pulse.bpm = bpm; say(CAMP_TALK.pulseOk, 'call'); pulseTimer = setTimeout(closePulse, 2200); }
         drawPulse();
       };
       n.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
       put(pulseEl, h('b', null, 'Beats in 15 seconds'), n, h('button', { class: 'btn primary small', onclick: ok }, 'OK'),
         h('button', { class: 'btn small', onclick: closePulse }, 'Skip'));
-      setTimeout(() => n.focus(), 50);
+      focusTimer = setTimeout(() => n.focus(), 50);
     } else if (pulse.stage === 'high') {
       put(pulseEl, h('b', null, `${pulse.bpm} bpm: still above ${plim}`), h('span', null, 'Walk, breathe. The clock waits for you.'),
         h('button', { class: 'btn small', onclick: () => { pulse.stage = 'find'; pulse.goAt = performance.now() + 2500; say(CAMP_TALK.pulse, 'call'); drawPulse(); } }, 'Check again'),
-        h('button', { class: 'btn primary small', onclick: () => { hold = false; lastEv = t; closePulse(); } }, 'I’m ready'));
+        h('button', { class: 'btn primary small', onclick: () => { closePulse(); } }, 'I’m ready'));
     } else if (pulse.stage === 'ok') put(pulseEl, h('b', null, `${pulse.bpm} bpm`), h('span', null, 'Good. You are ready.'));
   }
   function tickPulse() {
@@ -379,7 +418,14 @@ export function runCamp(s, { demo = null, onDone } = {}) {
       drawPulse();
     }
   }
-  function closePulse() { pulse = null; pulseEl.hidden = true; pulseEl.replaceChildren(); }
+  function closePulse() {
+    clearTimeout(focusTimer);
+    clearTimeout(pulseTimer);
+    hold = false;
+    pulse = null;
+    pulseEl.hidden = true;
+    pulseEl.replaceChildren();
+  }
 
   function flash(txt, kind) {
     if (txt === flashTxt) return;
@@ -389,10 +435,15 @@ export function runCamp(s, { demo = null, onDone } = {}) {
   }
 
   function frame() {
+    if (paused || done) return;
     const ms = performance.now();
     const dt = Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
     last = ms;
-    if (!paused && !hold) { t += dt; schedule(document.hidden ? 1.6 : 0.12); }
+    if (!hold) {
+      tracked.advance(t, t + dt);
+      t += dt;
+      schedule(document.hidden ? 1.6 : 0.12);
+    }
     if (t >= plan.total) { finish(true); return; }
     const g = segAt(plan, t);
     if (g !== cur) enter(g);
@@ -401,9 +452,11 @@ export function runCamp(s, { demo = null, onDone } = {}) {
     // a high pulse holds the clock just before the "ten seconds" call
     if (pulse && pulse.high && g === pulse.seg && t >= g.t0 + g.dur - 11) hold = true;
     const rem = Math.max(0, g.t0 + g.dur - t);
-    clockEl.textContent = fmtTime(Math.ceil(rem - 0.001));
-    totalEl.textContent = `${fmtTime(Math.ceil(plan.total - t))} left`;
-    fill.style.width = (t / plan.total) * 100 + '%';
+    const clock = fmtTime(Math.ceil(rem - 0.001)), total = fmtTime(Math.ceil(plan.total - t)) + ' left';
+    if (clockEl.textContent !== clock) clockEl.textContent = clock;
+    if (totalEl.textContent !== total) totalEl.textContent = total;
+    const progress = (100 * t / plan.total).toFixed(1) + '%';
+    if (fill.style.width !== progress) fill.style.width = progress;
     if (g.tempo && g.reps && isWork(g)) stateEl.textContent = `REP ${Math.min(g.reps, Math.floor((t - g.t0) / g.tempo) + 1)} / ${g.reps}`;
     // reaction: SET while waiting, then the signal fills the screen; called directions flash as arrows
     let fl = null, fk = '';
@@ -411,8 +464,7 @@ export function runCamp(s, { demo = null, onDone } = {}) {
       if (t >= g.signal && t < g.signal + 1.1) { fl = g.call || 'GO!'; fk = 'go'; }
       else if (t < g.signal && t > g.t0 + 1.2) { fl = 'SET'; fk = 'set'; }
     }
-    let call = null;
-    for (const c of plan.calls) { if (c.t > t) break; if (t - c.t < 3.2) call = c; }
+    const call = latest && t - latest.t < 3.2 ? latest : null;
     if (call && call.kind === 'signal' && g.kind !== 'react' && t - call.t < 0.75) { fl = call.text; fk = 'dir'; }
     flash(fl, fk);
     const show = call && call.kind !== 'signal' && call.kind !== 'rep' ? call : null;
@@ -424,47 +476,91 @@ export function runCamp(s, { demo = null, onDone } = {}) {
     if (!document.hidden) raf = requestAnimationFrame(frame);
   }
   function jump(to) {
-    t = Math.min(plan.total - 0.01, to);
-    lastEv = t; hold = false; stopSpeech();
+    if (done || paused || pulse?.high || !Number.isFinite(to)) return;
+    t = Math.max(0, Math.min(plan.total - 0.01, to));
+    cancelCalls();
+    latest = null;
+    for (const cursor of [calls, display, sounds]) cursor.seek(t);
+    last = performance.now();
     if (pulse) closePulse();
+  }
+  function release() {
+    cancelAnimationFrame(raf);
+    clearInterval(iv);
+    stopKeepAlive();
+    lock?.release();
+    lock = null;
+    cancelCalls();
+    demo?.stop();
   }
   function finish(ok) {
     if (done) return;
     done = true;
-    cancelAnimationFrame(raf); clearInterval(iv); stopKeepAlive();
-    try { if (lock) lock.release(); } catch (e) { /* */ }
-    if (!ok) stopSpeech();
-    const mins = Math.min(t, plan.total) / 60;
-    let contacts = 0;
-    for (const g of plan.segs) if (isWork(g) && g.contacts && t >= g.t0 + g.dur * 0.6) contacts += g.contacts;
-    completed = !!ok;
+    release();
+    closePulse();
+    flash(null, '');
+    document.removeEventListener('visibilitychange', vis);
+    const { mins, contacts, complete, work } = tracked.summary();
+    completed = ok && complete;
+    const title = s.title + (completed ? '' : ' · partial');
     // a programme's warm-up, finisher or cool-down: only logged in the camp week when it added jumps
-    if (mins >= 2 && !(s.part && !contacts)) {
+    if (work && mins >= 2 && !(s.part && !contacts)) {
       const p = S.progress();
-      const share = t / plan.total;
-      p.conditioning.push({ date: S.todayStr(), time: Date.now(), id: s.id, title: s.title, load: share >= 0.4 ? s.load : 'easy', home: !!s.home, contacts, mins: Math.round(mins), complete: !!ok });
+      const share = mins * 60 / plan.total;
+      p.conditioning.push({ date: S.todayStr(), time: Date.now(), id: s.id, title, load: share >= 0.4 ? s.load : 'easy', home: !!s.home, contacts, mins: Math.round(mins), complete: completed });
       if (p.conditioning.length > 500) p.conditioning.splice(0, p.conditioning.length - 500);
-      S.markDone('camp:' + s.id, { kind: 'conditioning', mins, title: s.title });
-    } else if (mins >= 1 && s.part) S.markDone('camp:' + s.id, { kind: 'conditioning', mins, title: s.title });
+      S.markDone('camp:' + s.id, { kind: 'conditioning', mins, title });
+    } else if (work && mins >= 1 && s.part) S.markDone('camp:' + s.id, { kind: 'conditioning', mins, title });
     if (ok) {
       root.classList.add('finished');
       root.querySelector('.cr-bar').replaceChildren(h('button', { class: 'btn primary', onclick: close }, 'Done'));
-      exEl.textContent = 'Session done';
-      subEl.textContent = `${Math.round(mins)} min${contacts ? ` · ${contacts} jumps added to this week` : ''}`;
+      exEl.textContent = completed ? 'Session done' : 'Partial session';
+      subEl.textContent = `${Math.round(mins)} min${contacts ? ` · ${contacts} estimated jumps this week from this session` : ''}`;
       callEl.textContent = 'Good work. Drink some water.';
       clockEl.textContent = '✓'; stateEl.textContent = '';
     } else close();
-    running = null;
   }
   let closed = false, completed = false;
   function close() {
     if (closed) return;
     closed = true;
-    if (demo) demo.stop();
+    removeEventListener('hashchange', stop);
+    running = null;
+    root.close();
     root.remove();
     if (onDone) onDone(completed);
   }
-  pauseBtn.onclick = () => { paused = !paused; pauseBtn.textContent = paused ? 'Resume' : 'Pause'; root.classList.toggle('paused', paused); if (paused) stopSpeech(); else { lastEv = t; last = performance.now(); } };
+  function resume() {
+    last = performance.now();
+    startKeepAlive();
+    lock = holdAwake();
+    iv = setInterval(() => { if (document.hidden) frame(); }, 250);
+    if (cur && demo) demo.start();
+    raf = requestAnimationFrame(frame);
+  }
+  pauseBtn.onclick = () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    skipBtn.disabled = slowBtn.disabled = paused;
+    root.classList.toggle('paused', paused);
+    if (paused) {
+      release();
+      calls.seek(t);
+      flash(null, '');
+      stateEl.textContent = 'PAUSED';
+      // Reset the count if a 15-second pulse measurement was interrupted.
+      if (pulse && ['find', 'count'].includes(pulse.stage)) pulse.stage = 'restart';
+    } else {
+      if (cur) stateEl.textContent = stateOf(cur);
+      if (pulse?.stage === 'restart') {
+        pulse.stage = 'find';
+        pulse.goAt = performance.now() + 3200;
+        drawPulse();
+        say(CAMP_TALK.pulse, 'call');
+      }
+      resume();
+    }
+  };
   skipBtn.onclick = () => { if (cur) jump(cur.t0 + cur.dur + 0.01); };
   slowBtn.onclick = () => {
     if (!cur) return;
@@ -477,15 +573,20 @@ export function runCamp(s, { demo = null, onDone } = {}) {
     jump(to);
     say(CAMP_TALK.speedDrop, 'call');
   };
-  stopBtn.onclick = () => finish(false);
-  iv = setInterval(() => { if (document.hidden && !done) frame(); }, 250);
-  startKeepAlive();
-  lock = holdAwake();
-  raf = requestAnimationFrame(frame);
-  const vis = () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); } };
-  addEventListener('visibilitychange', vis);
-  running = { stop: () => { finish(false); removeEventListener('visibilitychange', vis); }, seek: (x) => jump(x), plan };
-  // Back (or any move to another page) ends the session, as it ends the pad player
-  { const me = running; const onNav = () => { removeEventListener('hashchange', onNav); if (running === me) me.stop(); }; addEventListener('hashchange', onNav); }
+  const stop = () => { if (done) close(); else finish(false); };
+  const vis = () => {
+    if (!document.hidden && !paused && !done) {
+      cancelAnimationFrame(raf);
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+  };
+  stopBtn.onclick = stop;
+  root.oncancel = e => { e.preventDefault(); stop(); };
+  root.onkeydown = e => e.stopPropagation();
+  document.addEventListener('visibilitychange', vis);
+  addEventListener('hashchange', stop);
+  running = { stop, seek: jump, plan };
+  resume();
   return running;
 }

@@ -283,6 +283,49 @@ def reaction(page):
     print('Offline decision accuracy, early choices, suspension, keyboard and persistence passed')
 
 
+def conditioning(page):
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.evaluate("location.hash='/m/conditioning/speed'")
+    rt = page.locator('.rt-pad')
+    expect(rt).to_be_visible(timeout=20000)
+    rt.press('Enter')
+    expect(rt).to_contain_text('Wait')
+    rt.press('Space')
+    expect(rt).to_contain_text('Too early')
+    rt.click()
+    expect(rt).to_contain_text('Wait')
+    page.get_by_role('button', name='Start session').click()
+    dialog = page.locator('dialog.camp-run')
+    expect(dialog).to_be_visible()
+    holders = "import('./js/core/wake.js').then(w=>w.awakeHolders())"
+    assert page.evaluate(holders) == 1
+    dialog.get_by_role('button', name='Pause').click()
+    assert page.evaluate(holders) == 0
+    expect(dialog.locator('.cr-state')).to_have_text('PAUSED')
+    expect(dialog.get_by_role('button', name='Skip')).to_be_disabled()
+    page.set_viewport_size({'width': 568, 'height': 320})
+    dialog.get_by_role('button', name='Resume').click()
+    assert page.evaluate(holders) == 1
+    dialog.get_by_role('button', name='Skip').click()
+    expect(dialog.locator('.cr-state')).to_have_text('WARM-UP')
+    dialog.get_by_role('button', name='Stop').click()
+    assert page.evaluate(holders) == 0
+    expect(dialog).to_have_count(0)
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.get_by_role('button', name='Start session').click()
+    expect(dialog).to_be_visible()
+    page.evaluate("""async () => {
+        const camp = await import('./js/ui/conditioning.js');
+        camp.campSeek(camp.campPlan().total);
+    }""")
+    expect(dialog.locator('.cr-ex')).to_have_text('Partial session')
+    assert page.evaluate(holders) == 0
+    assert page.evaluate("import('./js/core/store.js').then(s=>s.progress().conditioning.length)") == 0
+    page.go_back()
+    expect(dialog).to_have_count(0)
+    print('Conditioning tap and keyboard input, pause, skip, rotation, partial credit and Back passed')
+
+
 def footwork(page):
     page.set_viewport_size({'width': 320, 'height': 568})
     page.evaluate("location.hash='/m/footwork'")
@@ -411,6 +454,7 @@ def offline(page, server):
     academy(page)
     footwork(page)
     reaction(page)
+    conditioning(page)
 
 
 def run(browser, server):

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SESSIONS, EXERCISES, HOME_SWAP, HOME, homeSession, WARM_UP, COOL_DOWN } from '../data/conditioning.js';
 import { DEMOS } from '../data/exdemos.js';
-import { buildPlan, campSession, weekLoad, checkSession, segAt } from '../js/core/camp.js';
+import { buildPlan, campProgress, campSession, weekLoad, checkSession, segAt } from '../js/core/camp.js';
 
 const exOf = (s) => {
   const out = new Set();
@@ -138,4 +138,36 @@ test('age changes the weekly rules: one hard session for the young and over 50, 
   const warn = (r) => (r.warnings || r || []).map((w) => w.text || w).join(' | ');
   assert.match(warn(at(12, p1, hard.id)), /for your age|limit/i, 'a 12-year-old: second hard session warns');
   assert.match(warn(at(55, p1, hard.id)), /for your age|limit/i, 'a 55-year-old: second hard session warns');
+});
+
+test('skipping work cannot add its minutes or jump estimate, while a full clock credits the plan', () => {
+  const plan = { total: 210, segs: [
+    { kind: 'prep', t0: 0, dur: 10 },
+    { kind: 'work', t0: 10, dur: 60, contacts: 18 },
+    { kind: 'rest', t0: 70, dur: 80 },
+    { kind: 'work', t0: 150, dur: 60, contacts: 15 },
+  ] };
+  const all = campProgress(plan);
+  all.advance(0, 28);
+  all.advance(28, 300);
+  assert.deepEqual(all.summary(), { mins: 3.5, contacts: 33, work: 120, complete: true });
+  const skipped = campProgress(plan);
+  skipped.advance(0, 25);
+  skipped.advance(70, 180);
+  skipped.advance(180, 180);
+  assert.deepEqual(skipped.summary(), { mins: 135 / 60, contacts: 0, work: 45, complete: false });
+  skipped.advance(180, 210);
+  assert.deepEqual(skipped.summary(), { mins: 165 / 60, contacts: 15, work: 75, complete: false });
+});
+
+test('incremental camp time matches each complete session across equipment choices', () => {
+  for (const session of SESSIONS) for (const home of [false, true]) {
+    const plan = buildPlan(campSession(session.id, home), { rnd: fixed });
+    const record = campProgress(plan);
+    for (let from = 0; from < plan.total; from += 0.25) record.advance(from, from + 0.25);
+    const result = record.summary();
+    assert.ok(result.complete, session.id);
+    assert.equal(result.contacts, plan.contacts);
+    assert.ok(Math.abs(result.mins * 60 - plan.total) < 0.001);
+  }
 });

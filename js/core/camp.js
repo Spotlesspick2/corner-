@@ -395,3 +395,36 @@ export function buildPlanContacts(s) {
 }
 
 export { ds as dateStr };
+
+// Count time the clock actually spent in segments. A seek, skipped set or
+// rest hold does not contribute elapsed time. Replaying a segment cannot
+// credit more than its planned jump estimate.
+export function campProgress(plan) {
+  const durations = new Float64Array(plan.segs.length);
+  let index = 0, seconds = 0;
+  return {
+    advance(from, to) {
+      if (!(to > from)) return;
+      const end = Math.min(plan.total, to);
+      seconds += Math.max(0, end - from);
+      if (index >= plan.segs.length || plan.segs[index].t0 > from) index = 0;
+      for (; index < plan.segs.length; index++) {
+        const seg = plan.segs[index];
+        const stop = seg.t0 + seg.dur;
+        durations[index] += Math.max(0, Math.min(end, stop) - Math.max(from, seg.t0));
+        if (end <= stop) break;
+      }
+    },
+    summary() {
+      let contacts = 0, work = 0, complete = true;
+      plan.segs.forEach((seg, i) => {
+        if (seg.kind !== 'work' && seg.kind !== 'react') return;
+        const elapsed = durations[i];
+        if (elapsed < seg.dur - 0.05) complete = false;
+        if (elapsed >= seg.dur * 0.6) contacts += seg.contacts || 0;
+        work += elapsed;
+      });
+      return { mins: seconds / 60, contacts, complete: !!work && complete, work };
+    },
+  };
+}
