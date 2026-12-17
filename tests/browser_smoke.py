@@ -326,6 +326,55 @@ def conditioning(page):
     print('Conditioning tap and keyboard input, pause, skip, rotation, partial credit and Back passed')
 
 
+def pulse_entry(page):
+    # Synthetic data and a virtual clock in a disposable browser profile.
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.evaluate("""async () => {
+        const camp = await import('./js/ui/conditioning.js');
+        const {campSession} = await import('./js/core/camp.js');
+        const now = performance.now.bind(performance);
+        window.pulseJump = 0;
+        performance.now = () => now() + window.pulseJump;
+        camp.runCamp(campSession('special', false));
+        camp.campSeek(camp.campPlan().segs.find(x=>x.pulse).pulse.at);
+    }""")
+    dialog = page.locator('dialog.camp-run')
+    pulse = dialog.locator('.cr-pulse')
+    expect(pulse).to_contain_text('Pulse check')
+    page.evaluate("window.pulseJump += 4000")
+    expect(pulse).to_contain_text('Count the beats')
+    dialog.get_by_role('button', name='Pause').click()
+    expect(pulse).to_contain_text('restart')
+    dialog.get_by_role('button', name='Resume').click()
+    expect(pulse).to_contain_text('Pulse check')
+    page.evaluate("window.pulseJump += 4000")
+    expect(pulse).to_contain_text('Count the beats')
+    page.evaluate("window.pulseJump += 16000")
+    unit = pulse.get_by_label('Pulse unit')
+    expect(unit).to_be_visible()
+    field = pulse.get_by_role('spinbutton')
+    field.fill('65')
+    field.press('Enter')
+    expect(pulse.get_by_role('alert')).to_contain_text('whole number')
+    field.fill('40')
+    field.press('Enter')
+    expect(pulse).to_contain_text('160 bpm')
+    pulse.get_by_role('button', name='Check again').click()
+    page.evaluate("window.pulseJump += 4000")
+    expect(pulse).to_contain_text('Count the beats')
+    page.evaluate("window.pulseJump += 16000")
+    unit.select_option('bpm')
+    field.fill('60')
+    field.press('Enter')
+    expect(pulse).to_contain_text('60 bpm')
+    values = page.evaluate("import('./js/core/store.js').then(s=>s.progress().pulse.map(x=>x.bpm))")
+    assert values == [160, 60], values
+    dialog.get_by_role('button', name='Stop').click()
+    page.evaluate("delete performance.now")
+    expect(dialog).to_have_count(0)
+    print('Pulse count interruption, invalid input, recheck and explicit units passed')
+
+
 def footwork(page):
     page.set_viewport_size({'width': 320, 'height': 568})
     page.evaluate("location.hash='/m/footwork'")
@@ -455,6 +504,7 @@ def offline(page, server):
     footwork(page)
     reaction(page)
     conditioning(page)
+    pulse_entry(page)
 
 
 def run(browser, server):

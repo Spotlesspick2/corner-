@@ -10,7 +10,7 @@ import { roundCursor } from '../core/rounds.js';
 import { trueRange } from '../core/rng.js';
 import { COACHES } from '../../data/coaches.js';
 import { EXERCISES, SESSIONS, SAFETY, CAMP_TALK } from '../../data/conditioning.js';
-import { buildPlan, campProgress, segAt, exName, campSession, weekLoad, checkSession, campWeek, jumpLimit, gymJumps } from '../core/camp.js';
+import { buildPlan, campProgress, pulseBpm, segAt, exName, campSession, weekLoad, checkSession, campWeek, jumpLimit, gymJumps } from '../core/camp.js';
 import { CampDemo } from './campdemo.js';
 import { ageBand, pulseLimit } from '../../data/age.js';
 
@@ -374,7 +374,7 @@ export function runCamp(s, { demo = null, onDone } = {}) {
   }
   const DEMO_OK = (ex) => !!EXERCISES[ex];
 
-  // pulse check: find it, count 15 seconds, type the number; over 120 the clock waits for you
+  // Pause for a reading above the configured limit. Always show the selected unit.
   function openPulse(g) {
     pulse = { seg: g, high: false, goAt: performance.now() + 3200, stopAt: 0, stage: 'find' };
     say(CAMP_TALK.pulse, 'call');
@@ -383,36 +383,59 @@ export function runCamp(s, { demo = null, onDone } = {}) {
   }
   function drawPulse() {
     if (!pulse) return;
-    if (pulse.stage === 'find') put(pulseEl, h('b', null, 'Pulse check'), h('span', null, 'Find your pulse: neck or wrist.'));
-    else if (pulse.stage === 'count') put(pulseEl, h('b', null, 'Count the beats'), h('span', { class: 'cp-n' }, String(Math.max(0, Math.ceil((pulse.stopAt - performance.now()) / 1000)))));
+    if (pulse.stage === 'find') put(pulseEl, h('b', null, 'Pulse check'), h('span', null, 'Find your pulse at your wrist.'));
+    else if (pulse.stage === 'count') {
+      const remaining = String(Math.max(0, Math.ceil((pulse.stopAt - performance.now()) / 1000)));
+      if (!pulse.counter) {
+        pulse.counter = h('span', { class: 'cp-n' });
+        put(pulseEl, h('b', null, 'Count the beats'), pulse.counter);
+      }
+      if (pulse.counter.textContent !== remaining) pulse.counter.textContent = remaining;
+    }
     else if (pulse.stage === 'type') {
-      const n = h('input', { type: 'number', inputmode: 'numeric', min: '5', max: '240', placeholder: 'Beats', 'aria-label': 'Beats in 15 seconds, or beats per minute' });
+      const unit = h('select', { 'aria-label': 'Pulse unit' },
+        h('option', { value: 'count' }, 'Beats counted in 15 seconds'),
+        h('option', { value: 'bpm' }, 'Beats per minute (bpm)'));
+      const n = h('input', { type: 'number', inputmode: 'numeric', step: '1', placeholder: 'Beats' });
+      const error = h('small', { role: 'alert', hidden: true });
+      unit.onchange = () => {
+        n.value = '';
+        n.min = unit.value === 'count' ? 5 : 20;
+        n.max = unit.value === 'count' ? 60 : 240;
+        n.setAttribute('aria-label', unit.selectedOptions[0].textContent);
+        error.hidden = true;
+      };
+      unit.onchange();
       const ok = () => {
-        const v = Math.round(+n.value);
-        if (!(v >= 5 && v <= 240)) { n.focus(); return; }
-        const bpm = v <= 60 ? v * 4 : v;
+        const bpm = pulseBpm(n.value, unit.value);
+        if (bpm === null) {
+          error.textContent = 'Choose the matching unit and enter a whole number from ' + n.min + ' to ' + n.max + '.';
+          error.hidden = false;
+          n.focus();
+          return;
+        }
         const p = S.progress();
         p.pulse.push({ date: S.todayStr(), time: Date.now(), session: s.id, bpm });
         if (p.pulse.length > 600) p.pulse.splice(0, p.pulse.length - 600);
         S.save();
         if (bpm > plim) { pulse.high = true; pulse.stage = 'high'; pulse.bpm = bpm; say(CAMP_TALK.pulseHighAt[plim] || CAMP_TALK.pulseHigh, 'call'); }
-        else { pulse.stage = 'ok'; pulse.bpm = bpm; say(CAMP_TALK.pulseOk, 'call'); pulseTimer = setTimeout(closePulse, 2200); }
+        else { pulse.stage = 'ok'; pulse.bpm = bpm; say('Pulse recorded.', 'info'); pulseTimer = setTimeout(closePulse, 2200); }
         drawPulse();
       };
       n.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
-      put(pulseEl, h('b', null, 'Beats in 15 seconds'), n, h('button', { class: 'btn primary small', onclick: ok }, 'OK'),
+      put(pulseEl, unit, n, error, h('button', { class: 'btn primary small', onclick: ok }, 'OK'),
         h('button', { class: 'btn small', onclick: closePulse }, 'Skip'));
       focusTimer = setTimeout(() => n.focus(), 50);
     } else if (pulse.stage === 'high') {
       put(pulseEl, h('b', null, `${pulse.bpm} bpm: still above ${plim}`), h('span', null, 'Walk, breathe. The clock waits for you.'),
         h('button', { class: 'btn small', onclick: () => { pulse.stage = 'find'; pulse.goAt = performance.now() + 2500; say(CAMP_TALK.pulse, 'call'); drawPulse(); } }, 'Check again'),
         h('button', { class: 'btn primary small', onclick: () => { closePulse(); } }, 'I’m ready'));
-    } else if (pulse.stage === 'ok') put(pulseEl, h('b', null, `${pulse.bpm} bpm`), h('span', null, 'Good. You are ready.'));
+    } else if (pulse.stage === 'ok') put(pulseEl, h('b', null, `${pulse.bpm} bpm`), h('span', null, 'Reading saved. Rest longer if needed.'));
   }
   function tickPulse() {
     if (!pulse) return;
     const now = performance.now();
-    if (pulse.stage === 'find' && now >= pulse.goAt) { pulse.stage = 'count'; pulse.stopAt = now + 15000; play('beep', { freq: 990 }); say(CAMP_TALK.pulseGo, 'call'); }
+    if (pulse.stage === 'find' && now >= pulse.goAt) { pulse.stage = 'count'; pulse.counter = null; pulse.stopAt = now + 15000; play('beep', { freq: 990 }); say(CAMP_TALK.pulseGo, 'call'); }
     if (pulse.stage === 'count') {
       if (now >= pulse.stopAt) { pulse.stage = 'type'; play('beep', { freq: 990 }); say(CAMP_TALK.pulseStop, 'call'); }
       drawPulse();
@@ -450,7 +473,11 @@ export function runCamp(s, { demo = null, onDone } = {}) {
     if (pulse) tickPulse();
     else if (g.pulse && !g._pulsed && t >= g.pulse.at) { g._pulsed = true; openPulse(g); }
     // a high pulse holds the clock just before the "ten seconds" call
-    if (pulse && pulse.high && g === pulse.seg && t >= g.t0 + g.dur - 11) hold = true;
+    if (pulse && pulse.high && g === pulse.seg && t >= g.t0 + g.dur - 11 && !hold) {
+      hold = true;
+      cancelCalls();
+      calls.seek(t);
+    }
     const rem = Math.max(0, g.t0 + g.dur - t);
     const clock = fmtTime(Math.ceil(rem - 0.001)), total = fmtTime(Math.ceil(plan.total - t)) + ' left';
     if (clockEl.textContent !== clock) clockEl.textContent = clock;
@@ -549,7 +576,10 @@ export function runCamp(s, { demo = null, onDone } = {}) {
       flash(null, '');
       stateEl.textContent = 'PAUSED';
       // Reset the count if a 15-second pulse measurement was interrupted.
-      if (pulse && ['find', 'count'].includes(pulse.stage)) pulse.stage = 'restart';
+      if (pulse && ['find', 'count'].includes(pulse.stage)) {
+        pulse.stage = 'restart';
+        put(pulseEl, h('b', null, 'Pulse count will restart on resume.'));
+      }
     } else {
       if (cur) stateEl.textContent = stateOf(cur);
       if (pulse?.stage === 'restart') {

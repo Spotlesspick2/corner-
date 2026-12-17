@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SESSIONS, EXERCISES, HOME_SWAP, HOME, homeSession, WARM_UP, COOL_DOWN } from '../data/conditioning.js';
 import { DEMOS } from '../data/exdemos.js';
-import { buildPlan, campProgress, campSession, weekLoad, checkSession, segAt } from '../js/core/camp.js';
+import { buildPlan, campProgress, pulseBpm, campSession, weekLoad, checkSession, segAt } from '../js/core/camp.js';
 
 const exOf = (s) => {
   const out = new Set();
@@ -169,5 +169,18 @@ test('incremental camp time matches each complete session across equipment choic
     assert.ok(result.complete, session.id);
     assert.equal(result.contacts, plan.contacts);
     assert.ok(Math.abs(result.mins * 60 - plan.total) < 0.001);
+  }
+});
+
+test('pulse entry uses the selected unit and rejects ambiguous or invalid fields', () => {
+  assert.equal(pulseBpm(60, 'bpm'), 60);
+  assert.equal(pulseBpm('60', 'count'), 240);
+  assert.equal(pulseBpm('30', 'count'), 120);
+  assert.equal(pulseBpm('30', 'bpm'), 30);
+  assert.equal(pulseBpm('61', 'count'), null);
+  assert.equal(pulseBpm('19', 'bpm'), null);
+  assert.equal(pulseBpm('42'), null);
+  for (const invalid of ['10.3', '', '1e2', false, NaN, -1, 241]) {
+    for (const unit of ['bpm', 'count']) assert.equal(pulseBpm(invalid, unit), null);
   }
 });

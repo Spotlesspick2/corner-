@@ -428,3 +428,14 @@ export function campProgress(plan) {
     },
   };
 }
+
+// A watch reading can be numerically identical to a 15-second count.
+// Units must be explicit. These are input limits, not training advice.
+export function pulseBpm(value, unit) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  if (!/^\d{1,3}$/.test(String(value).trim())) return null;
+  const n = Number(value);
+  if (unit === 'count' && n >= 5 && n <= 60) return 4 * n;
+  if (unit === 'bpm' && n >= 20 && n <= 240) return n;
+  return null;
+}
