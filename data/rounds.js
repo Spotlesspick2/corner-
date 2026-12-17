@@ -2,7 +2,7 @@
 // Each theme draws its combinations from the drill library (pool: the same filters as the course map), so a
 // drill added to the library shows up in its rounds. `lines` are the theme's own calls between combinations;
 // `gap` is the breathing room between calls in seconds (the bag gets a little less than shadow).
-// The last 30 seconds of every round are always a surge: shorter gaps, fight speed.
+// The final surge is omitted for light sessions, beginners and short rounds.
 
 export const EQUIPMENT = {
   shadow: { name: 'Shadowboxing', gapMul: 1, note: 'Move your feet between every combination. Defend after every one.' },

@@ -26,13 +26,13 @@ export function passport(progress, now = new Date()) {
   const history = progress.iq || {};
   const seen = SCENARIOS.filter(c => history[c.id]);
   const review = seen.filter(c => history[c.id].correct === false);
-  const dates = new Set(progress.log.map(x => x.date));
+  const sessions = progress.log.filter(x => x.kind !== 'programme');
+  const dates = new Set(sessions.map(x => x.date));
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(now);
     d.setDate(d.getDate() + i - 6);
     return { date: todayStr(d), label: d.toLocaleDateString('en-GB', { weekday: 'short' }), trained: dates.has(todayStr(d)) };
   });
-  const sessions = progress.log.filter(x => x.kind !== 'programme');
   const week = sessions.filter(x => days.some(d => d.date === x.date));
   return {
     seen: seen.length, review, days,

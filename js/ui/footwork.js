@@ -309,7 +309,14 @@ const SPACES = [2.5, 3, 4, 5];
 
 function cfgNow() {
   const s = S.settings();
-  return { rounds: s.feetRounds || 3, work: s.feetLen || 120, rest: s.feetRest || 45, tempo: s.feetTempo || 1, space: s.feetSpace || 3, southpaw: !!s.southpaw, level: s.level || 3 };
+  const learning = s.level <= 2 || s.pace === 'slow';
+  return {
+    rounds: s.feetRounds || (learning ? 1 : 3),
+    work: s.feetLen || (learning ? 60 : 120),
+    rest: s.feetRest || (learning ? 60 : 45),
+    tempo: s.feetTempo || (learning ? 0.8 : 1),
+    space: s.feetSpace || 3, southpaw: !!s.southpaw, level: s.level || 3,
+  };
 }
 
 function drillSheet(d, onStart) {

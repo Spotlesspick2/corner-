@@ -249,6 +249,12 @@ export function restoreBackup(code) {
     if (Array.isArray(value) && !Array.isArray(progress[key])) invalid();
     if (record(value) && !record(progress[key])) invalid();
   }
+  if (typeof settings.limitedSpace !== 'boolean' || !record(settings.profile)) invalid();
+  if (!Object.values(progress.iq).every(item => record(item) && typeof item.correct === 'boolean' &&
+      Number.isSafeInteger(item.attempts) && item.attempts > 0 && Number.isFinite(item.at))) invalid();
+  if (!progress.log.every(item => record(item) && typeof item.date === 'string' &&
+      typeof item.id === 'string' && (item.title == null || typeof item.title === 'string') &&
+      [item.mins, item.rounds].every(n => n == null || (Number.isFinite(n) && n >= 0)))) invalid();
   if (!progress.favs.every(id => typeof id === 'string') ||
       !Object.values(progress.mastery).every(record) || !record(settings.schedule)) invalid();
   for (const key of ['club', 'run', 'rest', 'spar']) {

@@ -1,5 +1,5 @@
 // SHADOW & BAG ROUNDS: the coach calls themed rounds out loud, built from the drill library, with the bell,
-// the 10-second clapper, countdowns and a surge in the last 30 seconds of every round. Made to be heard
+// the 10-second clapper, countdowns and an optional faster finish. Made to be heard
 // (the phone can sit on the floor or the screen can be off); the screen shows the call big.
 import { h, fmtTime, toast } from './dom.js';
 import * as S from '../core/store.js';
@@ -28,30 +28,47 @@ export function showCall(text) {
 export function themePool(theme, level = 3) {
   if (!theme.pool) return [];
   const all = L.lessons().filter((l) => l.kind === 'pads' && !l.continuous && L.matches(l, theme.pool));
-  const upTo = all.filter((l) => l.level <= +level);
-  return upTo.length >= 6 ? upTo : all;
+  return all.filter(l => l.level <= +level);
 }
+
+// Small pools stay small. Introductory rounds use simple, already recorded
+// cues when the full combinations require a higher level.
+const INTRO = {
+  highguard: ['Gloves to your forehead, elbows in.', 'Block, and answer straight away.'],
+  cuban: ['Bounce. Stay on the rhythm.', 'Feint, then hit.'],
+  volume: ['Straights in bunches.', 'Keep the hands busy.'],
+  hitmove: ['Hit and move.', 'Pivot out, reset your feet.'],
+};
+const REMINDERS = ['Hands back to your face after every punch.', 'Stay loose, drop your shoulders.', 'Breathe out on every punch.'];
 
 // The whole session, worked out up front: the timeline and every call on it.
 export function roundsPlan(themeId, equip = 'shadow', cfg = {}, seed = freshSeed()) {
   const theme = allRoundThemes().find((x) => x.id === themeId) || THEMES[0];
   const rng = makeRng(seed);
-  const tl = buildTimeline({ rounds: cfg.rounds || 3, work: cfg.work || 180, rest: cfg.rest || 60, prep: cfg.prep ?? 8 });
-  const pool = themePool(theme, cfg.level || 3);
+  const tl = buildTimeline({
+    rounds: Number.isInteger(cfg.rounds) && cfg.rounds > 0 && cfg.rounds <= 12 ? cfg.rounds : 3,
+    work: Number.isFinite(cfg.work) && cfg.work > 0 && cfg.work <= 300 ? cfg.work : 180,
+    rest: Number.isFinite(cfg.rest) && cfg.rest > 0 && cfg.rest <= 180 ? cfg.rest : 60,
+    prep: Number.isFinite(cfg.prep) && cfg.prep >= 0 && cfg.prep <= 60 ? cfg.prep : 8,
+  });
+  const level = [1, 2, 3, 4].includes(+cfg.level) ? +cfg.level : 3;
+  const light = Boolean(cfg.light || level <= 2);
+  const pool = themePool(theme, level);
+  const lines = light && theme.pool ? [...(INTRO[theme.id] || []), ...REMINDERS] : theme.lines;
   const gapMul = theme.pool ? (EQUIPMENT[equip] || EQUIPMENT.shadow).gapMul : 1;
   const calls = [];
   for (const seg of tl.segs) {
     if (seg.type !== 'work') continue;
     let t = seg.t0 + 3.2, n = 0, surged = false, lastLine = null, lastId = null;
-    const surgeAt = seg.dur >= 60 ? seg.t1 - (theme.surge || 30) : Infinity;
+    const surgeAt = !light && seg.dur >= 60 ? seg.t1 - (theme.surge || 30) : Infinity;
     while (t < seg.t1 - 2) {
       const surge = t >= surgeAt;
       if (surge && !surged) { surged = true; t = Math.max(t, surgeAt + 2.2); calls.push({ t, text: rng.pick(SURGE_CALLS), kind: 'line' }); t += 2.2; continue; }
-      const gap = rng.range(theme.gap[0], theme.gap[1]) * gapMul * (surge ? 0.55 : 1);
+      const gap = light ? rng.range(3.5, 5) : rng.range(theme.gap[0], theme.gap[1]) * gapMul * (surge ? 0.55 : 1);
       // every few calls, one of the theme's own instructions instead of a combination
       if (!pool.length || (n % 4 === 3 && !surge)) {
-        const opts = theme.lines.filter((x) => x !== lastLine);
-        const line = rng.pick(opts.length ? opts : theme.lines);
+        const opts = lines.filter((x) => x !== lastLine);
+        const line = rng.pick(opts.length ? opts : lines);
         lastLine = line;
         calls.push({ t, text: line, kind: 'line' });
         t += Math.max(2.4, line.split(/\s+/).length * 0.38) + gap * 0.6;
@@ -64,7 +81,7 @@ export function roundsPlan(themeId, equip = 'shadow', cfg = {}, seed = freshSeed
       lastId = l.id;
       const beats = rng.pick(l.alts);
       const sc = createScene({ guard: l.guard });
-      const end = scheduleRep(sc, beats, 0, { pace: surge ? 'fast' : l.pace, reaction: 0.6, arrows: false });
+      const end = scheduleRep(sc, beats, 0, { pace: light ? 'slow' : surge ? 'fast' : l.pace, reaction: light ? 1 : 0.6, arrows: false });
       const said = sc.speech.filter((s) => s.kind === 'combo' || s.kind === 'call');
       if (!said.length || end > 9 || t + end > seg.t1 - 1) { n++; t += 1.5; continue; }
       for (const s of said) calls.push({ t: t + Math.max(0, s.t - said[0].t), text: s.text, kind: s.kind, drill: l.name });
@@ -81,7 +98,8 @@ export function roundsPlan(themeId, equip = 'shadow', cfg = {}, seed = freshSeed
     const seg = tl.segs.find((x) => x.type === 'work' && c.t >= x.t0 && c.t < x.t1 + 3);
     if (seg && c.t <= seg.t1 - 1) out.push(c);
   }
-  return { theme, tl, calls: out, ev: events(tl) };
+  const ev = events(tl).filter(e => !light || e.text !== 'thirty');
+  return { theme, tl, light, calls: out, ev };
 }
 
 // ---------- runner ----------
@@ -102,7 +120,7 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
   const stopBtn = h('button', { class: 'btn' }, 'Stop');
   const previousFocus = document.activeElement;
   const root = h('dialog', { class: 'rounds-run', 'aria-label': plan.theme.title },
-    h('div', { class: 'rr-top' }, h('b', null, plan.theme.title), h('span', { class: 'muted' }, plan.stationary ? 'Stationary' : plan.theme.pool ? (EQUIPMENT[equip] || EQUIPMENT.shadow).name : 'Reflex bag')),
+    h('div', { class: 'rr-top' }, h('b', null, plan.theme.title), h('span', { class: 'muted' }, plan.stationary ? 'Stationary' : plan.light ? 'Steady pace' : plan.theme.pool ? (EQUIPMENT[equip] || EQUIPMENT.shadow).name : 'Reflex bag')),
     h('div', { class: 'rr-face' }, clockEl, stateEl), callEl, drillEl, outEl, h('div', { class: 'rr-bar' }, pauseBtn, stopBtn));
   document.body.append(root);
   root.showModal();
@@ -171,11 +189,11 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
     if (e.name === 'bell') {
       play('bell', { rings: e.rings }, when);
       if (e.kind === 'start') {
-        const final = !plan.stationary && e.round === tl.rounds && tl.rounds > 1;
-        later(delay + 900, () => say(final ? 'Last round. ' + TIME_CALLS.last : 'Round ' + e.round + '.', 'info'));
+        const final = !plan.stationary && !plan.light && e.round === tl.rounds && tl.rounds > 1;
+        later(delay + 900, () => say(final ? TIME_CALLS.last : 'Round ' + e.round + '.', 'info'));
       } else if (e.round < tl.rounds) {
         later(delay + 1300, () => say('Time. Rest. Long slow breath.', 'info'));
-        if (counting) later(delay + 3800, () => {
+        if (counting && !plan.light) later(delay + 3800, () => {
           const i = e.round - 1;
           if (out.tracker && record.canCompare(i) && out.rounds[i]) say(OUTPUT_CALLS[outputTrend(out.rounds[i-1], out.rounds[i])], 'cue');
         });
@@ -281,10 +299,13 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
 export function viewRounds(m) {
   const el = h('div');
   const s = S.settings();
-  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'Pick a theme. Your coach calls every combination and instruction out loud, built from the drill library: bell, clapper, rest, and the last thirty seconds of every round at fight speed. Put the phone down and listen.'));
+  const light = s.level <= 2 || s.pace === 'slow';
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'Pick a theme and listen for your coach, the bell and the ten-second clapper. ' +
+    (light ? 'Your settings give you a steady pace with more time to reset.' : 'The pace picks up in the last 30 seconds of rounds lasting a minute or longer.')));
+  el.append(h('a', { href: '#/stationary', class: 'btn' }, 'Short on space? Try stationary rounds'));
   el.append(h('p', { class: 'muted small' }, s.trackMode === 'camera'
-    ? 'Camera tracking is on: it counts your punches every round and tells you if your output drops. On the bag, stand the phone to the side so it sees both arms.'
-    : 'Turn on Camera tracking (Settings › How you train) and it counts your punches every round.'));
+    ? 'Camera tracking estimates punches when both gloves are visible. Incomplete tracking can prevent a comparison.'
+    : 'Optional camera estimates are available in Settings › How you train.'));
   let equip = EQUIPMENT[s.roundsEquip] ? s.roundsEquip : 'shadow';
   const cfg = { rounds: s.roundsCount || 3, work: s.roundLen || 180, rest: s.restLen || 60 };
   const eb = Object.entries(EQUIPMENT).map(([k, v]) => {
@@ -299,14 +320,18 @@ export function viewRounds(m) {
   };
   el.append(h('div', { class: 'field col' }, h('label', null, 'Shadow or bag', note), h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } }, ...eb)),
     sel('Rounds', 'rounds', [1, 2, 3, 4, 5, 6, 8], String, 'roundsCount'),
-    sel('Round length', 'work', [60, 90, 120, 180], fmtTime, 'roundLen'),
-    sel('Rest', 'rest', [30, 45, 60], fmtTime, 'restLen'));
-  const go = (id, eq) => runRounds(roundsPlan(id, eq, { ...cfg, level: S.settings().level }), { equip: eq });
+    sel('Round length', 'work', [30, 60, 90, 120, 150, 180], fmtTime, 'roundLen'),
+    sel('Rest', 'rest', [15, 30, 45, 60, 90], fmtTime, 'restLen'));
+  const go = (id, eq) => runRounds(roundsPlan(id, eq, { ...cfg, light, level: S.settings().level }), { equip: eq });
   const grid = h('div', { class: 'units' });
   for (const th of THEMES) {
     const c = COACHES[th.coach] || COACHES.eli;
+    const n = themePool(th, s.level).length;
+    const intro = light && th.id === 'surge';
+    const detail = intro ? 'Mixed combinations with time to reset.' : th.blurb;
     grid.append(h('button', { class: 'unit style-pick', onclick: () => go(th.id, equip) },
-      h('b', null, th.title), h('span', { class: 'muted small' }, `${th.blurb} ${c.name} · ${themePool(th, S.settings().level).length} drills`)));
+      h('b', null, intro ? 'Steady mixed round' : th.title), h('span', { class: 'muted small' },
+        detail + ' ' + c.name + ' · ' + (n ? n + (n === 1 ? ' drill' : ' drills') : 'Introductory cues'))));
   }
   el.append(h('h2', null, 'Themed rounds'), grid);
   const rg = h('div', { class: 'units' });

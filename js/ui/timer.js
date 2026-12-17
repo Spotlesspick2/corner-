@@ -15,6 +15,7 @@ export function viewTimer() {
   const s = S.settings();
   const cfg = { rounds: s.timerRounds || 3, work: s.roundLen || 180, rest: s.restLen || 60, prep: 10 };
   const coach = COACHES.ilyas;
+  const steady = s.limitedSpace || s.level <= 2 || s.pace === 'slow';
   const face = h('div', { class: 'timer-face' }, h('div', { class: 't' }, fmtTime(cfg.work)), h('div', { class: 's', role: 'status' }, 'READY'), h('div', { class: 'muted', style: { marginTop: '6px' } }, ''));
   const tEl = face.children[0], sEl = face.children[1], rEl = face.children[2];
   const startBtn = h('button', { class: 'btn play', style: { minWidth: '160px' } }, 'Start');
@@ -59,11 +60,11 @@ export function viewTimer() {
           const when = audioNow() + Math.max(0, e.t - t);
           if (e.name === 'bell') {
             play('bell', { rings: e.rings }, when);
-            if (e.kind === 'start') later(() => speak(e.round === tl.rounds && tl.rounds > 1 ? `Last round. ${TIME_CALLS.last}` : `Round ${e.round}.`, { priority: 'info', coach }), Math.max(0, (e.t - t) * 1000) + 900);
+            if (e.kind === 'start') later(() => speak(!steady && e.round === tl.rounds && tl.rounds > 1 ? TIME_CALLS.last : `Round ${e.round}.`, { priority: 'info', coach }), Math.max(0, (e.t - t) * 1000) + 900);
             if (e.kind === 'end') later(() => speak(e.round === tl.rounds ? 'Time! Workout done. Drink some water.' : 'Time. Rest. Long slow breath.', { priority: 'info', coach }), Math.max(0, (e.t - t) * 1000) + 1300);
-          } else if (e.name === 'clapper') { play('clapper', {}, when); later(() => speak(TIME_CALLS.ten, { priority: 'cue', coach }), Math.max(0, (e.t - t) * 1000) + 300); }
+          } else if (e.name === 'clapper') { play('clapper', {}, when); if (!steady) later(() => speak(TIME_CALLS.ten, { priority: 'cue', coach }), Math.max(0, (e.t - t) * 1000) + 300); }
           else if (e.name === 'countdown') play(e.n === 1 ? 'countdownFinal' : 'countdown', {}, when);
-          else if (e.name === 'call') later(() => speak(e.text === 'tenRest' ? 'Ten seconds. Get ready.' : TIME_CALLS[e.text], { priority: 'cue', coach }), Math.max(0, (e.t - t) * 1000));
+          else if (e.name === 'call' && !(steady && e.text === 'thirty')) later(() => speak(e.text === 'tenRest' ? 'Ten seconds. Get ready.' : TIME_CALLS[e.text], { priority: 'cue', coach }), Math.max(0, (e.t - t) * 1000));
         }
       }
       lastEv = Math.max(lastEv, t + look);

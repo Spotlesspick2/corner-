@@ -66,11 +66,12 @@ export function launch(part, where, onDone) {
     case 'calm': return runPlan(prePlan(part.word || 'Calm'), () => done(true));
     case 'rounds': {
       const t = themeFor(part.theme), equip = t.id.startsWith('reflex') ? 'shadow' : part.equip || equipOf();
-      return runRounds(roundsPlan(t.id, equip, { rounds: part.rounds || 3, work: part.work, rest: part.rest, level: part.level || S.settings().level || 3 }), { equip, onDone: done });
+      return runRounds(roundsPlan(t.id, equip, { rounds: part.rounds || 3, work: part.work, rest: part.rest,
+        light: part.light || S.settings().pace === 'slow', level: Math.min(part.level || 4, S.settings().level || 3) }), { equip, onDone: done });
     }
     case 'feet': {
       const st = S.settings();
-      const cfg = { rounds: part.rounds || 2, work: part.work || 90, rest: part.rest || 30, tempo: st.feetTempo || 1, space: st.feetSpace || 3, southpaw: !!st.southpaw };
+      const cfg = { rounds: part.rounds || 2, work: part.work || 90, rest: part.rest || 30, tempo: st.feetTempo || (st.level <= 2 || st.pace === 'slow' ? 0.8 : 1), space: st.feetSpace || 3, southpaw: !!st.southpaw };
       return runFootwork(footPlan(part.drills, cfg, freshSeed()), { title: part.title || 'Footwork', coach: 'ramon', space: cfg.space, onDone: done });
     }
     case 'tech': {

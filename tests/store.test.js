@@ -121,3 +121,45 @@ test('invalid ages preserve the previous age and recommendations', () => {
     assert.equal(S.settings().roundLen, 60);
   }
 });
+
+test('a private practice backup restores the focus, review queue, space and mixed log only once', t => {
+  withStorage(t, () => {});
+  S._reset();
+  S.setSetting('limitedSpace', true);
+  S.setSetting('trainingGoal', 'catch');
+  S.progress().iq.range = { correct: false, attempts: 2, at: 123 };
+  S.markDone('feet:mixed', { kind: 'footwork', ids: ['feet:a', 'feet:b'], rounds: 2, mins: 3 });
+  const code = S.makeBackup();
+  S._reset();
+  S.restoreBackup(code);
+  assert.equal(S.settings().trainingGoal, 'catch');
+  assert.ok(S.settings().limitedSpace);
+  assert.deepEqual(S.progress().iq.range, { correct: false, attempts: 2, at: 123 });
+  assert.equal(S.progress().log.length, 1);
+  assert.ok(S.isDone('feet:a') && S.isDone('feet:b') && !S.isDone('feet:c'));
+});
+
+test('legacy backups gain empty IQ history and invalid nested records cannot replace progress', t => {
+  let writes = 0;
+  withStorage(t, () => writes++);
+  S._reset();
+  delete S.progress().iq;
+  delete S.settings().limitedSpace;
+  S.restoreBackup(S.makeBackup());
+  assert.deepEqual(S.progress().iq, {});
+  assert.equal(S.settings().limitedSpace, false);
+  for (const change of [
+    () => { S.progress().iq.range = { correct: 'maybe', attempts: 1, at: 123 }; },
+    () => { S.progress().log.push(null); },
+    () => { S.progress().log.push({ id: 'x', date: '2026-03-04', mins: -20 }); },
+    () => { S.settings().limitedSpace = 'false'; },
+  ]) {
+    change();
+    const code = S.makeBackup();
+    S._reset();
+    S.toggleFav('jab');
+    assert.throws(() => S.restoreBackup(code), /Invalid backup/);
+    assert.ok(S.isFav('jab'));
+  }
+  assert.equal(writes, 1);
+});

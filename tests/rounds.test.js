@@ -33,3 +33,27 @@ test('combo calls are shown as numbers', () => {
   assert.equal(showCall('slip right'), 'slip right');
   assert.equal(showCall('one, slip right'), 'one, slip right');
 });
+
+test('sparse beginner themes never substitute higher levels or a fast finish', () => {
+  for (const level of [1, 2]) for (const theme of THEMES) {
+    const pool = themePool(theme, level);
+    assert.ok(pool.every(l => l.level <= level));
+    const plan = roundsPlan(theme.id, 'shadow', { rounds: 2, work: 60, level }, 21);
+    assert.ok(plan.calls.length > 5);
+    assert.ok(plan.light);
+    assert.ok(!plan.ev.some(e => e.text === 'thirty'));
+    for (const c of plan.calls) {
+      if (c.drill) assert.ok(pool.some(l => l.name === c.drill));
+      assert.doesNotMatch(c.text, /fight speed|everything you have|full power|let your hands go/i);
+    }
+  }
+});
+
+test('a recovery day stays light even at level four, while a regular surge remains available', () => {
+  const cfg = { rounds: 1, level: 4, work: 120 };
+  const light = roundsPlan('hitmove', 'shadow', { ...cfg, light: true }, 8);
+  assert.ok(light.light);
+  assert.ok(!light.ev.some(e => e.text === 'thirty'));
+  const surge = roundsPlan('surge', 'bag', cfg, 8);
+  assert.ok(!surge.light && surge.ev.some(e => e.text === 'thirty'));
+});
