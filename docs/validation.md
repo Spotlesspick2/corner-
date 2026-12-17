@@ -16,6 +16,14 @@ For runtime edits, change `js/core/version.js` before running `node tools/precac
 
 ## Latest verified runtime
 
+**corner-g81 through bdae4d96** on `codex/corner-mobile`. No production deployment.
+
+- Node 24 passed all 186 tests, including partial practice accounting and preview file access. Regenerating the service worker and offline manifest produced identical hashes.
+- Chromium 156 passed the full browser suite with 76 layout checks and offline synthetic camera inference on the worker. The player checks advance the debug clock to test skipped rounds, replay, pause, keyboard controls, wake lock counts, a tracker stop spy and unchanged sparring records. These are simulated sessions.
+- The cloud preview served the game on port 3000. A 390 × 844 browser loaded Boxing basics after an offline reload. The cloud desktop displayed the home screen. No physical phone, headset or live camera was used. A hosted phone link requires an HTTP preview in the selected environment.
+
+## Previous mobile verification
+
 **corner-g80 at 064de3fa** on `codex/corner-mobile`. No production deployment.
 
 | Check | Result |

@@ -30,6 +30,8 @@ Counts overlap. Generate them with `counts()` in `js/content/library.js` and ins
 
 ### Session lifecycle
 
+Pad, lesson and sparring results use the session clock with skipped time removed. Only fully played work rounds count. Skipping a rest does not invalidate a round. After at least one full round or 60 seconds of work, incomplete practice can add a partial log entry without awarding lesson, programme, mastery or opponent credit. Closing a sparring session early discards the fight. Replays reset counters and camera state. Pause stops rendering and releases the screen wake lock. When enabled, camera tracking remains active for hands-free resume. Finishing stops tracking before the results screen waits for input.
+
 Shadowboxing, bagwork, stationary practice, footwork and conditioning use modal controls and ordered cue cursors. Finish or Back clears scheduled speech, listeners and wake locks. Pause stops rendering in the footwork and conditioning runners. Conditioning records elapsed exercise intervals separately from the timeline position. Jump estimates use the existing 60% segment rule and exclude entirely skipped work. The pulse input distinguishes a 15-second count from a monitor reading in bpm. A pause during counting requires a fresh count.
 
 ### Mobile training and recovery

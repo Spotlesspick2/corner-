@@ -1,5 +1,9 @@
 # CORNER · your personal virtual boxing coach
 
+## [Play CORNER · published version](https://spotlesspick2.github.io/corner-/)
+
+GitHub Pages runs the `main` branch. Selecting another branch on GitHub changes the files you see here. To try changes before release, see [Run locally](#run-locally).
+
 [Development guide and roadmap](docs/development.md) · [Validation and known issues](docs/validation.md) · [Contributor instructions](AGENTS.md)
 
 A static web app (PWA) laid out as a full boxing course: pick a module, a unit and a drill, then
@@ -62,7 +66,9 @@ cleanly and stays inside a small-ring-sized space, every drill is in the course 
 backup codes round-trip, and the content volume targets. See the [browser checks](docs/validation.md) for offline upgrades, mobile screens and camera cleanup.
 
 ## Run locally
-Any static server works, e.g. `python3 -m http.server 3000 --bind 127.0.0.1` in this folder. Use the loopback origin on port 3000.
+With Node 24 installed, run `npm start` from the checkout and open the address it prints on that computer. No package installation is required. Choose **Quick start → Boxing basics** to check the development build.
+
+For a private Codex Cloud preview, configure HTTP preview port 3000 in the environment and apply it to the chat. Run `npm start -- --cloud` in the cloud checkout, then open the authenticated preview URL on your phone. This option listens on all network interfaces, so use it only in an isolated workspace. Restart the server if the workspace has stopped. Refresh the page and accept the update prompt after a new build. Training history stays in the browser profile for each address.
 
 ## Build phases
 1. ✅ Course map, navigation, search, 3D rig with first-person and side cameras, demo → key points → breakdown flow, full pad engine (hit, incoming, simultaneous, move, feint, rhythm), phone/TV/audio modes, subtitles, timer, voice, sounds, Philly / high guard / counter-jab drills with realistic counters, constant cues.
