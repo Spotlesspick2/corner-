@@ -24,19 +24,45 @@ async function loadModel() {
 
 // The pose worker: resolves once its model is loaded, or rejects (no module workers, no ImageBitmap from
 // video, or the model would not start there), and then the tracker runs on the main thread as before.
-function startWorker() {
+function startWorker(signal) {
   if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') return Promise.reject(new Error('no worker'));
   return new Promise((resolve, reject) => {
     let w;
     try { w = new Worker(new URL('./poseworker.js', import.meta.url), { type: 'module' }); } catch (e) { reject(e); return; }
-    const fail = (e) => { clearTimeout(tm); try { w.terminate(); } catch (x) { /* */ } reject(e instanceof Error ? e : new Error('pose worker failed')); };
+    const cancel = () => fail(signal.reason);
+    const cleanup = () => { clearTimeout(tm); signal.removeEventListener('abort', cancel); };
+    const fail = (e) => { cleanup(); try { w.terminate(); } catch (x) { /* */ } reject(e instanceof Error ? e : new Error('pose worker failed')); };
     const tm = setTimeout(() => fail(new Error('pose worker timed out')), 60000);
+    signal.addEventListener('abort', cancel, { once: true });
     w.onerror = (e) => { e.preventDefault && e.preventDefault(); fail(new Error(e.message || 'pose worker error')); };
     w.onmessage = (e) => {
-      if (e.data.type === 'ready') { clearTimeout(tm); w.onerror = null; w.info = { file: e.data.file, gpu: e.data.gpu }; resolve(w); }
+      if (e.data.type === 'ready') { cleanup(); w.onerror = null; w.info = { file: e.data.file, gpu: e.data.gpu }; resolve(w); }
       else if (e.data.type === 'error') fail(new Error(e.data.message));
     };
-    w.postMessage({ type: 'init' });
+    try { w.postMessage({ type: 'init' }); } catch (e) { fail(e); }
+  });
+}
+
+// A permission prompt can outlive the session. Once permission is granted,
+// do not leave a stalled camera open while waiting for the first frame.
+function previewReady(video, signal) {
+  return new Promise((resolve, reject) => {
+    const finish = (error) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      video.onloadeddata = video.onerror = null;
+      if (error) reject(error); else resolve();
+    };
+    const cancel = () => finish(signal.reason);
+    const fail = () => finish(new Error('No camera picture. Check your camera and try again.'));
+    const timer = setTimeout(fail, 15000);
+    signal.addEventListener('abort', cancel, { once: true });
+    video.onerror = fail;
+    video.play().then(() => {
+      if (signal.aborted) return;
+      if (video.readyState >= 2) finish();
+      else video.onloadeddata = () => finish();
+    }, fail);
   });
 }
 
@@ -54,17 +80,33 @@ export class PoseTracker {
 
   // Ask for the camera and load the model. Resolves once tracking is running; throws a plain-words error.
   async start(previewParent) {
+    if (this.controller) throw new Error('Camera already in use.');
+    const controller = this.controller = new AbortController();
+    try {
+      await this.openCamera(previewParent, controller.signal);
+    } catch (error) {
+      if (this.controller === controller) this.stop();
+      throw error;
+    }
+  }
+
+  async openCamera(previewParent, signal) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser cannot use the camera.');
     this.onStatus('Starting the camera…');
+    let stream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, max: 60 } } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, max: 60 } } });
     } catch (e) {
       throw new Error(e && e.name === 'NotAllowedError' ? 'Camera permission was refused. Allow the camera for this site in your browser settings to use tracking.' : 'The camera could not be started.');
     }
+    if (signal.aborted) {
+      for (const track of stream.getTracks()) track.stop();
+      throw signal.reason;
+    }
+    this.stream = stream;
     const video = document.createElement('video');
     video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
     video.srcObject = this.stream;
-    await video.play().catch(() => {});
     this.video = video;
     // Small mirrored preview with the tracked skeleton on top, so you can see you are in frame. The picture
     // is drawn on the canvas from the very frames the tracker reads, with the skeleton in the same mirror:
@@ -80,12 +122,22 @@ export class PoseTracker {
     this.dot.className = 'cam-dot';
     this.box.append(video, this.canvas, this.dot);
     if (previewParent) previewParent.append(this.box);
+    await previewReady(video, signal);
+    if (signal.aborted) throw signal.reason;
     this.onStatus('Loading the tracker (first time only, about 30 MB: store it in Settings › Use it offline)…');
     // off the main thread where the phone can (the drawing never waits for the tracker), else on it
-    this.worker = this.noWorker ? null : await startWorker().catch(() => null);
+    const worker = this.noWorker ? null : await startWorker(signal).catch(() => null);
+    if (signal.aborted) {
+      if (worker) worker.terminate();
+      throw signal.reason;
+    }
+    this.worker = worker;
     if (this.worker) { this.worker.onmessage = (e) => this.onWorker(e.data); if (this.worker.info) { this.modelFile = this.worker.info.file; this.gpu = this.worker.info.gpu; } }
-    else this.model = await loadModel();
-    await new Promise((r) => { if (video.readyState >= 2) r(); else video.onloadeddata = () => r(); });
+    else {
+      const model = await loadModel();
+      if (signal.aborted) throw signal.reason;
+      this.model = model;
+    }
     const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
     this.box.style.aspectRatio = String(aspect); // phone held sideways (the TV set-up): a wide picture
     this.aspect = aspect;
@@ -119,6 +171,7 @@ export class PoseTracker {
 
   // a pose back from the worker, for the frame captured at d.ts
   onWorker(d) {
+    if (!this.running) return;
     if (d.type === 'model') { this.modelFile = d.file; this.gpu = d.gpu; return; }
     if (d.type === 'blank') {
       // this browser can't pass camera frames to a worker: run the tracker here instead
@@ -130,7 +183,6 @@ export class PoseTracker {
     if (d.type !== 'pose') return;
     this.inflight = false;
     this.nRead = (this.nRead || 0) + 1;
-    if (!this.running) return;
     this.ms = this.ms ? this.ms * 0.9 + d.ms * 0.1 : d.ms;
     if (typeof d.luma === 'number') this.luma = d.luma;
     if (d.w && d.h) this.sizeIs(d.w, d.h);
@@ -253,7 +305,10 @@ export class PoseTracker {
 
   stop() {
     this.running = false;
-    if (this.worker) { try { this.worker.postMessage({ type: 'close' }); } catch (e) { /* */ } this.worker = null; }
+    this.controller?.abort();
+    this.controller = null;
+    if (this.worker) { this.worker.terminate(); this.worker = null; }
+    if (this.video) { this.video.srcObject = null; this.video = null; }
     if (this.stream) for (const tr of this.stream.getTracks()) tr.stop();
     this.stream = null;
     if (this.box) this.box.remove();

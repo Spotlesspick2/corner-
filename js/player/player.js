@@ -457,6 +457,7 @@ export class Player {
   async startTracking() {
     if (this.tracker) return;
     const { PoseTracker } = await import('../track/pose.js');
+    if (this.closed || this.tracker) return;
     this.tracker = new PoseTracker({ southpaw: this.mirror, capture: this.fullBody ? 'full' : 'upper', onStatus: (m) => { this.trackMsg = m; this.subtitle(m); } });
     this.ghost = true;
     this.hits = 0;
@@ -469,12 +470,14 @@ export class Player {
       else if (this.poseSm) this.poseSm.reset();
       return r;
     };
+    const tracker = this.tracker;
     try {
-      await this.tracker.start(this.root);
-      if (this.closed) { this.stopTracking(); return; }
+      await tracker.start(this.root);
+      if (this.closed || tracker !== this.tracker) return;
       this.tracker.analyser.onStrike = (e) => this.onStrike(e);
       if (this.tvMirror) this.say(CAM_TALK.walk, 'info');
     } catch (err) {
+      if (this.closed || tracker !== this.tracker) return;
       this.stopTracking();
       this.ghost = false;
       this.score = null;
