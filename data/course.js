@@ -35,7 +35,7 @@ const lvlSections = (base) => [1, 2, 3, 4].map((l) => ({ title: `Level ${l}`, ma
 
 export const MODULES = [
   { id: 'today', title: 'Today', icon: 'today', coach: 'eli', view: 'today', blurb: 'A session built from your week, your programme and your fight camp: club nights, gym days and rest days.' },
-  { id: 'auto', title: 'Auto Coach', icon: 'rounds', coach: 'eli', view: 'auto', blurb: 'Pick a style and the coach runs the pads: random drills from that style, 3-minute rounds, 1-minute rest you can skip.' },
+  { id: 'auto', title: 'Auto Coach', icon: 'rounds', coach: 'eli', view: 'auto', blurb: 'Choose a style for pad rounds at your level, with your own round and rest times.' },
   {
     id: 'library', title: 'Drill Library', icon: 'library', coach: 'eli', view: 'library', blurb: 'Every pad drill, easiest first: start with the basics, then by style: Philly shell, high guard, Soviet-Kazakh, Cuban, inside work and counters.',
     units: [

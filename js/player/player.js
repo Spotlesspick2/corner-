@@ -21,7 +21,8 @@ import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } fro
 import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech, onSubtitle, speakLines, preloadVoice, prefetchLine, mouthShape } from '../core/voice.js';
 import { CueEngine } from '../core/cues.js';
-import { makeTimeline, stateAt, events as timelineEvents } from '../core/timer.js';
+import { padLesson, padRounds, repPace, steadyPads } from '../core/pads.js';
+import { stateAt, events as timelineEvents } from '../core/timer.js';
 import { View } from './view.js';
 import { displayMode } from '../ui/views.js';
 
@@ -396,31 +397,8 @@ export class Player {
   }
 
   // ---------- SESSION (my turn / free pads) ----------
-  lessonTimeline() {
-    const p0 = this.lesson.pace === 'fast' ? 'fast' : (this.s.pace || 'medium');
-    const W = L.PAD_PLAN;
-    return makeTimeline([
-      { type: 'prep', dur: 4 },
-      { type: 'work', dur: W.medium, pace: p0, label: p0.toUpperCase(), fb: 0.6 },
-      { type: 'rest', dur: W.rest, next: 'FAST' },
-      { type: 'work', dur: W.fast, pace: 'fast', label: 'FAST', fb: 1, quick: true },
-      { type: 'rest', dur: W.rest, next: 'MIXED · under pressure' },
-      { type: 'work', dur: W.mixed, pace: 'medium', label: 'MIXED', fb: 1.2, mix: true },
-    ], { warn: 10 });
-  }
-  freeTimeline() {
-    // Auto Coach and Defence Lab: 3-minute rounds and 1-minute rests (skippable), round after round until you stop
-    // a set number of rounds given (a programme's defence rounds) ends after them
-    const endless = !!(this.o.auto || this.o.defence) && !this.o.rounds;
-    const n = endless ? 30 : this.o.rounds || 3;
-    const work = this.o.work || (endless ? 180 : this.s.roundLen), rest = this.o.rest || (endless ? 60 : this.s.restLen);
-    const segs = [{ type: 'prep', dur: 5 }];
-    for (let i = 1; i <= n; i++) {
-      segs.push({ type: 'work', dur: work, pace: endless ? (this.s.pace || 'medium') : i === n ? 'fast' : (this.s.pace || 'medium'), label: endless ? `ROUND ${i}` : `ROUND ${i}/${n}`, fb: 1, mix: true, free: true });
-      if (i < n) segs.push({ type: 'rest', dur: rest, next: `ROUND ${i + 1}` });
-    }
-    return makeTimeline(segs, { warn: 10 });
-  }
+  lessonTimeline() { return padLesson(this.s, this.lesson); }
+  freeTimeline() { return padRounds(this.s, this.o); }
   startSession(tl) {
     this.hidePanel();
     this.phase = 'session';
@@ -431,7 +409,7 @@ export class Player {
     const guard = this.lesson ? this.lesson.guard : this.o.defence ? this.o.defence.guard : (this.o.pool && this.o.pool[0] ? this.o.pool[0].guard : 'high');
     this.newScene(guard);
     this.tl = tl;
-    this.tlEvents = timelineEvents(tl);
+    this.tlEvents = timelineEvents(tl).filter(e => e.text !== 'thirty' || !steadyPads(this.s));
     this.sessT0 = 0.5;
     this.lastEvT = -1;
     this.nextRepT = null;
@@ -446,7 +424,7 @@ export class Player {
     else if (this.o.defence) this.title(this.o.title || 'Defence Lab', 'Defend however you like');
     else this.title(this.o.title || 'Free pads', `${this.o.pool.length} drills in the mix`);
     this.sessWall = performance.now();
-    this.say(this.lesson ? 'Your turn. Hands up.' : this.o.defence ? 'Defence. He throws, you defend. Eyes open, hands up.' : this.o.auto ? `${this.o.title}. Three minute rounds. Hands up.` : `${this.o.title || 'Free pads'}. Hands up.`, 'info');
+    this.say(this.lesson ? 'Your turn. Hands up.' : this.o.defence ? 'Defence. He throws, you defend. Eyes open, hands up.' : this.o.auto ? `${this.o.title}. Hands up.` : `${this.o.title || 'Free pads'}. Hands up.`, 'info');
     S.setLast(location.hash.slice(2), (this.lesson ? this.lesson.name : this.o.title || 'Free pads'));
   }
   sessTime() { return this.st - this.sessT0; }
@@ -797,7 +775,7 @@ export class Player {
     if (this.o.auto && this.autoLeft > 0 && this.currentLesson) { this.autoLeft -= 1; return this.currentLesson; }
     if (this.o.auto) this.autoLeft = this.rng.int(1, 3);
     if (!seg.mix && own) return own;
-    const pool = this.o.pool && this.o.pool.length ? this.o.pool : (own ? L.pool({ guard: own.guard, level: Math.max(own.level, this.s.level) }) : L.pool({ level: this.s.level }));
+    const pool = this.o.pool && this.o.pool.length ? this.o.pool : (own ? L.pool({ guard: own.guard, level: this.s.level }) : L.pool({ level: this.s.level }));
     if (own && this.rng.chance(0.4)) return own;
     // avoid immediate repeats
     for (let k = 0; k < 6; k++) {
@@ -819,10 +797,7 @@ export class Player {
     if (this.nextRepT + est > segEndSt - 0.4) { this.nextRepT = segEndSt + 99; return false; }
     // pace: continuous drills speed up through the period
     const segT = this.nextRepT - this.sessT0 - seg.t0;
-    let pace = seg.pace;
-    if (l.continuous && segT > seg.dur * 0.5) pace = 'fast';
-    if (!seg.mix && l.pace === 'fast') pace = 'fast';
-    if (this.o.auto && segEndSt - this.nextRepT < 30) pace = 'fast'; // last thirty seconds: pick it up
+    const pace = repPace(this.s, l, seg, segT, this.o.auto);
     const spd = this.s.padSpeed || 1;
     const reaction = Math.max(0.3, (this.s.reaction * (pace === 'fast' ? 0.85 : 1)) / spd);
     // how often he says the combo: every time, only the first time, or now and then (Settings)

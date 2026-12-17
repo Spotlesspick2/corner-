@@ -1,5 +1,6 @@
 // SCREENS. Each view returns { title, crumbs, el }. Routes live in app.js.
 import { h, icon, toast, fmtTime } from './dom.js';
+import { steadyPads } from '../core/pads.js';
 import { viewMind, calmCharts, trendChart } from './mind.js';
 import { spaceSetting } from './stationary.js';
 import { viewRounds } from './rounds.js';
@@ -128,27 +129,41 @@ function coachLine(id) {
 }
 
 // ---------------- AUTO COACH ----------------
-// Pick a style; the coach runs random drills from it: 3-minute rounds, 1-minute rest (skippable), until you stop.
+function roundSummary() {
+  const settings = S.settings();
+  return `${steadyPads(settings) ? '3 rounds' : 'Up to 30 rounds'} · ${settings.roundLen} s each · ${settings.restLen} s rest. Stop whenever you need to.`;
+}
 function viewAuto(m) {
   const el = h('div');
-  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'Pick a style. Your coach calls every combination out loud and mixes the drills like a real pad session: three-minute rounds, a one-minute rest you can skip, and it keeps going until you stop.'));
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'Choose a style for spoken pad combinations. ' + roundSummary()));
   const lvl = S.settings().level;
   const grid = h('div', { class: 'units' });
   for (const st of STYLES) {
-    const n = L.stylePool(st.id, lvl).length;
+    const pool = L.stylePool(st.id, lvl), n = pool.length;
     const c = COACHES[st.coach] || COACHES.eli;
+    if (!n) {
+      const first = Math.min(...L.stylePool(st.id, 4).map(l => l.level));
+      grid.append(h('div', { class: 'unit style-pick' }, h('b', null, st.title),
+        h('span', { class: 'muted small' }, `Auto drills start at Level ${first}. Practise high guard first.`)));
+      continue;
+    }
+    const detail = n === 1 ? pool[0].name : st.blurb;
     grid.append(h('a', { class: 'unit style-pick', href: '#/auto/' + st.id },
-      h('b', null, st.title), h('span', { class: 'muted small' }, `${st.blurb} ${c.name} · ${n} drills`)));
+      h('b', null, st.title), h('span', { class: 'muted small' }, `${detail} · ${c.name} · ${n} ${n === 1 ? 'drill' : 'drills'}`)));
   }
-  el.append(grid, h('p', { class: 'muted small', style: { marginTop: '14px' } }, `Drills up to your level (Level ${lvl}, change it in Settings). The last thirty seconds of every round go to fight speed.`));
+  el.append(grid, h('p', { class: 'muted small', style: { marginTop: '14px' } },
+    `Drills up to Level ${lvl}. `, steadyPads(S.settings()) ? 'Your pace stays steady. ' : 'The last thirty seconds go to fight speed. ',
+    h('a', { href: '#/settings' }, 'Training settings')));
   return { title: m.title, crumbs: [[m.title]], el };
 }
 
 // ---------------- DEFENCE LAB ----------------
 function viewDefence(m) {
   const el = h('div');
-  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'A sparring partner in gloves and headguard throws real combinations at you, head and body, with two to three seconds between each. Defend however you like: block, catch, slip, roll, step back. Three-minute rounds, a one-minute rest you can skip, until you stop.'));
-  const opt = { guard: S.settings().defGuard || 'high', level: S.settings().defLevel || 'mixed', pace: S.settings().defPace || 'medium' };
+  el.append(h('h1', null, m.title), h('p', { class: 'lead' }, 'A sparring partner in gloves and headguard throws real combinations at you, head and body, with two to three seconds between each. Defend however you like: block, catch, slip, roll, step back. ' + roundSummary()));
+  const st = S.settings();
+  const opt = { guard: st.defGuard || 'high', level: st.defLevel || (st.level <= 1 ? 'simple' : 'mixed'),
+    pace: st.defPace || (steadyPads(st) ? 'slow' : 'medium') };
   const row = (label, key, choices) => {
     const btns = choices.map(([v, t]) => {
       const b = h('button', { class: 'btn' + (opt[key] === v ? ' gold' : ''), onclick: () => { opt[key] = v; S.setSetting('def' + key[0].toUpperCase() + key.slice(1), v); btns.forEach((x) => x.classList.toggle('gold', x === b)); } }, t);
@@ -163,7 +178,7 @@ function viewDefence(m) {
     h('div', { style: { margin: '16px 0' } }, h('button', { class: 'btn play', onclick: () => { location.hash = `#/defence/go?guard=${opt.guard}&level=${opt.level}&pace=${opt.pace}`; } }, 'Start')),
     h('div', { class: 'info' }, h('h3', null, 'How it works'),
       h('p', null, 'Automatic mode: the partner throws and your guard on screen takes the punches cleanly. You defend for real in the room, eyes open on his chest. Labels (bottom bar) shows what he threw, just after it lands.'),
-      h('p', null, 'Camera tracking (Settings › How you train): the phone watches you, scores your defence out of 100 and the shots you miss land on you.')));
+      h('p', null, 'Camera tracking estimates your timing and defensive movements. It can miss actions and cannot tell whether a real punch would land.')));
   return { title: m.title, crumbs: [[m.title]], el };
 }
 
@@ -439,7 +454,7 @@ export function viewUnit(modId, unitId) {
   if (u.coach) el.append(coachLine(u.coach));
   if (u.info) el.append(infoPanel(u.info));
   const c = ctx();
-  const all = L.unitLessons(u, c);
+  const all = L.unitLessons(u, c).filter(l => l.kind === 'pads' && !l.continuous && l.level <= S.settings().level);
   if (all.length > 1) {
     el.append(h('div', { style: { margin: '10px 0' } }, h('a', { class: 'btn gold', href: `#/free?rounds=3&unit=${modId}.${unitId}` }, `Mixed pads from this unit (${all.length} drills)`)));
   }
@@ -861,7 +876,7 @@ export function viewSettings() {
   el.append(weekEditor());
   el.append(toggle('ageNotes', 'Age advice when a section opens', 'A short safety and advice card for your age, once a day per section'));
   if (Object.keys(s.ageNotesOff || {}).length) el.append(h('div', { class: 'field' }, h('label', null, 'Sections with age advice turned off', h('small', null, Object.keys(s.ageNotesOff).map((k) => L.module(k)?.title || k).join(', '))), h('button', { class: 'btn small', onclick: () => { S.setSetting('ageNotesOff', {}); toast('Age advice back on for every section.'); dispatchEvent(new HashChangeEvent('hashchange')); } }, 'Turn back on')));
-  el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Used by free pads and Today'));
+  el.append(select('level', 'Level', [[1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3 (default)'], [4, 'Level 4']], 'Sets the maximum drill level for automatic pads, Today and programmes. Levels 1 and 2 keep a steady pad pace.'));
   el.append(select('pace', 'Starting pace', [['slow', 'Slow'], ['medium', 'Medium (default)'], ['fast', 'Fast']]));
   el.append(range('reaction', 'Reaction time for incoming punches', 0.35, 1.2, 0.05, (v) => v.toFixed(2) + ' s'));
   el.append(range('fireBack', 'How often the coach fires back', 0, 0.8, 0.05, (v) => Math.round(v * 100) + '%'));
@@ -869,7 +884,7 @@ export function viewSettings() {
   el.append(select('comboCall', 'Coach calls the combo', [['every', 'Every time'], ['some', 'Every few times'], ['once', 'Once (first time only)']], 'After he has said it, read his pads'));
   el.append(toggle('padRed', 'Red pad before he punches', 'Off: no warning colour, read his shoulders and hands'));
   el.append(select('padSpeed', 'Pad drill speed', [[0.5, '0.5x · slow feed'], [0.75, '0.75x'], [1, '1x (default)'], [1.25, '1.25x'], [1.5, '1.5x'], [2, '2x · fight-fast feed']], 'How fast the coach feeds the combinations. Also on the bar during pads.'));
-  el.append(select('roundLen', 'Round length (timer & free pads)', [[60, '1 min'], [90, '1.5 min'], [120, '2 min'], [180, '3 min']]));
+  el.append(select('roundLen', 'Round length (timer, pads & Defence Lab)', [[60, '1 min'], [90, '1.5 min'], [120, '2 min'], [180, '3 min']]));
   el.append(select('restLen', 'Rest', [[30, '30 s'], [45, '45 s'], [60, '60 s']]));
   const sw = S.settings().coachSwap || {};
   const coachSel = h('select', { 'aria-label': 'Coach' }, h('option', { value: '' }, 'Automatic (right coach for each module)'), Object.values(COACHES).map((c) => h('option', { value: c.id, selected: sw.all === c.id }, `${c.name} “${c.nickname}”`)));

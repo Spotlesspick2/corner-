@@ -101,10 +101,9 @@ function freePool(params) {
     pool = unit ? L.unitLessons(unit, c).filter((l) => l.kind === 'pads' && !l.continuous) : [];
   } else {
     pool = L.pool({ guard: params.get('guard') || '', school: params.get('school') || '', units: params.get('units') || '', beat: params.get('beat') || '',
-      level: params.get('level') || S.settings().level, needsWork: params.get('needsWork') === '1' }, c);
+      level: Math.min(+params.get('level') || S.settings().level, S.settings().level), needsWork: params.get('needsWork') === '1' }, c);
   }
-  if (!pool.length) pool = L.pool({ level: S.settings().level });
-  return pool;
+  return pool.filter(l => l.level <= S.settings().level);
 }
 // rounds, round length and rest from the route (a programme's parts set their own)
 function timing(params) {
@@ -192,6 +191,7 @@ function route() {
     if (!lastViewRoute) renderView(V.viewModule('auto'));
     const set = S.settings();
     const pool = L.stylePool(st.id, set.level);
+    if (!pool.length) { location.replace('#/m/auto'); return; }
     S.setLast('auto/' + st.id, 'Auto Coach · ' + st.title);
     openPlayer({ mode: 'free', auto: true, pool, title: 'Auto Coach · ' + st.title, coach: (set.coachSwap || {}).all || st.coach, doneId: 'auto:' + st.id }, '#/m/auto');
     return;
@@ -231,6 +231,11 @@ function route() {
   }
   if (a === 'free') {
     const pool = freePool(params);
+    if (!pool.length) {
+      toast('No matching pads at this level. Choose another set.', 4000);
+      location.replace('#/m/auto');
+      return;
+    }
     if (!lastViewRoute) renderView(V.viewHome());
     const title = freeTitle(params);
     const coachCount = {};

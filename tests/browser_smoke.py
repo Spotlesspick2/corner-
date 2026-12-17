@@ -486,6 +486,45 @@ def mind(page):
     print('Mind pause, natural breathing restart, rotation, hidden reset, Escape and Back passed')
 
 
+def pads(page):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.goto(page.url.split('#')[0] + '?debug#/settings')
+    page.wait_for_function('!!window.__corner')
+    page.evaluate("""async () => {
+        const s = await import('./js/core/store.js');
+        for (const [key, value] of Object.entries({level:1, pace:'slow', roundLen:60, restLen:45,
+            ageNotes:false, display:'audio', voiceOn:false})) s.setSetting(key, value);
+        location.hash = '/m/auto';
+    }""")
+    expect(page.locator('main')).to_contain_text('3 rounds · 60 s each · 45 s rest')
+    expect(page.locator('a[href="#/auto/cuban"]')).to_have_count(0)
+    expect(page.locator('main')).to_contain_text('Your pace stays steady')
+    page.locator('a[href="#/auto/philly"]').click()
+    page.wait_for_function('window.__corner.player?.tl?.rounds === 3')
+    assert page.evaluate("""() => {
+        const p = window.__corner.player;
+        return p.audioMode && p.o.pool.length === 1 && p.o.pool[0].level === 1 &&
+          p.tl.segs.filter(s => s.type === 'work').every(s => s.dur === 60 && s.pace === 'slow')
+          && p.tlEvents.every(e => e.text !== 'thirty');
+    }""")
+    page.go_back()
+    expect(page.locator('.player')).to_have_count(0)
+    page.evaluate("location.hash='/auto/cuban'")
+    page.wait_for_function("location.hash === '#/m/auto'")
+    expect(page.locator('.player')).to_have_count(0)
+    page.evaluate("location.hash='/m/programmes/cuban.w6s1'")
+    expect(page.locator('.prog-session')).to_contain_text('Level 1 technique set')
+    expect(page.locator('.pp-drill')).to_have_count(2)
+    for row in page.locator('.pp-drill').all():
+        expect(row).to_contain_text('Level 1')
+    page.evaluate("location.hash='/free?unit=library.highguard&level=4'")
+    page.wait_for_function('window.__corner.player?.tl?.rounds === 3')
+    assert page.evaluate('window.__corner.player.o.pool.every(l => l.level === 1)')
+    page.go_back()
+    expect(page.locator('.player')).to_have_count(0)
+    print('Offline Auto Coach, small and empty pools, programme and mixed pads passed')
+
+
 def offline(page, server):
     page.evaluate("location.hash='/timer'")
     page.get_by_role('button', name='Start', exact=True).click()
@@ -561,6 +600,7 @@ def offline(page, server):
     conditioning(page)
     pulse_entry(page)
     mind(page)
+    pads(page)
 
 
 def run(browser, server):

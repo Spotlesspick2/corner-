@@ -296,12 +296,11 @@ export function pool(f = {}, ctx = {}) {
   return list;
 }
 
-// Auto Coach: every pad drill in a style folder, up to my level (all levels if that leaves too few)
+// Auto Coach: every pad drill in a style folder, up to my level. An empty style stays empty.
 export function stylePool(styleId, level = 3) {
   const st = STYLES.find((x) => x.id === styleId) || STYLES[STYLES.length - 1];
   const all = lessons().filter((l) => l.kind === 'pads' && !l.continuous && matches(l, st.pool));
-  const upTo = all.filter((l) => l.level <= +level);
-  return upTo.length >= 8 ? upTo : all;
+  return all.filter(l => l.level <= +level);
 }
 
 // ---------- breakdown: drill script first, then technique notes for each element ----------
