@@ -9,7 +9,7 @@ import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } fro
 import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
 import { roundCursor } from '../core/rounds.js';
-import { footPlan, footSummary, keyAt, poseAt, rot, upperPose } from '../core/feet.js';
+import { footLesson, footPlan, footSummary, keyAt, poseAt, rot, upperPose } from '../core/feet.js';
 import { COACHES } from '../../data/coaches.js';
 import { FOOTWORK, FOOT_CATS } from '../../data/footwork.js';
 
@@ -321,35 +321,80 @@ function cfgNow() {
 
 function drillSheet(d, onStart) {
   const c = COACHES[d.coach] || COACHES.ramon, cfg = cfgNow();
-  const cv = h('canvas', { class: 'fw-preview', 'aria-label': `${d.title}: the feet, from above` });
+  const lesson = footLesson(d, cfg.southpaw);
+  const cv = h('canvas', { class: 'fw-preview', 'aria-label': `${lesson.title}: the feet, from above` });
   const plan = footPlan(d, { ...cfg, rounds: 1, work: 45, rest: 30, prep: 0 }, 1);
   const view = new FloorView(cv, plan, { space: cfg.space, mini: false, fitTo: 200 });
   const cap = h('div', { class: 'fw-prev-call' });
-  let t0 = performance.now(), raf = 0;
-  const loop = () => {
-    const t = ((performance.now() - t0) / 1000) % Math.max(10, plan.tl.segs[0].t1 - 2);
+  const end = plan.reps[0].end;
+  const steps = plan.calls.filter(cue => cue.t < end);
+  const readout = h('div', { class: 'fw-seq' });
+  const slow = h('button', { class: 'btn small', 'aria-pressed': 'false', 'aria-label': 'Half speed' }, '½ speed');
+  const playBtn = h('button', { class: 'btn small' });
+  let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let speed = 1, t = steps[0].t, last, raf;
+  function draw() {
     view.draw(t);
-    const cur = plan.calls[keyAt(plan.calls, t)];
-    const text = cur && t - cur.t < (cur.duration || 1.4) ? cur.show : '';
-    if (cap.textContent !== text) cap.textContent = text;
+    const i = Math.max(0, keyAt(steps, t));
+    const cue = steps[i];
+    if (cap.textContent !== cue.show) cap.textContent = cue.show;
+    const caption = 'Step ' + (i + 1) + ' of ' + steps.length + ' · ' + cue.text;
+    if (readout.textContent !== caption) readout.textContent = caption;
+  }
+  function loop(ms) {
+    if (last != null) t += Math.min(0.1, (ms - last) * 0.001) * speed;
+    last = ms;
+    if (t >= end + 0.6) { t = steps[0].t; view.cam = null; }
+    draw();
     raf = requestAnimationFrame(loop);
+  }
+  function refresh() {
+    cancelAnimationFrame(raf);
+    last = null;
+    playBtn.textContent = paused ? 'Play' : 'Pause';
+    readout.setAttribute('aria-live', paused ? 'polite' : 'off');
+    draw();
+    if (!paused && !document.hidden) raf = requestAnimationFrame(loop);
+  }
+  function jump(delta) {
+    paused = true;
+    const i = Math.max(0, keyAt(steps, t));
+    const cue = steps[(i + delta + steps.length) % steps.length];
+    const seg = plan.segs.find(s => s.callT === cue.t);
+    // Freeze a movement on the arrow, a punch near contact or a defence at mid-action.
+    t = cue.hold ?? (seg?.still ? seg.t0 + (seg.t1 - seg.t0) * (seg.punch ? 0.42 : 0.5) : cue.t);
+    view.cam = null;
+    refresh();
+  }
+  playBtn.onclick = () => { paused = !paused; refresh(); };
+  slow.onclick = () => {
+    speed = speed === 1 ? 0.5 : 1;
+    slow.setAttribute('aria-pressed', String(speed === 0.5));
+    slow.classList.toggle('gold', speed === 0.5);
   };
+  const controls = h('div', { class: 'fw-controls', role: 'group', 'aria-label': 'Study one repetition' },
+    h('button', { class: 'btn small', 'aria-label': 'Previous step', onclick: () => jump(-1) }, 'Prev'),
+    playBtn, h('button', { class: 'btn small', 'aria-label': 'Next step', onclick: () => jump(1) }, 'Next'), slow);
   const close = () => {
     cancelAnimationFrame(raf);
     removeEventListener('hashchange', close);
+    removeEventListener('resize', refresh);
+    document.removeEventListener('visibilitychange', refresh);
     root.close();
     root.remove();
   };
-  const root = h('dialog', { class: 'fw-sheet', 'aria-label': d.title },
+  const root = h('dialog', { class: 'fw-sheet', 'aria-label': lesson.title },
     h('div', { class: 'fw-card' },
-      h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'center' } }, h('h2', { style: { margin: 0 } }, d.title), h('button', { class: 'btn small', onclick: close }, 'Close')),
+      h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'center' } }, h('h2', { style: { margin: 0 } }, lesson.title), h('button', { class: 'btn small', onclick: close }, 'Close')),
       h('p', { class: 'muted small' }, `Level ${d.level} · ${c.name} · ${FOOT_CATS.find((x) => x.id === d.cat).title}`),
       h('div', { class: 'fw-prev' }, cv, cap),
-      h('p', { class: 'fw-seq' }, d.seq.split(',').map((x) => x.trim()).map((x) => x[0].toUpperCase() + x.slice(1)).join('  ·  ')),
-      h('ol', { class: 'fw-keys' }, d.key.map((k) => h('li', null, k))),
-      h('p', null, h('b', null, 'Common mistake: '), d.mistake),
-      h('p', null, h('b', null, 'The cue: '), d.cue),
-      h('p', null, h('b', null, 'Why it works: '), d.why),
+      controls, readout,
+      h('p', { class: 'muted small' }, (cfg.southpaw ? 'Southpaw' : 'Orthodox') + ' · ' +
+        steps.map(x => x.show).join(' · ') + (d.alt ? ' · Alternate sides each rep.' : '')),
+      h('ol', { class: 'fw-keys' }, lesson.key.map((k) => h('li', null, k))),
+      h('p', null, h('b', null, 'Common mistake: '), lesson.mistake),
+      h('p', null, h('b', null, 'The cue: '), lesson.cue),
+      h('p', null, h('b', null, 'Why it works: '), lesson.why),
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '6px' }, onclick: () => { close(); onStart(d); } }, `Start ${cfg.rounds} × ${fmtTime(cfg.work)}`)));
   root.addEventListener('click', (e) => { if (e.target === root) close(); });
   document.body.append(root);
@@ -357,7 +402,9 @@ function drillSheet(d, onStart) {
   root.oncancel = e => { e.preventDefault(); close(); };
   root.onkeydown = e => e.stopPropagation();
   addEventListener('hashchange', close);
-  raf = requestAnimationFrame(loop);
+  addEventListener('resize', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  refresh();
 }
 
 export function viewFootwork(m) {
@@ -386,8 +433,8 @@ export function viewFootwork(m) {
     const grid = h('div', { class: 'units' });
     for (const d of FOOTWORK.filter((x) => x.cat === c.id)) {
       const done = (S.progress().done || {})['feet:' + d.id];
-      grid.append(h('button', { class: 'unit style-pick', onclick: () => drillSheet(d, (dd) => go(dd, dd.title, dd.coach)) },
-        h('b', null, d.title), h('span', { class: 'muted small' }, `Level ${d.level} · ${(COACHES[d.coach] || COACHES.ramon).name}${done ? ' · done ✓' : ''}`)));
+      grid.append(h('button', { class: 'unit style-pick', onclick: () => drillSheet(d, (dd) => go(dd, footLesson(dd, cfg.southpaw).title, dd.coach)) },
+        h('b', null, footLesson(d, cfg.southpaw).title), h('span', { class: 'muted small' }, `Level ${d.level} · ${(COACHES[d.coach] || COACHES.ramon).name}${done ? ' · done ✓' : ''}`)));
     }
     el.append(grid);
   }

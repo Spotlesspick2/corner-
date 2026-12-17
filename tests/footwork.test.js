@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOOTWORK, FOOT_CATS } from '../data/footwork.js';
-import { upperPose, UPPER, feetIn, footSummary, parseSeq, tokKind, footPlan, poseAt, moveTrail, feetOf, flipTok, FOOT_MOVES, spaceLimit } from '../js/core/feet.js';
+import { footLesson, upperPose, UPPER, feetIn, footSummary, parseSeq, tokKind, footPlan, poseAt, moveTrail, feetOf, flipTok, FOOT_MOVES, spaceLimit } from '../js/core/feet.js';
 
 const ang = (v) => Math.atan2(v[1], v[0]);
 const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -124,5 +124,41 @@ test('overhead rolls, catches and punches enter and leave guard continuously in 
     assert.ok(at('1', 0.42).lead[1] > at('1', 0.84).lead[1]);
     assert.ok(at('2', 0.4).shoulders * guard.shoulders < 0);
     assert.deepEqual(at('1-2', 0.5), guard);
+  }
+});
+
+test('moving jabs arrive with the specified foot at every pace in either stance', () => {
+  for (const southpaw of [false, true]) for (const tempo of [0.8, 1, 1.25]) {
+    for (const id of ['fw-jab-inout', 'fw-lat-jab']) {
+      const drill = FOOTWORK.find(d => d.id === id);
+      const plan = footPlan(drill, { rounds: 1, work: 45, southpaw, tempo });
+      const cues = plan.calls.filter(x => x.kind === 'punch');
+      assert.ok(cues.length);
+      for (const cue of cues) {
+        const p = poseAt(plan, cue.hold);
+        assert.equal(p.act.tok, '1');
+        assert.ok(Math.abs(p.act.u - 0.42) < 1e-6);
+        const lead = southpaw ? 'R' : 'L';
+        const first = p.seg.tok === 'step back' ? (southpaw ? 'L' : 'R') : lead;
+        const foot = drill.jabOn === 'first' ? first : p.seg.win.L[1] === 1 ? 'L' : 'R';
+        assert.ok(Math.abs(p.u - p.seg.win[foot][1]) < 1e-6);
+        assert.ok(Math.abs(upperPose(southpaw, p.act).lead[1] - 64) < 1e-6);
+      }
+    }
+  }
+});
+
+test('southpaw footwork copy follows the shown direction, stance and opponent', () => {
+  const read = id => footLesson(FOOTWORK.find(d => d.id === id), true);
+  assert.match(read('fw-circle-r').key[0], /southpaw.*left hand.*circle to your left/);
+  assert.match(read('fw-circle-l').title, /right against an orthodox boxer/);
+  assert.match(read('fw-pivot-r').key[1], /Pivot left/);
+  assert.match(read('fw-mirror').key[1], /right in front/);
+  for (const d of FOOTWORK) {
+    for (const southpaw of [false, true]) {
+      const plan = footPlan(d, { rounds: 1, work: 45, prep: 0, southpaw, tempo: 0.8, space: 2.5 });
+      const preview = plan.calls.filter(c => c.t < plan.reps[0].end);
+      assert.equal(preview.length, parseSeq(d.seq).length, d.id);
+    }
   }
 });

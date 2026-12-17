@@ -28,7 +28,7 @@ export const FOOTWORK = [
   d('fw-inout', 'In and out', 'inout', 1, 'ramon', 'step in, step back', {},
     ['Going in, the lead foot moves first; coming out, the rear foot moves first.', 'Push off the back foot to go in and off the front foot to come out.', 'Same stance width the whole time: never together, never crossed.'],
     'Bringing the feet together or hopping high.', 'Push, don\'t hop!', 'Range is everything: you step in to hit and step out before he answers.'),
-  d('fw-jab-inout', 'Jab in, jab out', 'inout', 1, 'askar', 'step in, 1, step back, 1', {},
+  d('fw-jab-inout', 'Jab in, jab out', 'inout', 1, 'askar', 'step in, 1, step back, 1', { jabOn: 'first' },
     ['The jab lands as the lead foot lands.', 'Going out, jab as the rear foot moves first.', 'Chin down behind the lead shoulder both ways.'],
     'Jabbing before the step, so it falls short.', 'Hand and foot together!', 'The amateur scoring jab: you take the point and leave before he can take one back.'),
   d('fw-drag', 'Step-drag jab', 'inout', 2, 'askar', 'drag in, 1-2, drag back', {},
@@ -57,7 +57,7 @@ export const FOOTWORK = [
   d('fw-pivot-r', 'Catch and pivot right', 'lateral', 2, 'eli', 'catch, pivot right, 2, pivot left', {},
     ['Catch his jab with the rear glove first.', 'Pivot right on the lead foot as his jab comes back.', 'The 2 lands from the new angle.'],
     'Pivoting before the catch, into his jab.', 'Catch, then turn!', 'His jab hand is still coming home: you\'ve turned to the side where nothing can come back.'),
-  d('fw-lat-jab', 'Jab on the move', 'lateral', 1, 'askar', 'side-step right, 1, side-step right, 1, side-step left, 1, side-step left, 1', {},
+  d('fw-lat-jab', 'Jab on the move', 'lateral', 1, 'askar', 'side-step right, 1, side-step right, 1, side-step left, 1, side-step left, 1', { jabOn: 'second' },
     ['Jab as the second foot lands.', 'Small steps: you\'re moving and punching, not running.', 'Two each way, then change.'],
     'Stopping to punch, then moving.', 'Move and jab!', 'A boxer who punches while moving is never still long enough to hit.'),
 

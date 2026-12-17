@@ -5,6 +5,7 @@
 // and the rear foot about 45°. Each move says which foot goes first: forwards the lead, backwards the rear,
 // sideways the foot nearest the way you're going, so the feet never cross.
 import { buildTimeline } from './timer.js';
+import { mirrorText } from './notation.js';
 import { makeRng } from './rng.js';
 
 const PI = Math.PI, DEG = PI / 180;
@@ -63,6 +64,19 @@ export function flipTok(tok) {
   if (tok === 'pivot 90') return 'pivot 90 right';
   if (tok === 'pivot 90 right') return 'pivot 90';
   return tok.replace(/\b(left|right)\b/g, (m) => (m === 'left' ? 'right' : 'left'));
+}
+
+// Mirror the instructional copy separately from the physical sequence. Only
+// directional language changes (e.g. the verb in "the spot you've left" stays).
+export function footLesson(d, southpaw) {
+  if (!southpaw) return d;
+  const mirror = text => mirrorText(text).replace(/an orthodox boxer|a southpaw/g,
+    match => match === 'a southpaw' ? 'an orthodox boxer' : 'a southpaw boxer');
+  const directional = ['fw-circle-r', 'fw-circle-l', 'fw-pivot-r', 'fw-3-pivot-3',
+    'fw-hit-turn', 'fw-outside-foot', 'fw-ladder-box'];
+  const title = mirror(d.title);
+  if (!directional.includes(d.id)) return { ...d, title };
+  return { ...d, title, key: d.key.map(mirror), mistake: mirror(d.mistake), cue: mirror(d.cue), why: mirror(d.why) };
 }
 
 // how the coach says it, and how the screen shows it
@@ -221,6 +235,22 @@ export function footPlan(drills, cfg = {}, seed = 1) {
           moveOpp(opp.x + side[0], opp.y + side[1], t0 - 0.15, 0.5);
           t = t0 + 0.15;
         } else if (k === 'punch') {
+          // In the two moving-jab drills, the previous step and the jab
+          // are one movement. Let both cues sound before starting the step.
+          const step = segs.at(-1);
+          if (drill.jabOn && tok === '1' && !step.still && segs.length > ns) {
+            const duration = step.t1 - step.t0;
+            const landing = drill.jabOn === 'first' ? 0.58 : 1;
+            step.t0 = t0;
+            step.t1 = t0 + duration;
+            const contact = t0 + landing * duration, beat = 0.3 / tempo;
+            step.punch = tok;
+            step.startHand = contact - beat * 0.42;
+            step.endHand = step.startHand + beat;
+            calls.at(-1).hold = contact;
+            t = Math.max(step.t1, step.endHand) + 0.15 / tempo;
+            continue;
+          }
           const n = tok.split('-').length;
           segs.push({ t0, t1: t0 + n * 0.3 / tempo, st0: st, st1: st, from: feetOf(st), to: feetOf(st), still: true, punch: tok, callT: t });
           t = t0 + n * 0.3 / tempo + 0.15 / tempo;
@@ -244,7 +274,7 @@ export function footPlan(drills, cfg = {}, seed = 1) {
       // mixed sessions change drill every 4 reps
       if (drills.length > 1 && inDrill >= 4) {
         const next = drills.filter((x) => x !== drill && circle(x) === circle(drill));
-        if (next.length) { drill = next[Math.floor(rng.next() * next.length)]; inDrill = 0; rep = 0; calls.push({ t, text: drill.title, show: drill.title, kind: 'title', drill: drill.id }); t += 1.4; }
+        if (next.length) { drill = next[Math.floor(rng.next() * next.length)]; inDrill = 0; rep = 0; calls.push({ t, text: footLesson(drill, sw).title, show: footLesson(drill, sw).title, kind: 'title', drill: drill.id }); t += 1.4; }
       }
       let toks = parseSeq(drill.seq);
       if (drill.alt && rep % 2 === 1) toks = toks.map(flipTok);
@@ -345,7 +375,9 @@ export function poseAt(plan, t) {
     if (!x.still && x.callT <= t && t < x.t1) { next = x; break; }
   }
   // punches and upper-body work happening now
-  const act = s.punch || s.upper ? (t >= s.t0 && t < s.t1 ? { tok: s.punch || s.upper, u: (t - s.t0) / (s.t1 - s.t0), punch: !!s.punch } : null) : null;
+  const handStart = s.startHand ?? s.t0, handEnd = s.endHand ?? s.t1;
+  const act = (s.punch || s.upper) && t >= handStart && t < handEnd
+    ? { tok: s.punch || s.upper, u: (t - handStart) / (handEnd - handStart), punch: !!s.punch } : null;
   // the opponent, eased between keyframes
   const K = plan.oppKeys;
   const j = keyAt(K, t);
