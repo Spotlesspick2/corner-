@@ -219,11 +219,18 @@ export function buildBoots(o) {
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const lin1 = (h) => { const s2l = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return [0, 2, 4].map((i) => s2l(parseInt(h.slice(i, i + 2), 16) / 255)); };
   const sole = light ? lin1('3b3936') : lin1('dcd9d2');
-  const panel = light ? scl(base, 0.8) : mix(base, [0.32, 0.32, 0.32], 0.25);   // suede toe cap / heel counter
-  const tongue = light ? scl(base, 0.62) : mix(base, [0.25, 0.25, 0.25], 0.35);
-  const lace = light ? scl(base, 1.0) : lin1('d8d8d8');
-  const eyelet = lin1('2a2a2a');
-  const stitch = light ? scl(base, 0.8) : mix(base, [0.5, 0.5, 0.5], 0.3);
+  // Broad leather panels read at phone size. Bake the contrast into
+  // the existing colours, including the lace shadows and welt.
+  const panel = light ? scl(base, 0.53) : mix(base, trim, 0.13);
+  const binding = light ? lin1('293344') : lin1('17191d');
+  const tongue = light ? lin1('424e60') : lin1('252a31');
+  const lace = lin1('ecebe5');
+  const eyelet = lin1('101318');
+  const stitch = light ? scl(base, 0.9) : mix(base, trim, 0.45);
+  const eyestay = mix(binding, trim, 0.3);
+  const highTop = yTop > 16;
+  const yS = yBot + SOLE;
+  const laceTop = yTop - (highTop ? 3.8 : 1.6);
   const col = new Float32Array(N * 3);
   for (let q = 0; q < N; q++) {
     const x = m.pos[q * 3], y = m.pos[q * 3 + 1], z = m.pos[q * 3 + 2];
@@ -236,33 +243,42 @@ export function buildBoots(o) {
     const w = (lx * S.ff[1] - lz * S.ff[0]) * (x >= 0 ? 1 : -1); // across, + = outside of the foot
     const front = (nx * S.ff[0] + nz * S.ff[1]) / (Math.hypot(nx, nz) || 1);
     let c = scl(base, 1 + (Math.sin(x * 1.7 + z * 2.3) * Math.sin(y * 2.1 - x) * 0.02));
-    const yS = yBot + SOLE;
-    // toe cap and heel counter panels, each with a stitch line just inside its edge
-    const toeEdge = S.uMax - 6.5 - 1.2 * Math.max(0, y - 2);
-    const heelEdge = S.uMin + 5.5 + 0.0 * y;
-    const inToe = u > toeEdge && y < 7.5, inHeel = u < heelEdge && y < 9 - 0.25 * (heelEdge - u);
-    if (inToe) c = panel;
-    if (inHeel) c = panel;
-    if ((Math.abs(u - toeEdge - 0.5) < 0.24 && y < 7.5) || (Math.abs(u - heelEdge + 0.5) < 0.24 && y < 8.5)) c = stitch;
-    // lacing: eyestays down the front of the shaft and over the instep, a darker tongue between, laces across
-    const laceTop = yTop - 2.4, laceBot = 4.2;
-    const onFront = front > 0.45 && y > laceBot && y < laceTop && u > -1 && u < S.uMax - 7.5;
-    if (onFront) {
-      const aw = Math.abs(w);
-      if (aw < 1.55) {
-        c = tongue;
-        const row = (y + Math.max(0, u - 3) * 0.6) / 1.75;
-        const fr = row - Math.floor(row);
-        if (fr < 0.36) c = lace;                                   // a lace across
-      } else if (aw < 2.5) {
-        c = mix(c, scl(base, light ? 0.88 : 1.1), 0.6);           // eyestay
-        const row = (y + Math.max(0, u - 3) * 0.6) / 1.75;
-        const fr = row - Math.floor(row);
-        if (aw < 2.15 && (fr < 0.18 || fr > 0.9)) c = eyelet;     // an eyelet at each lace end
-      } else if (aw < 2.75) c = stitch;
+    const h = y - yS;
+    // Shape the toe and heel relative to the fitted sole. Coaches'
+    // trainers and the taller boxing boots have different bind heights.
+    const toeEdge = S.uMax - 5.5 - 0.8 * h;
+    const heelEdge = S.uMin + 7 - 0.48 * h;
+    if (u > toeEdge && h < 5.5) c = mix(c, panel, sstep(0, 0.8, u - toeEdge));
+    if (u < heelEdge && h < 8) c = mix(binding, panel, sstep(1, 6, h));
+    if (highTop && h > 0) {
+      // The rear reinforcement tapers into the ankle and wraps around
+      // the sides. A single bound seam follows the edge of the panel.
+      const edge = 6 - Math.min(h, 10) * 0.82 - Math.max(0, h - 10) * 0.22;
+      const fade = 1 - sstep(13, 19, h);
+      if (u < edge) c = mix(c, panel, fade * 0.85);
+      const seam = 1 - sstep(0.5, 1.15, Math.abs(u - edge));
+      c = mix(c, binding, seam * fade);
+      if (u < -3 && Math.abs(w) < 1.15) c = eyestay;
     }
-    // padded collar band in the trim colour
-    c = mix(c, trim, 0.9 * sstep(yTop - 2.85, yTop - 2.35, y));
+    // The lace path climbs the instep onto the tongue. A periodic
+    // triangle wave connects alternating eyelets on the two sides.
+    if (front > 0.35 && h > 2.6 && y < laceTop && u > 0 && u < S.uMax - 6.2) {
+      const aw = Math.abs(w);
+      const row = (y - Math.max(0, u - 4) * 0.75 - laceTop) / 2.35;
+      const wave = Math.abs(row - 2 * Math.round(row / 2));
+      if (aw < 2.05) {
+        const across = 1 - sstep(0.05, 0.28, Math.abs(wave - (w + 2) * 0.25));
+        c = mix(tongue, lace, across);
+      } else if (aw < 2.85) {
+        c = Math.abs(row - Math.round(row)) < 0.21 ? eyelet : eyestay;
+      } else if (aw < 3.3) c = stitch;
+    }
+    // Wrap the cuff in the boxer's trim between two dark edges.
+    const cuff = yTop - y;
+    if (highTop && cuff < 4) {
+      const band = sstep(0.4, 1.1, cuff) * (1 - sstep(2.6, 3.25, cuff));
+      c = mix(binding, trim, band);
+    } else if (!highTop) c = mix(c, trim, sstep(yTop - 1.65, yTop - 0.95, y));
     // sole, its top edge and the welt stitching just above it
     if (y < yS) {
       c = sole;

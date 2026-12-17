@@ -122,3 +122,22 @@ test('detailed boot soles meet the mat or follow the stepping foot within a mill
     }
   }
 });
+
+test('laces contrast with the tongue on both boots within the existing geometry budget', () => {
+  const { boots, bind } = buildHumanData(myStyle());
+  assert.ok(checkMesh(boots) <= 21500);
+  for (const side of ['l', 'r']) {
+    const ankle = bind.J[side + 'Ank'], toe = bind.J[side + 'Toe'];
+    const angle = Math.atan2(toe[0] - ankle[0], toe[2] - ankle[2]);
+    const c = Math.cos(angle), s = Math.sin(angle);
+    let dark = 0, light = 0;
+    for (let i = 0; i < boots.pos.length; i += 3) {
+      const x = boots.pos[i] - ankle[0], y = boots.pos[i + 1], z = boots.pos[i + 2] - ankle[2];
+      if (y < 9 || y > 21 || x * s + z * c < 2 || Math.abs(x * c - z * s) > 1.8) continue;
+      const g = boots.col[i + 1];
+      if (g < 0.12) dark++;
+      if (g > 0.65) light++;
+    }
+    assert.ok(light > 8 && dark > 8, side + ' lace and tongue contrast');
+  }
+});
