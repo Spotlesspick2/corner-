@@ -40,7 +40,11 @@ Boxing IQ uses an original overhead ring drawn on the device. The static canvas 
 
 ### Mobile graphics
 
-`js/core/graphics.js` sets a ceiling for the existing adaptive renderer. Auto uses local memory and logical processor hints when available. It chooses Low, Medium or High. Ultra is opt-in. The 3D resolution caps are 1, 1.25, 1.75 and 2 times CSS resolution. Shadow maps are disabled, 512, 1024 or 2048 pixels per side respectively. Low uses the simpler figure for untracked practice. The live camera retains the detailed rig for glove contact and eye position. The overlay remains independent for readable markers. Changing graphics does not change the exercise timeline, scoring or tracking thresholds. The existing 2D option takes priority.
+`js/core/graphics.js` sets a ceiling for the existing adaptive renderer. Auto uses local memory and logical processor hints when available. It chooses Performance, Balanced or High. Ultra is opt-in. The 3D resolution caps are 1, 1.25, 1.75 and 2 times CSS resolution. Shadow maps are disabled, 512, 1024 or 2048 pixels per side respectively. Performance uses the simpler figure for untracked practice. The live camera retains the detailed rig for glove contact and eye position. The overlay remains independent for readable markers. Changing graphics does not change the exercise timeline, scoring or tracking thresholds. The existing 2D option takes priority.
+
+The three sliders limit 3D scale, shadow resolution and gym activity. The summary shows effective limits. Stored preset keys remain compatible. Room texture ceilings are 512, 1024, 2048 and 4096 pixels. Resizing on upload still incurs the cost of creating the initial procedural source. Ultra reserves four-sample antialiasing for untracked use. Battery saver caps resolution at 85% and requests 30 fps. The draw clock handles frame cadence separately from input, audio and scoring. Camera easing accumulates elapsed time across skipped draws. The studio still settles into an idle state when paused.
+
+The pad gym uses original canvas materials, two point lights and optional instanced partners. The colour pass allocates bloom and depth blur only when requested. See the [measurements and licensing notes](graphics-motion-research.md). No research recordings are bundled.
 
 ### Perfect Form playback
 
@@ -93,9 +97,9 @@ No npm runtime packages are declared. A package-manager scan alone would miss ve
 
 1. **Audit** — Initial inventory, branch, baseline, cache, storage, timer and camera lifecycle review completed. Refresh against upstream before merge.
 2. **Core** — First fixes verified in the [test record](validation.md). Stationary practice, route restrictions, footwork bounds and interruption handling now have automated coverage. Mind & Calm, screen wake ownership, offline repair and automatic pad selection are covered. Next check paused rendering and audio in the 3D player and the form studio on representative hardware.
-3. **Boxing authenticity** — Review beginner paths, pad angle, timing, progression, beginner guard prerequisites and defensive exits with coaches. Link sources to individual changes.
+3. **Boxing authenticity** — Directional mitt catches, punch-specific recovery, cheek-relative guard targets and level-change timing have automated coverage. Have a coach review the one-two, body cross, hook and uppercut from both sides, including transitions into defence.
 4. **Tracking and performance** — Measure confidence, startup and loss recovery across devices, camera heights and light levels. Benchmark frame time, heat and power before quality changes.
-5. **Presentation** — Improve animations, gym detail, sound and accessibility within measured budgets. Coordinate any change to the glove icon that Claude recently reverted.
+5. **Presentation** — Mobile graphics controls and the first pad gym lighting and motion pass are in place. Check material contrast, foot planting, glove clipping and avatar detail across quality levels. Measure a full round with the camera active before increasing defaults. Coordinate any change to the glove icon that Claude recently reverted.
 6. **Advanced training** — First Boxing IQ sets, a private Boxer Passport and practice recommendations are implemented. The six-read exercise scores correct decisions and treats guesses before the cue as early. Review the tactical explanations and diagram with a coach before adding more situations.
 7. **VR** — Claude leads. Await source coordination and physical hardware. Do not assume desktop sparring validates headset play.
 8. **Online readiness** — See the [online readiness proposal](online-readiness.md) for staged trials, safety gates and traffic estimates. Obtain authorisation before choosing a service or changing the architecture. No public communication or multiplayer launch.

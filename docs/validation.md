@@ -10,12 +10,37 @@ python3 tests/browser_smoke.py
 python3 tests/studio_webgl.py  # optional, requires WebGL
 node tools/bench-rounds.mjs
 node tools/bench-tracking.mjs
+python3 tests/graphics_probe.py high  # optional software or GPU scene comparison
 git diff --check
 ```
 
 For runtime edits, change `js/core/version.js` before running `node tools/precache.mjs`. Review generated diffs and rerun tests. Verify that the helper produces the same output a second time. There is no npm build or type-check script.
 
 ## Latest verified runtime
+
+**corner-g87 at ff034ef0** on `codex/corner-mobile`. No production deployment.
+
+* **5ca22535** added adjustable graphics controls, optional gym activity and a smaller rendering workload. 195 Node tests passed. Chromium 156 passed the offline browser suite and a separate WebGL check at 70% resolution with shadows off.
+* **fb3e3990** changed pad timing, level changes, directional catches, knee motion, camera easing and pause handling. 199 Node tests passed. The offline suite covered 76 layouts and the optional WebGL test passed. A slow-motion one-two exposed the remaining free-hand error on the cross.
+* **ff034ef0** anchors the free hand to the moving cheek on all twelve head and body targets. 200 Node tests passed, including 120 mirrored guard cases. The full drill test checks finite joints and the existing pad contact audit samples over 1,000 strikes. Chromium 156 passed the offline suite with 76 layout checks, the WebGL gate and camera checks, and separate Performance padwork and sparring sessions. A tracked Performance view retained the detailed rig with shadows off. The updated worker lists 120 core files and regenerates identically. See [graphics and motion research](graphics-motion-research.md) for methods, design choices and remaining validation.
+
+### Frozen scene comparison
+
+In separate fresh offline Chromium profiles, open the jab in Behind at 390 × 844, density 1. Hold the stance, hide labels, reset WebGL counters per draw and wait for a display callback before drawing. Issue a finish after each render. Take the median of the six intervals after the first draw. These short samples include browser scheduling and software rendering. They cannot predict sustained hardware speed.
+
+| Build and preset | Renderer calls | Post passes | Render targets | Textures | Median interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| g84 High | 153 | 10 | 11 | 29 | 1,123 ms |
+| g85 High | 144 | 1 | 1 | 22 | 1,288.5 ms |
+| g86 High | 144 | 1 | 1 | 22 | 479 ms |
+| g87 High | 144 | 1 | 1 | 22 | 373 ms |
+| g87 Performance | 165 | 0 | 0 | 10 | 21 ms |
+
+The g87 probe ran on its own at effective pixel ratios of 1 for High and 0.75 for Performance. The difference between High samples shows run-to-run variability. The g87 guard fix runs during choreography and should receive no credit for a faster draw. The synthetic tracking benchmark completed 1,766 frames at a median 223.29 ms per run, excluding camera inference. A separate 112,080-tick scheduler comparison delivered all 608 calls.
+
+Removing unused passes reduced allocations, but the first High test still regressed. Restricting multisampling to untracked Ultra brought the median down on this machine. Aliasing may be visible on low-density displays. High still draws around 834,000 triangles including shadow work. The simple Performance path drew about 31,500 triangles in the comparison. The detailed tracked rig remains expensive. Test on physical phones and tablets, especially budget devices with camera tracking and a warm battery. The current study does not certify sustained FPS, App Store readiness or equivalence to commercial games.
+
+## Earlier mobile graphics verification
 
 **corner-g84 at c4f2e3ba** on `codex/corner-mobile`. No production deployment.
 
