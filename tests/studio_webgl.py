@@ -10,6 +10,8 @@ from browser_smoke import Handler
 def check(page, url):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('console', lambda msg: errors.append(msg.text)
+            if msg.type == 'error' and ('THREE.WebGL' in msg.text or 'GL_INVALID' in msg.text) else None)
     page.goto(url + '?debug#/settings')
     page.wait_for_function('!!navigator.serviceWorker.controller')
     page.context.set_offline(True)
@@ -43,6 +45,23 @@ def check(page, url):
         const s = window.__corner.player.view.stage;
         return s.dpr <= 0.7 && !s.renderer.shadowMap.enabled && !s.post.lv.length && !s.post.dof;
     }''')
+    # A transparent opponent gets private materials. Facial motion and the
+    # target highlight must keep their shader hooks when it becomes solid.
+    assert page.evaluate("""() => {
+        const s = window.__corner.player.view.stage;
+        const coach = s.people.coach, head = coach.parts.head;
+        const expr = head.geometry.getAttribute('expression');
+        const opacity = coach._opacity;
+        coach.setOpacity(0.4);
+        const privateHead = head.material;
+        coach.setOpacity(1);
+        const valid = expr.normalized && expr.itemSize === 2 &&
+            privateHead !== coach.headMat && privateHead.onBeforeCompile === coach.headMat.onBeforeCompile &&
+            !head.material.transparent && !coach.parts.mouth.castShadow &&
+            Number.isFinite(coach.mouthU.uBlink.value);
+        coach.setOpacity(opacity);
+        return valid;
+    }""")
     frozen = page.evaluate('window.__corner.player.st')
     start = monotonic()
     page.evaluate("window.__corner.player.setCam('top')")

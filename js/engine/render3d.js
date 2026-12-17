@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { localJoints, toWorld, clamp, lerp, BONES, mittNormal, padStop, gloveStop } from './rig.js';
 import { fwdOf } from './choreo.js';
-import { Human, NEAR_FADE } from './human.js';
+import { Human, NEAR_FADE, faceMotion, expressionSeed } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
 import { myStyle } from '../../data/coaches.js';
 import { Post } from './post.js';
@@ -195,13 +195,43 @@ function lathe(profile, seg = 14) {
   g.computeVertexNormals();
   return g;
 }
+// A single shared profile for the lightweight rig. The seam faces the
+// back. Closer rows at the eyes, cheekbones and nose replace separate
+// intersecting primitives and keep the silhouette continuous in profile.
+function lightHead() {
+  // height, horizontal radius, depth, forward offset, bridge projection
+  const rows = [
+    [-11, 0.01, 0.01, 5, 0], [-10.55, 3, 4, 4.4, 0],
+    [-9.4, 4.9, 6, 3.15, 0], [-7.5, 6.65, 7.65, 1.4, 0],
+    [-5.5, 7.34, 8.46, 1.06, 0], [-4, 7.63, 8.7, 0.68, 0.27],
+    [-3.22, 7.83, 8.93, 0.25, 1.85], [-2.46, 8, 9.28, 0, 2.92],
+    [-1.5, 8.31, 9.46, -0.13, 2.13], [-0.15, 8.71, 9.6, -0.28, 1.45],
+    [1.48, 8.8, 9.59, -0.46, 1.16], [2.94, 8.96, 10.1, -0.47, 0.5],
+    [4.2, 8.91, 10.19, -0.7, 0], [6.7, 8.4, 9.52, -0.85, 0],
+    [9, 7.24, 8, -0.89, 0], [10.7, 5.7, 6.4, -0.8, 0],
+    [12, 3.45, 3.94, -0.6, 0], [12.4, 0.01, 0.01, -0.6, 0],
+  ];
+  const segments = 36;
+  const g = lathe(rows.map(([y, r]) => [r, y]), segments).rotateY(Math.PI);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const [y, r, depth, centre, nose] = rows[i % rows.length];
+    const x = Math.abs(pos.getX(i)), z = pos.getZ(i) / r;
+    const socket = Math.exp(-((x - 3.4) ** 2 / 5 + (y - 1.5) ** 2 / 1.5));
+    const cheek = Math.exp(-((x - 4.6) ** 2 / 6 + (y + 1.2) ** 2 / 4));
+    const bridge = nose * Math.exp(-x * x / (y < -2 ? 2.8 : 1.8));
+    pos.setZ(i, centre + depth * z + Math.max(0, z) * (bridge + 0.69 * cheek - 0.46 * socket));
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const GEO = {};
 function geo(name) {
   if (GEO[name]) return GEO[name];
   let g;
   switch (name) {
-    case 'upperArm': g = lathe([[0.001, 0], [0.62, 0.02], [0.86, 0.12], [1, 0.38], [0.95, 0.62], [0.78, 0.9], [0.6, 0.99], [0.001, 1]]); break;
-    case 'foreArm': g = lathe([[0.001, 0], [0.75, 0.02], [1, 0.18], [0.92, 0.45], [0.7, 0.85], [0.6, 0.98], [0.001, 1]]); break;
+    case 'upperArm': g = lathe([[0.001, 0], [0.78, 0.02], [1.02, 0.12], [1.06, 0.36], [0.94, 0.63], [0.76, 0.88], [0.7, 0.99], [0.001, 1]]); break;
+    case 'foreArm': g = lathe([[0.001, 0], [0.79, 0.02], [1, 0.22], [0.95, 0.43], [0.72, 0.85], [0.6, 0.98], [0.001, 1]]); break;
     case 'thigh': g = lathe([[0.001, 0], [0.8, 0.02], [1, 0.12], [0.97, 0.45], [0.78, 0.85], [0.66, 0.98], [0.001, 1]]); break;
     case 'shin': g = lathe([[0.001, 0], [0.68, 0.02], [0.82, 0.12], [0.95, 0.3], [0.78, 0.6], [0.55, 0.92], [0.5, 0.99], [0.001, 1]]); break;
     case 'sleeve': g = lathe([[1, 0], [1.05, 0.5], [1.02, 1]], 14); break;
@@ -209,10 +239,20 @@ function geo(name) {
     // torso pieces: unit lathes; scaled elliptically per character
     case 'chest': g = lathe([[0.001, -0.02], [0.7, 0.0], [0.8, 0.25], [0.96, 0.55], [1, 0.76], [0.88, 0.93], [0.5, 1.02], [0.001, 1.03]], 18); break;
     case 'abdomen': g = lathe([[0.001, -0.02], [0.9, 0], [0.86, 0.4], [0.84, 0.75], [0.86, 1], [0.001, 1.02]], 18); break;
+    case 'lightHead': g = lightHead(); break;
     case 'sphere': g = new THREE.SphereGeometry(1, 20, 14); break;
     case 'sphereLo': g = new THREE.SphereGeometry(1, 10, 8); break;
-    case 'hairShort': g = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52); break;
-    case 'hairBack': g = new THREE.SphereGeometry(1, 20, 12, Math.PI * 0.15, Math.PI * 1.7, 0, Math.PI * 0.7); break;
+    case 'hairShort': {
+      g = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const front = Math.max(0, p.getZ(i));
+        p.setY(i, p.getY(i) + 0.48 * front ** 2 * (1 - p.getY(i)));
+      }
+      g.computeVertexNormals();
+      break;
+    }
+    case 'hairBack': g = new THREE.SphereGeometry(1, 20, 12, Math.PI * 0.79, Math.PI * 1.42, 0, Math.PI * 0.7); break;
     case 'helmet': g = new THREE.SphereGeometry(1, 26, 14, Math.PI * 0.79, Math.PI * 1.42, 0, Math.PI * 0.74); break; // open face (about 100°)
     case 'capVisor': g = new THREE.CylinderGeometry(1, 1, 0.12, 20, 1, false, -Math.PI * 0.45, Math.PI * 0.9); break;
     case 'cyl': g = new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0); break;
@@ -316,21 +356,20 @@ export class Person3D {
       head.add(mesh);
       return mesh;
     };
-    hadd('sphere', skin, 0, 1, -0.5, 9.4, 11, 10.3, true); // skull
-    hadd('sphere', skin, 0, -4.6, 2.6, 7.3, 6.2, 7.6); // jaw
-    hadd('sphere', skin, 9.1, 0, -0.8, 1.6, 3, 2.4); hadd('sphere', skin, -9.1, 0, -0.8, 1.6, 3, 2.4); // ears
+    hadd('lightHead', skin, 0, 0, 0, 1, 1, 1, true);
+    hadd('sphereLo', skin, 8.36, 0, -0.8, 1.6, 3, 2.4); hadd('sphereLo', skin, -8.36, 0, -0.8, 1.6, 3, 2.4); // ears
     if (!style.faceless) {
-      hadd('sphere', skin, 0, -0.6, 10.1, 1.3, 2.6, 1.9); // nose bridge
-      hadd('sphere', skin, 0, -2.6, 10.6, 1.9, 1.4, 1.5); // nose tip
-      hadd('sphereLo', white, 3.3, 1.5, 8.0, 1.25, 0.72, 0.8); hadd('sphereLo', white, -3.3, 1.5, 8.0, 1.25, 0.72, 0.8);
-      hadd('sphereLo', dark, 3.3, 1.5, 8.62, 0.52, 0.56, 0.3); hadd('sphereLo', dark, -3.3, 1.5, 8.62, 0.52, 0.56, 0.3);
-      hadd('sphereLo', skin, 3.3, 2.35, 8.25, 1.5, 0.5, 0.9); hadd('sphereLo', skin, -3.3, 2.35, 8.25, 1.5, 0.5, 0.9);
+      // Animate the existing pieces, with no skinned geometry on Performance.
+      this.expressionSeed = expressionSeed(style);
       const browM = style.hairStyle === 'bald' && !style.beard ? mat(shadeHex(style.skin, -0.35), { lambert: lam }) : hair;
-      const b1 = hadd('box', browM, 3.5, 3.5, 8.9, 3.2, 0.55, 1.0); b1.rotation.z = -0.1;
-      const b2 = hadd('box', browM, -3.5, 3.5, 8.9, 3.2, 0.55, 1.0); b2.rotation.z = 0.1;
-      hadd('box', lips, 0, -5.4, 9.25, 3.6, 0.75, 1.2); // mouth
-      // cheekbones
-      hadd('sphereLo', skin, 4.8, -1.2, 6.8, 2.6, 2.2, 2.4); hadd('sphereLo', skin, -4.8, -1.2, 6.8, 2.6, 2.2, 2.4);
+      this.eyes = [-1, 1].map(side => ({
+        side,
+        sclera: hadd('sphereLo', white, side * 3.3, 1.5, 8.13, 1.32, 0.59, 0.66),
+        iris: hadd('sphereLo', dark, side * 3.3, 1.5, 8.68, 0.52, 0.53, 0.31),
+        lid: hadd('sphereLo', skin, side * 3.3, 2.35, 8.21, 1.6, 0.54, 0.94),
+        brow: hadd('sphereLo', browM, side * 3.5, 3.21, 8.89, 1.98, 0.4, 0.43),
+      }));
+      this.mouth = hadd('sphereLo', lips, 0, -5.4, 9.46, 2.13, 0.37, 0.41);
     }
     if (style.headgear) {
       const hg = mat(style.headgear, { rough: 0.45, lambert: lam, side: THREE.DoubleSide });
@@ -412,7 +451,7 @@ export class Person3D {
     });
   }
 
-  update(J, root, fx = {}, pose) {
+  update(J, root, fx = {}, pose, time, sample) {
     const P = this.p;
     const b = this.style.build || 1;
     const up = norm3(sub3(J.neck, J.hip));
@@ -421,12 +460,12 @@ export class Person3D {
     // chest (shoulder axis) and abdomen (hip axis)
     const chestBase = lerp3(J.hip, J.neck, 0.4);
     const chestTop = add3(J.neck, mul3(up, -2));
-    placeEllipsoidBone(P.chest, chestBase, chestTop, sideSh, this.dims.sh * 0.98, this.dims.depth);
+    placeEllipsoidBone(P.chest, chestBase, chestTop, sideSh, this.dims.sh * 1.04, this.dims.depth);
     const sideHip = orth(norm3(sub3(J.lHip, J.rHip)), up);
     const abTop = lerp3(J.hip, J.neck, 0.5);
-    placeEllipsoidBone(P.abdomen, add3(J.hip, mul3(up, 4)), abTop, lerpDir(sideHip, sideSh, 0.5), 15.4 * b, 10.6 * b);
-    placeEllipsoidBone(P.pelvis, add3(J.hip, mul3(up, -9)), add3(J.hip, mul3(up, 8)), sideHip, 16 * b, 11.5 * b);
-    placeEllipsoidBone(P.waistband, add3(J.hip, mul3(up, 6)), add3(J.hip, mul3(up, 9)), sideHip, 15.2 * b, 11 * b);
+    placeEllipsoidBone(P.abdomen, add3(J.hip, mul3(up, 4)), abTop, lerpDir(sideHip, sideSh, 0.5), 17.25 * b, 12.0 * b);
+    placeEllipsoidBone(P.pelvis, add3(J.hip, mul3(up, -9)), add3(J.hip, mul3(up, 8)), sideHip, 18.5 * b, 13 * b);
+    placeEllipsoidBone(P.waistband, add3(J.hip, mul3(up, 6)), add3(J.hip, mul3(up, 9)), sideHip, 16.4 * b, 11.55 * b);
     if (P.stripeL) {
       const fb = cross3(sideHip, up);
       for (const [m, s] of [[P.stripeL, 1], [P.stripeR, -1]]) {
@@ -438,23 +477,38 @@ export class Person3D {
     }
     // neck & head
     setBone(P.neck, add3(J.neck, mul3(up, -3)), add3(J.neck, mul3(norm3(sub3(J.head, J.neck)), 9)), 5.2 * b, 5.6 * b);
-    const hUp = norm3(sub3(J.head, J.neck));
+    // Reduce the forward neck lean so the eyes stay level over the guard.
+    const hUp = norm3(lerp3(sub3(J.head, J.neck), [0, 12, 0], 0.4));
     const rf = [Math.sin(root.rot), 0, Math.cos(root.rot)];
     let hf = norm3(add3(mul3(rf, 0.75), mul3(fwdBody, 0.25)));
     hf = orth(hf, hUp);
     this.head.position.set(J.head[0], J.head[1], J.head[2]);
     setBasis(this.head, hf, hUp);
+    if (this.eyes && Number.isFinite(time)) {
+      const f = faceMotion(time, this.expressionSeed, sample?.active, sample?.exhalation);
+      const open = 1 - 0.99 * f.blink;
+      for (const eye of this.eyes) {
+        eye.sclera.scale.y = 0.59 * open;
+        eye.iris.scale.y = 0.53 * open;
+        eye.iris.position.x = eye.side * 3.3 + f.gaze * 5;
+        eye.lid.position.y = 2.35 - 0.8 * f.blink;
+        eye.brow.rotation.y = eye.side * 0.42;
+        eye.brow.rotation.z = eye.side * f.focus * 0.55;
+        eye.brow.position.y = 3.3 - f.focus;
+      }
+      this.mouth.scale.y = 0.37 + f.exhale * 1.5;
+    }
     // shoulders
     for (const s of ['l', 'r']) {
       const sh = J[s + 'Sh'];
       const d = P[s + 'Delt'];
-      d.position.set(sh[0], sh[1] - 1, sh[2]);
-      d.scale.set(6.6 * b, 6.4 * b, 6.6 * b);
-      setBone(P[s + 'Up'], sh, J[s + 'El'], 5.6 * b);
+      d.position.set(sh[0], sh[1] - 2.45, sh[2]);
+      d.scale.set(6.8 * b, 7.6 * b, 6.8 * b);
+      setBone(P[s + 'Up'], sh, J[s + 'El'], 5.95 * b);
       const el = J[s + 'El'];
       P[s + 'Elbow'].position.set(el[0], el[1], el[2]);
-      P[s + 'Elbow'].scale.setScalar(3.6);
-      setBone(P[s + 'Fore'], el, J[s + 'Hand'], 4.8);
+      P[s + 'Elbow'].scale.setScalar(4.24 * b);
+      setBone(P[s + 'Fore'], el, J[s + 'Hand'], 5.21 * b);
       if (P[s + 'Sleeve']) setBone(P[s + 'Sleeve'], sh, lerp3(sh, el, 0.5), 6.4 * b);
       // legs
       const hp = J[s + 'Hip'], kn = J[s + 'Kn'], an = J[s + 'Ank'];
@@ -940,10 +994,10 @@ export class Stage3D {
   hidePerson(id) { if (this.people[id]) this.people[id].setVisible(false); }
 
   // pose a person from RAW (unmirrored) joints; the mirror is applied by the figure itself
-  _drive(p, J, root, fx, pose, mirror, look) {
-    if (p instanceof Human) { p.update(J, root, fx || {}, pose || {}, { mirror, look }); return; }
-    if (mirror) p.update(mirrorJ(J), { ...root, x: -root.x, rot: -root.rot }, fx || {});
-    else p.update(J, root, fx || {});
+  _drive(p, J, root, fx, pose, mirror, look, time, sample) {
+    if (p instanceof Human) { p.update(J, root, fx || {}, pose || {}, { mirror, look, time, sample }); return; }
+    if (mirror) p.update(mirrorJ(J), { ...root, x: -root.x, rot: -root.rot }, fx || {}, pose, time, sample);
+    else p.update(J, root, fx || {}, pose, time, sample);
   }
 
   resize(w, h) {
@@ -1049,7 +1103,7 @@ export class Stage3D {
       me.setHeadVisible(false);
       if (me.nearFade) me.nearFade();
       if (this.myArms) this.myArms.group.visible = false;
-      this._drive(me, mJ, ms.root, {}, ms.pose, mirror, rawC.head);
+      this._drive(me, mJ, ms.root, {}, ms.pose, mirror, rawC.head, t, ms);
       const H = me.frames.head;
       const back = o.camBack ?? 5;
       let eye = [0, 1, 2].map((i) => H.o[i] + H.Y[i] * 1.3 + H.Z[i] * (7.5 - back));
@@ -1063,7 +1117,7 @@ export class Stage3D {
       let up = [H.Y[0] * 0.2, 0.8 + H.Y[1] * 0.2, H.Y[2] * 0.2];
       const eyeRaw = eye.slice();
       if (mirror) { eye = [-eye[0], eye[1], eye[2]]; tgt = [-tgt[0], tgt[1], tgt[2]]; up = [-up[0], up[1], up[2]]; cJ = mirrorJ(cJ); }
-      this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, eyeRaw);
+      this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, eyeRaw, t, cs);
       this.camera.fov = o.fov || (aspect < 0.8 ? 82 : aspect < 1.3 ? 74 : 66);
       this.camera.aspect = aspect;
       this.camera.near = 2.5;
@@ -1096,7 +1150,7 @@ export class Stage3D {
     if (mirror) {
       cJ = mirrorJ(cJ); pos = [-pos[0], pos[1], pos[2]]; look = [-look[0], look[1], look[2]];
     }
-    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, [h[0], h[1], h[2]]);
+    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, [h[0], h[1], h[2]], t, cs);
     const fovV = aspect < 0.8 ? 74 : aspect < 1.3 ? 64 : 56;
     this.camera.fov = o.fov || fovV;
     this.camera.aspect = aspect;
@@ -1138,8 +1192,8 @@ export class Stage3D {
       cJ = mirrorJ(cJ); mJ = mirrorJ(mJ);
       camPos = [-camPos[0], camPos[1], camPos[2]]; look = [-look[0], look[1], look[2]];
     }
-    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head);
-    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head);
+    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head, t, cs);
+    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head, t, ms);
     const aspect = this.w / this.h;
     // fit ~340 cm wide and ~215 cm tall
     const halfH = Math.max(108, (340 / aspect) / 2);
@@ -1192,8 +1246,8 @@ export class Stage3D {
       cJ = mirrorJ(cJ); mJ = mirrorJ(mJ);
       camPos = [-camPos[0], camPos[1], camPos[2]]; look = [-look[0], look[1], look[2]];
     }
-    if (op > 0.02) this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head);
-    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head);
+    if (op > 0.02) this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head, t, cs);
+    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head, t, ms);
     const aspect = this.w / this.h;
     const d3 = Math.hypot(dist, camY - lookY);
     const halfH = Math.max((o.fitH || 220) / 2, (o.fitW || 260) / aspect / 2);
@@ -1243,8 +1297,8 @@ export class Stage3D {
       cJ = mirrorJ(cJ); mJ = mirrorJ(mJ);
       camPos = [-camPos[0], camPos[1], camPos[2]]; lk = [-lk[0], lk[1], lk[2]];
     }
-    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head);
-    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head);
+    this._drive(coach, rawC, cs.root, cs.fx, cs.pose, mirror, rawM.head, t, cs);
+    this._drive(me, rawM, ms.root, {}, ms.pose, mirror, rawC.head, t, ms);
     const aspect = this.w / this.h;
     this.camera.fov = o.fov || (aspect < 0.8 ? 78 : aspect < 1.3 ? 68 : 58);
     this.camera.aspect = aspect;

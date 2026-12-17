@@ -41,7 +41,9 @@ export function shapeWeights(style, fp) {
   pm('neck-scale-horiz', 0.3 + j(0.15));
   pm('measure-neck-circ', 0.25 + j(0.1));
   pm('stomach-tone', coach ? 0 : 0.4);
-  pm('measure-upperarm-circ', 0.15 + j(0.15));
+  pm('measure-upperarm-circ', (coach ? 0.18 : 0.34) + j(0.12));
+  pm('measure-calf-circ', coach ? 0.06 : 0.18);
+  pm('measure-thigh-circ', coach ? 0.05 : 0.14);
   pm('measure-waist-circ', -0.2 + (b - 1) * 2 + j(0.1));
   // face: CORNER's face parameters drive the matching targets, then a seeded mix makes it unique
   if (fp) {
@@ -80,7 +82,7 @@ export function shapeWeights(style, fp) {
   // a man's skull: brow ridge forward, squarer jaw angle
   w['eyebrows-trans-forward'] = (w['eyebrows-trans-forward'] || 0) + 0.35 + j(0.1);
   pm('chin-bones', 0.25);
-  pm('chin-width', 0.12);
+  pm('chin-width', 0.24);
   if (older) { w['head-age-incr'] = 0.5 + r() * 0.3; pm('neck-double', 0.2); }
   else if (coach) w['head-age-incr'] = 0.25 + r() * 0.2;
   else w['head-age-decr'] = 0.1 + r() * 0.2;
@@ -596,6 +598,52 @@ export function buildMH(style, ctx) {
   const nV = S.nV;
   const pos = S.pos, Wt = S.attrs[0], Mk = S.attrs[1];
   const idxAll = quadsToTris(S.quads, pos);
+  // Sculpt in bind space once. Follow the long axis of each limb rather
+  // than world height, and leave the wrist, elbow and knee joints intact.
+  const bell = (x, centre, width) => Math.exp(-(((x - centre) / width) ** 2));
+  const contours = new Float32Array(nV);
+  const muscles = [];
+  for (const side of ['l', 'r']) {
+    for (const [bone, from, to] of [['Upper', 'Sh', 'El'], ['Fore', 'El', 'Hand'], ['Thigh', 'Hip', 'Kn'], ['Shin', 'Kn', 'Ank']]) {
+      const a = TJ[side + from], d = V.sub(TJ[side + to], a);
+      muscles.push({ bone, a, d, inv: 1 / V.dot(d, d), index: BONE_LIST.indexOf(side + bone) });
+    }
+  }
+  for (let v = 0; v < nV; v++) {
+    const i = 3 * v;
+    for (const { bone, a, d, inv, index } of muscles) {
+      const weight = Wt[v * 19 + index];
+      if (!(weight > 0.025)) continue;
+      const x = pos[i] - a[0], y = pos[i + 1] - a[1], z = pos[i + 2] - a[2];
+      const t = (x * d[0] + y * d[1] + z * d[2]) * inv;
+      if (t < -0.14 || t > 0.96) continue;
+      const rx = x - d[0] * t, ry = y - d[1] * t, rz = z - d[2] * t;
+      const rad = Math.sqrt(rx * rx + ry * ry + rz * rz);
+      if (rad < 1) continue;
+      const front = rz / rad, outward = Math.sign(a[0]) * rx / rad;
+      let relief = 0, shade = 0;
+      if (bone === 'Upper') {
+        // Rounded deltoid, biceps belly and a longer triceps on the back.
+        const cap = bell(t, 0.13, 0.19) * (0.75 + 0.4 * outward);
+        const flexor = bell(t, 0.56, 0.21) * Math.max(0, front);
+        const extensor = bell(t, 0.46, 0.28) * Math.max(0, -front);
+        relief = 1.05 * cap + 1.18 * flexor + 0.9 * extensor;
+        shade = 0.13 * bell(t, 0.345, 0.07) + 0.1 * bell(front, 0.1, 0.21) * bell(t, 0.59, 0.25);
+      } else if (bone === 'Fore') {
+        relief = 0.67 * bell(t, 0.24, 0.23) * (0.8 + 0.45 * outward);
+        shade = 0.08 * bell(t, 0.37, 0.28) * bell(front, 0.3, 0.19);
+      } else if (bone === 'Thigh') {
+        relief = (0.57 + 0.32 * front) * bell(t, 0.53, 0.28) + 0.42 * bell(t, 0.78, 0.13) * Math.max(0, -outward);
+        shade = 0.08 * bell(t, 0.9, 0.09);
+      } else {
+        relief = 0.92 * bell(t, 0.33 + outward * 0.055, 0.21) * (0.62 - 0.48 * front);
+        shade = 0.1 * bell(t, 0.39, 0.22) * bell(front, -0.25, 0.25);
+      }
+      const k = weight * relief / rad;
+      pos[i] += k * rx; pos[i + 1] += k * ry; pos[i + 2] += k * rz;
+      contours[v] += weight * (0.038 * relief - shade);
+    }
+  }
   const nrm = vertexNormals(pos, idxAll, nV);
   const nb = neighbours(idxAll, nV);
   tick('smooth');
@@ -616,6 +664,8 @@ export function buildMH(style, ctx) {
   const browC = scl3(mix3(skinC, hairC, 0.9), 0.85);
   const col = new Float32Array(nV * 3);
   const hairMask = new Float32Array(nV);
+  // Per-vertex eyelid travel and brow tension, packed in signed bytes.
+  const expression = new Int8Array(nV * 2);
   const hs = style.hairStyle || 'short';
   const beard = !!style.beard;
   // landmarks for the beard line, in the head frame: the mouth (from the lip mask) and the base of the nose
@@ -645,19 +695,39 @@ export function buildMH(style, ctx) {
       const flush = Math.exp(-((ax - 3.6) ** 2 / 3.2 + (q[1] + 1.4) ** 2 / 3.0)) * sstep(4, 7, q[2]) + Math.exp(-(ax * ax / 1.2 + (q[1] + 2.2) ** 2 / 2.2)) * sstep(8, 11, q[2]);
       c = mix3(c, [c[0] * 1.08, c[1] * 0.9, c[2] * 0.88], flush * (0.6 - darkSkin * 0.35));
       c = mix3(c, [c[0] * 1.05, c[1] * 0.93, c[2] * 0.92], Mk[v * 5 + 4] * 0.5);
+      // Deepen the sockets, temples and underside of each cheekbone.
+      const ex = ax - Math.abs(eyeC[0]), dy = q[1] - 1.25;
+      const face = sstep(3.4, 6.3, q[2]);
+      const socket = bell(ex, 0, 2.05) * bell(dy, 0.15, 1.27);
+      const cheek = bell(ex, 1.25, 1.8) * bell(dy, -2.15, 1.06);
+      const hollow = bell(ex, 1.45, 1.9) * bell(dy, -3.98, 1.55);
+      const crease = bell(ex, 0.25, 1.45) * bell(dy, -1.03 + ex * 0.09, 0.19);
+      c = scl3(c, 1 + face * (-0.28 * socket + 0.13 * cheek - 0.12 * hollow - 0.13 * crease));
+      c = mix3(c, [c[0] * 1.09, c[1] * 0.86, c[2] * 0.79], face * (0.64 * cheek + 0.38 * socket));
+      // The upper and lower lids converge just below the eye centre.
+      // Fall off over the surrounding skin so the crease follows the lid.
+      const mid = dy + 0.24 - 0.065 * ex;
+      const lid = sstep(1.8, 0.86, Math.abs(ex)) * sstep(7.05, 8.14, q[2]);
+      const travel = -Math.sign(mid) * Math.min(0.62, Math.abs(mid) * 1.05) * sstep(1.36, 0.62, Math.abs(mid)) * lid;
+      expression[2 * v] = Math.round(127 * travel);
+      expression[2 * v + 1] = Math.round(127 * face * bell(ex, -0.64, 1.76) * bell(dy, 1.58, 0.92));
+      const lash = lid * bell(dy, 0.18 - 0.13 * ex * ex, 0.085);
+      c = scl3(c, 1 - 0.61 * lash);
       // lips
       const lm = sstep(0.32, 0.62, Mk[v * 5]);
       c = mix3(c, lipC, lm);
-      // brows: short strands over a soft band
+      // Shade the inner lip and the soft groove between nose and mouth.
+      c = scl3(c, 1 - 0.26 * lm * bell(q[1], LM.lipTop - 0.45, 0.14)
+        - 0.13 * face * bell(ax, 0, 0.33) * bell(q[1], LM.lipTop + 0.41, 0.54));
       // brows: an arch above each eye, thick at the head, tapering to the tail
       const ey = eyeC[1] - HO[1];
       const bt = clamp01((ax - 0.9) / 4.4);
-      const bcY = ey + 1.75 + 0.45 * Math.sin(Math.PI * Math.min(1, bt * 1.3)) - 0.35 * bt * bt;
-      const bh = 0.5 * (1 - 0.55 * bt);
+      const bcY = ey + 1.19 + 0.73 * Math.sin(Math.PI * bt * 0.86) - 0.27 * bt * bt;
+      const bh = 0.46 * (1 - 0.51 * bt);
       const bm = sstep(bh + 0.15, bh - 0.12, Math.abs(q[1] - bcY)) * sstep(0.7, 1.2, ax) * sstep(5.8, 5.0, ax) * sstep(3, 6, q[2]);
       if (bm > 0) {
         const strand = sstep(0.35, 0.7, noise3(q[0] * 6, q[1] * 1.4, q[2] * 6));
-        c = mix3(c, browC, bm * (0.55 + 0.45 * strand));
+        c = mix3(c, browC, bm * (0.89 + 0.11 * strand));
         hairMask[v] = Math.max(hairMask[v], bm * 0.8);
       }
       // stubble / beard: the cheek line runs from the sideburn down to the corner of the mouth,
@@ -667,26 +737,33 @@ export function buildMH(style, ctx) {
       const side = sstep(0.3, -0.3, q[1] - yCheek);
       const stache = sstep(LM.mouthW + 0.4, LM.mouthW - 0.2, ax) * sstep(LM.lipTop - 0.1, LM.lipTop + 0.25, q[1]) * sstep(LM.noseBot - 0.05, LM.noseBot - 0.45, q[1]);
       const jawZone = Math.max(side, stache) * sstep(-0.8, 1.2, q[2]) * (1 - lm) * (1 - sstep(0.3, 0.6, Mk[v * 5 + 2]) * sstep(LM.noseBot - 0.4, LM.noseBot, q[1]));
-      const beardA = jawZone * (beard ? 0.94 : 0.2 * (1 - darkSkin * 0.6));
+      const beardA = jawZone * (beard ? 0.99 : 0.33 * (1 - darkSkin * 0.5));
       if (beardA > 0.01) {
         // fairly even cover with some patchiness; fine grain is the hair relief in the shader
         const dots = 0.86 + 0.08 * noise3(q[0] * 1.3, q[1] * 1.3, q[2] * 1.3) + 0.08 * noise3(q[0] * 3.1 + 7, q[1] * 3.1, q[2] * 3.1);
         c = mix3(c, scl3(mix3(skinC, hairC, 0.88), 0.62), beardA * dots);
         if (beard) hairMask[v] = Math.max(hairMask[v], beardA * 0.9);
       }
+      if (beardA > 0) hairMask[v] = Math.max(hairMask[v], beardA * 0.78);
       // eyelids slightly darker, inner corners pinker
       c = mix3(c, scl3(c, 0.88), sstep(0.3, 0.8, Mk[v * 5 + 3]) * 0.5);
       // scalp
       const hy = hairlineY(q[0], q[2]);
       const scalp = sstep(hy - 0.4, hy + 0.5, q[1]) * sstep(-9, -4, q[1] + q[2] * 0.15);
       if (hs !== 'bald' && scalp > 0.01) {
-        const hc = hs === 'buzz' || (hs === 'short' && !style.headgear && q[1] < 3.6) ? mix3(skinC, hairC, hs === 'buzz' ? 0.75 : 0.86) : hairC;
+        const fade = 0.64 + 0.36 * sstep(-0.5, 4.2, q[1] - 0.25 * noise3(...q));
+        const hc = hs === 'buzz' ? mix3(skinC, hairC, 0.75) :
+          hs === 'short' && !style.headgear ? mix3(skinC, hairC, fade) : hairC;
         const grain = 0.82 + 0.3 * noise3(q[0] * 4, q[1] * 4, q[2] * 4);
         c = mix3(c, scl3(hc, grain), scalp * (hs === 'buzz' ? 0.85 : 1));
         hairMask[v] = Math.max(hairMask[v], scalp);
       }
     }
-    // body: nipples, navel shading, knuckle/elbow/knee redness
+    if (hw < 0.5) {
+      const tone = contours[v];
+      const warm = bell(p[1], TJ.lKn[1], 4.5) + bell(p[1], TJ.lEl[1], 3.4) * sstep(22, 30, Math.abs(p[0]));
+      c = [c[0] * (1 + tone + 0.09 * warm), c[1] * (1 + tone - 0.07 * warm), c[2] * (1 + tone - 0.1 * warm)];
+    }
     col[v * 3] = c[0]; col[v * 3 + 1] = c[1]; col[v * 3 + 2] = c[2];
   }
   const ao = cavityAO(pos, nrm, nb);
@@ -704,6 +781,16 @@ export function buildMH(style, ctx) {
   const fabric = (p, base, k = 0.06) => scl3(base, 1 + (noise3(p[0] * 0.7, p[1] * 0.7, p[2] * 0.7) - 0.5) * k);
   const kit = {};
   const covered = { shorts: null, top: null, boots: null };
+  // Bake loose folds into the existing garment shell, including the inner
+  // rim. Only the roomy parts move out from the original surface.
+  const fold = (sh, amount) => {
+    for (let v = 0; v < sh.nBase; v++) {
+      const i = v * 3;
+      const lift = amount(Math.abs(sh.pos[i]), sh.pos[i + 1], sh.pos[i + 2], sh.g[v]);
+      for (let k = i; k < i + 3; k++) sh.pos[k] += sh.nrm[k] * lift;
+    }
+    sh.nrm = vertexNormals(sh.pos, sh.idx, sh.n);
+  };
   // shorts (or long trousers): waistband just under the navel, hem mid-thigh
   {
     const yTop = TJ.hip[1] + 13.5;
@@ -725,20 +812,22 @@ export function buildMH(style, ctx) {
         : 1.3 + 1.3 * sstep(BONES.thigh * 0.5 - 8, -1, -gv + 0) * sstep(TJ.hip[1] - 4, TJ.hip[1] - 14, p[1]) + 0.5 * sstep(2.5, 0, gv)),
       smooth: 14, minOff: 0.9, hem: 0.9, edgeDist: (q) => q[1] < yTop - 3,
     });
+    fold(sh, (x, y, z, edge) => {
+      const down = yTop - y;
+      const across = x + z * 0.33;
+      const pleat = Math.sin(across * 1.24 + 0.17 * down + Math.sin(0.31 * x + 0.23 * down));
+      const crease = Math.sin(down * 1.45 - 0.54 * x + 0.34 * z);
+      return sstep(5, 9, down) * sstep(0, 2, edge) *
+        (0.34 + 0.31 * pleat + 0.26 * crease * bell(down, 14, 8));
+    });
     const base = lin(style.shorts || '#202020'), trim = lin(style.trim || '#f2f2f2');
     const c = new Float32Array(sh.n * 3);
     for (let v = 0; v < sh.n; v++) {
       const p = [sh.pos[v * 3], sh.pos[v * 3 + 1], sh.pos[v * 3 + 2]];
       let cc = fabric(p, base, 0.05);
       const gv = sh.g[v];
-      // waistband (top 5 cm) and a thin trim at the leg hem
-      if (p[1] > yTop - 5.2) {
-        cc = scl3(base, 0.8);
-        // competition trunks: a wide elastic waistband with two stripes round it
-        if (p[1] < yTop - 4.4 || (!long && p[1] > yTop - 2.3 && p[1] < yTop - 1.6)) cc = trim;
-      }
-      // side panel down the outside of each leg
-      if (!long && Math.abs(p[2] - TJ.hip[2] + 1) < 1.9 && p[1] < yTop - 5.2) cc = mix3(cc, trim, Math.abs(p[2] - TJ.hip[2] + 1) < 1.5 ? 0.9 : 0.45);
+      // Fine waistband and side piping are evaluated in rest space by
+      // the binding shader, so both lines stay continuous over triangles.
       if (long) {
         // joggers: ribbed cuffs at the ankles; track pants carry a stripe down the outside of each leg
         if (gv < 3.2 && p[1] < 40) cc = scl3(cc, 0.78 + 0.08 * Math.sin(Math.atan2(p[2], p[0]) * 60));
@@ -747,7 +836,7 @@ export function buildMH(style, ctx) {
       }
       c[v * 3] = cc[0]; c[v * 3 + 1] = cc[1]; c[v * 3 + 2] = cc[2];
     }
-    kit.shorts = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, band: sh.edge, ...skinTop4(sh.Wt, sh.n) };
+    kit.shorts = { waist: long ? null : yTop, pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, band: sh.edge, ...skinTop4(sh.Wt, sh.n) };
     covered.shorts = g;
   }
   // top: vest by default, t-shirt with sleeves; tucked under the waistband
@@ -788,6 +877,11 @@ export function buildMH(style, ctx) {
     }
     // a t-shirt is cut loose: it drapes off the chest over the stomach and the sleeves stand off the arm
     const sh = shell(body, g, { off: (p, gv) => (sleeves ? 0.75 + 0.9 * sstep(TJ.hip[1] + 34, TJ.hip[1] + 14, p[1]) + 1.4 * sstep(TJ.hip[1] + 16, TJ.hip[1] + 8, p[1]) + 0.5 * arm0(p) : 0.32) + 0.15 * sstep(1.5, 0, gv), smooth: sleeves ? 14 : 10, minOff: 0.22, hem: 0.5, edgeDist: (q) => q[1] > TJ.hip[1] + 12 });
+    fold(sh, (x, y, z, edge) => {
+      const up = y - TJ.hip[1] - 13;
+      const crease = Math.sin(up * 1.55 + x * 0.55 + 0.9 * Math.sin(0.57 * x) + 0.3 * z);
+      return (0.24 + 0.22 * crease) * bell(up, 6, 6) * sstep(0, 2.4, edge) * sstep(25, 14, x);
+    });
     const base = lin(style.top), topTrim = lin(style.trim || '#f2f2f2');
     const c = new Float32Array(sh.n * 3);
     for (let v = 0; v < sh.n; v++) {
@@ -821,14 +915,14 @@ export function buildMH(style, ctx) {
       // short: the sides and back are clipped close (painted), the hair itself sits on top
       if (!curly) g[v] = Math.min(g[v], (q[1] - 3.2 + Math.max(0, -q[2] - 2) * 0.35) * 1.5);
     }
-    const th = curly ? 1.5 : 1.0;
+    const th = curly ? 1.7 : 1.36;
     const sh = shell(body, g, {
       off: (p, gv) => {
         const q = hl(p);
         // short back and sides: close on the sides and nape, fuller on top, clumped
         const top = curly ? 1 : 0.5 + 0.5 * sstep(4, 8, q[1]);
         const f = curly ? 2.2 : 0.9;
-        const nz = curly ? 0.35 + 1.3 * sstep(0.25, 0.75, noise3(q[0] * f, q[1] * f, q[2] * f)) : 0.8 + 0.4 * noise3(q[0] * f, q[1] * f, q[2] * f);
+        const nz = curly ? 0.35 + 1.3 * sstep(0.25, 0.75, noise3(q[0] * f, q[1] * f, q[2] * f)) : 0.73 + 0.49 * noise3(q[0] * f + q[1] * 0.38, q[1] * f, q[2] * f) + 0.36 * sstep(1, 7, q[2]);
         return th * top * sstep(-0.1, curly ? 1.6 : 2.4, gv) * nz + 0.04;
       },
       smooth: curly ? 1 : 3, minOff: 0.05, hem: 0.1,
@@ -837,7 +931,8 @@ export function buildMH(style, ctx) {
     for (let v = 0; v < sh.n; v++) {
       const q = hl([sh.pos[v * 3], sh.pos[v * 3 + 1], sh.pos[v * 3 + 2]]);
       const grain = 0.75 + 0.4 * noise3(q[0] * 5, q[1] * 1.2, q[2] * 5) + (curly ? 0.25 * (noise3(q[0] * 3, q[1] * 3, q[2] * 3) - 0.5) : 0);
-      const cc = scl3(hairC, grain);
+      const sweep = noise3(2.2 * q[0] + q[1], 1.1 * q[1], q[2] * 0.78);
+      const cc = scl3(hairC, grain * (0.67 + 0.87 * sweep));
       c[v * 3] = cc[0]; c[v * 3 + 1] = cc[1]; c[v * 3 + 2] = cc[2];
     }
     kit.hair = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, ...skinTop4(sh.Wt, sh.n) };
@@ -988,7 +1083,7 @@ export function buildMH(style, ctx) {
   const out = {};
   out.body = mk(bodyTri);
   const rig = mouthRig();
-  out.head = { ...mk(headTri), hair: hairMask, local: false, jaw: rig.jaw, lips: rig.lips };
+  out.head = { ...mk(headTri), hair: hairMask, expression, local: false, jaw: rig.jaw, lips: rig.lips };
   out.mouth = rig.parts;
   out.body.jaw = rig.jaw;
   // The mouth. Speech shapes are offsets at full strength, scaled by the speech track every frame:

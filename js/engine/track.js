@@ -195,6 +195,7 @@ export class Track {
     for (const k in base) if (Array.isArray(base[k])) pose[k] = base[k].slice();
     // rhythm: a light bounce through the knees
     pose.hip = [pose.hip[0], pose.hip[1] + this.bounceAt(t), pose.hip[2]];
+    let exhalation = 0;
     // idle life: weight shift, head movement, the lead hand pawing, breathing
     if (this.sway > 0) {
       const s = this.sway, tt = t + this.phase * 3.1;
@@ -204,7 +205,10 @@ export class Track {
       pose.yaw += 0.035 * s * sn(0.39, 0.7);
       if (pose.lh) pose.lh = [pose.lh[0] + 0.6 * s * sn(0.83, 2.2), pose.lh[1] + 1.0 * s * sn(0.83, 0.5), pose.lh[2] + 2.0 * s * sn(0.61, 1.3)];
       if (pose.rh) pose.rh = [pose.rh[0], pose.rh[1] + 0.6 * s * sn(0.71, 1.7), pose.rh[2] + 0.8 * s * sn(0.53, 0.2)];
-      const breath = 0.45 * s * sn(0.26, 0.9);
+      const phase = tt * TAU * 0.26 + 0.9;
+      const breath = 0.45 * s * Math.sin(phase);
+      // Air leaves as the shoulders descend. Keep this out of the scored pose.
+      exhalation = Math.max(0, -Math.cos(phase));
       pose.lSh = (pose.lSh || 0) + breath; pose.rSh = (pose.rSh || 0) + breath;
       const R = this.rhythm;
       if (R && R.weave) {
@@ -299,7 +303,7 @@ export class Track {
     if (root.stepU >= 0) this._plantFeet(pose, t, root);
     const fx = {};
     for (const f of this.fx) if (t >= f.t0 && t <= f.t1) fx[f.key] = f.value;
-    return { pose, root, fx, active };
+    return { pose, root, fx, active, exhalation };
   }
 
   // Feet stay where they are on the floor until it is their turn to step.

@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { Track } from '../js/engine/track.js';
+import { myStyle } from '../data/coaches.js';
+import { parseBase } from '../js/engine/mhbase.js';
+import { boneFrames, buildHumanData, expressionSeed, faceMotion, gloveData, mittData, toGeometry } from '../js/engine/human.js';
+
+test('expressions replay by scene time, eyes stay open at contact and effort recovers', () => {
+  const t = 2.92;
+  const idle = faceMotion(t, 0);
+  assert.equal(idle.blink, 1);
+  assert.equal(faceMotion(t + 0.14, 0).blink, 0);
+  const attack = [{ tag: 'punch', t0: t - 0.13, rise: 0.13 }];
+  const contact = faceMotion(t, 0, attack);
+  assert.equal(contact.blink, 0);
+  assert.equal(contact.gaze, 0);
+  assert.ok(contact.focus > idle.focus && contact.exhale > idle.exhale);
+  assert.deepEqual(faceMotion(t + 0.2, 0, attack), faceMotion(t + 0.2, 0));
+  assert.deepEqual(faceMotion(t, 0), idle);
+  assert.deepEqual(faceMotion(t, 0, [{ ...attack[0], tag: 'attack' }]), contact);
+  assert.notEqual(expressionSeed({ seed: 'one' }), expressionSeed({ seed: 'two' }));
+  for (const seed of [0, 0.5, 0.99]) {
+    for (let i = -100; i < 1300; i++) {
+      const f = faceMotion(i / 100, seed, attack);
+      assert.ok(f.blink >= 0 && f.blink <= 1 && f.exhale >= 0 && f.exhale < 0.21);
+    }
+  }
+});
+
+test('the exhale follows the falling shoulders and stays outside the skeleton pose', () => {
+  const base = { hip: [0, 95, 0], head: [0, 161, 0], yaw: 0 };
+  const root = { x: 0, z: 0, rot: 0 };
+  const track = new Track(base, root, { bounce: 0 });
+  const t = (Math.PI - 0.9) / (2 * Math.PI * 0.26);
+  const out = track.poseAt(t);
+  assert.ok(track.poseAt(t - 0.1).pose.lSh > track.poseAt(t + 0.1).pose.lSh);
+  assert.equal(out.exhalation, 1);
+  assert.equal('exhalation' in out.pose, false);
+  const still = new Track(base, root, { sway: 0 }).poseAt(t);
+  assert.equal(still.exhalation, 0);
+  const face = f => faceMotion(t, 0, f.active, f.exhalation);
+  assert.ok(face(out).exhale > face(still).exhale);
+});
+
+function checkMesh(mesh) {
+  const count = mesh.pos.length / 3;
+  assert.ok(count > 0 && mesh.idx.length > 0);
+  for (const key of ['pos', 'nrm', 'col']) {
+    assert.equal(mesh[key].length, count * 3);
+    assert.ok(mesh[key].every(Number.isFinite), key);
+  }
+  assert.equal(mesh.idx.length % 3, 0);
+  assert.ok(mesh.idx.every(i => i >= 0 && i < count));
+  if (mesh.sw) {
+    assert.equal(mesh.sw.length, count * 4);
+    assert.ok(mesh.sw.every(Number.isFinite));
+  }
+  return mesh.idx.length / 3;
+}
+
+test('offline boxer has valid bind geometry and signed, localised eyelid weights', () => {
+  const asset = new URL('../assets/mh/human.b64.txt', import.meta.url);
+  parseBase(Buffer.from(readFileSync(asset, 'utf8'), 'base64'));
+  const data = buildHumanData(myStyle());
+  assert.ok(data.mh);
+  for (const part of ['head', 'body', 'top', 'shorts', 'boots']) checkMesh(data[part]);
+  assert.ok(data.shorts.waist > 90 && data.shorts.waist < 120);
+  const g = toGeometry(data.head, true);
+  const mask = g.getAttribute('expression');
+  assert.equal(mask.count, g.getAttribute('position').count);
+  assert.equal(mask.itemSize, 2);
+  assert.ok(mask.normalized && mask.array instanceof Int8Array);
+  const { J, roll } = data.bind;
+  const head = boneFrames(J, { lRoll: roll, rRoll: roll }).head;
+  const eye = head.o.map((v, i) => v + head.Y[i] * data.eye.y + head.Z[i] * data.eye.z);
+  const signs = new Set();
+  for (let i = 0; i < mask.count; i++) {
+    const travel = mask.getX(i);
+    if (!travel) continue;
+    signs.add(Math.sign(travel));
+    const y = data.head.pos[3 * i + 1];
+    assert.ok(Math.abs(y - eye[1]) < 1.8 && Math.abs(travel) < 0.65);
+    assert.ok(data.head.pos[3 * i + 2] >= eye[2] - 0.01);
+  }
+  assert.equal(signs.size, 2);
+  g.dispose();
+});
+
+test('the default glove and both parts of the focus mitt fit the detailed geometry budget', () => {
+  const color = '#28447f';
+  const glove = gloveData(color, 'l');
+  const mitt = mittData(color);
+  const g = checkMesh(glove), m = checkMesh(mitt.body) + checkMesh(mitt.face);
+  assert.ok(g < 80000, `glove uses ${g} triangles`);
+  assert.ok(m < 48000, `mitt uses ${m} triangles`);
+});

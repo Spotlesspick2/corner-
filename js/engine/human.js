@@ -1200,7 +1200,7 @@ export function gloveData(color, side, model = 'comp') {
     c = mix3(c, trimC, ins(1.0 - dE, 0.1));
     c = scl3(c, 1 - 0.25 * line(dE - 1.15, 0.12));
     return c;
-  }, 3, 0.1, (x, y, z) => {
+  }, 2, 0.1, (x, y, z) => {
     // the lettering and marks: on the back of the hand, and the strap tab or cuff badge
     const zl = z - czAt(y);
     if (z > fz + 1.0 && Math.abs(x) < 5.2 && y > wY - 1.4 && y < eY + 4.2 * eS) return true;
@@ -1238,11 +1238,11 @@ export function mittData(color) {
     pad -= 0.55 * (1 - sstep(-1.6, 0.2, inner)) * sstep(0, 2, zw);
     return smin(pad, fp(x, y, z), 1.4);
   };
-  let m = mesh(f, [-11.5, -15.5, -12], [11.5, 14, 8], 0.26);
+  let m = mesh(f, [-11.5, -15.5, -12], [11.5, 14, 8], 0.36);
   // finer along the piping so the gold line stays clean
   const nearPipe = (x, y, z) => warpZ(x, y, z) > T - 0.6 && Math.abs(ellD(x, y, A + 0.2, Bv + 0.2)) < 1.1;
   m = refine(m, f, nearPipe);
-  m = refine(m, f, (x, y, z) => warpZ(x, y, z) > T && Math.abs(ellD(x, y, A + 0.2, Bv + 0.2)) < 0.7);
+
   const black = lin(color), gold = lin('#c9a45c'), white = lin('#e9e3d7');
   const faceOf = (p) => {
     const zw = warpZ(p[0], p[1], p[2]);
@@ -1265,7 +1265,10 @@ export function mittData(color) {
       return c;
     }
     // thin gold piping round the edge of the face
-    if (zw > T + 0.2 && Math.abs(ellD(x, y, A + 0.2, Bv + 0.2)) < 0.42) return scl3(gold, 0.95 + (n1 - 0.5) * 0.1);
+    if (zw > T + 0.2) {
+      const rim = sstep(0.72, 0.29, Math.abs(ellD(x, y, A + 0.2, Bv + 0.2)));
+      if (rim > 0) return mix3(black, scl3(gold, 0.95 + (n1 - 0.5) * 0.1), rim);
+    }
     let c = scl3(black, 1 + (n1 - 0.5) * 0.12);
     if (zw < -T && Math.abs(x) < 1.0 && y > -6 && y < 5) c = scl3(c, 0.6); // centre seam on the back
     return c;
@@ -1358,6 +1361,7 @@ export function toGeometry(m, skinned) {
   if (m.col) g.setAttribute('color', new THREE.BufferAttribute(m.col, 3));
   if (m.hair) g.setAttribute('hair', new THREE.BufferAttribute(m.hair, 1));
   if (m.band) g.setAttribute('band', new THREE.BufferAttribute(m.band, 1));
+  if (m.expression) g.setAttribute('expression', new THREE.BufferAttribute(m.expression, 2, true));
   if (m.jaw) g.setAttribute('jaw', new THREE.BufferAttribute(m.jaw, 3));
   if (m.lips) {
     g.setAttribute('lipR', new THREE.BufferAttribute(m.lips.rs, 4));
@@ -1396,6 +1400,41 @@ vec3 bumpN(vec3 surf_pos, vec3 surf_norm, float h, float faceDir){
 function bandPatch(sh, band, color) {
   const w = (band.w ?? 0.75).toFixed(3), st = (band.stitch ?? -9).toFixed(3);
   sh.uniforms.bandColor = { value: color };
+  const waist = band.waist ? band.waist.toFixed(3) : null;
+  const stripes = waist ? `
+    {
+      float drop = ${waist} - vBandP.y;
+      float aa = max(fwidth(drop) * 0.58, 0.02);
+      float elastic = 1.0 - smoothstep(5.6 - aa, 5.6 + aa, drop);
+      float ridge = 1.0 - smoothstep(0.11, 0.11 + aa, abs(fract(drop * 0.91) - 0.5));
+      vec3 belt = mix(bandColor * 0.78, diffuseColor.rgb, 0.13) * (1.0 - ridge * 0.31);
+      float piping = 1.0 - smoothstep(0.16, 0.16 + aa, abs(abs(drop - 2.8) - 2.08));
+      belt = mix(belt, diffuseColor.rgb, piping * 0.83);
+      float x = abs(vBandP.x);
+      float tab = max(x - 4.3, abs(drop - 2.8) - 2.12);
+      float patchAA = max(fwidth(tab) * 0.6, 0.03);
+      float badge = 1.0 - smoothstep(-patchAA, patchAA, tab);
+      float chevron = abs(abs(drop - 3.35 + x * 0.47) - 0.59);
+      vec3 thread = vec3(0.88, 0.59, 0.2);
+      float mark = (1.0 - smoothstep(0.14, 0.14 + aa, chevron)) * (1.0 - smoothstep(2.51, 2.6, x));
+      vec3 patchColor = mix(vec3(0.009,0.011,0.018), thread, max(mark, smoothstep(-0.26,-0.12,tab)));
+      belt = mix(belt, patchColor, badge * step(0.0,vBandP.z));
+      float lane = abs(vBandP.z + 1.15 - 0.052 * drop);
+      float fw = max(0.04, 0.6 * fwidth(lane));
+      float stripe = 1.0 - smoothstep(1.54 - fw, 1.54 + fw, lane);
+      stripe += 1.0 - smoothstep(0.16, 0.16 + fw, abs(lane - 2.39));
+      diffuseColor.rgb = mix(diffuseColor.rgb, bandColor, min(1.0,stripe) * smoothstep(12.8, 15.4, x));
+      diffuseColor.rgb = mix(diffuseColor.rgb, belt, elastic);
+    }` : band.club ? `
+    {
+      // Embroidered double chevron, aligned with the trunk patch.
+      vec2 p = vBandP.xy - vec2(-9.0, 130.0);
+      float chevron = abs(abs(p.y - abs(p.x) * 0.47) - 0.63);
+      float aa = max(fwidth(chevron) * 0.6, 0.04);
+      float stitch = (1.0 - smoothstep(0.16, 0.16 + aa, chevron))
+                   * (1.0 - smoothstep(2.52, 2.52 + aa, abs(p.x)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92,0.65,0.26), stitch * smoothstep(4.0, 6.0, vBandP.z));
+    }` : '';
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float band;\nvarying float vBand;\nvarying vec3 vBandP;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBand = band;\nvBandP = position;');
@@ -1406,7 +1445,8 @@ function bandPatch(sh, band, color) {
       float tb = 1.0 - smoothstep(${w} - bw, ${w} + bw, vBand);
       float ts = 1.0 - smoothstep(0.04, 0.04 + bw * 1.5, abs(vBand - ${st}));
       ts *= step(0.5, fract(dot(vBandP, vec3(1.7, 2.3, 1.9))));
-      diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * ts), bandColor, tb);`)
+      diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * ts), bandColor, tb);
+      ${stripes}`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, 0.8, 1.0 - smoothstep(${w} - bw, ${w} + bw, vBand));`);
 }
@@ -1467,7 +1507,7 @@ function withNearFade(base) {
 // strength ('jaw', and with 'lips' the round/spread/tuck offsets plus the seal mask); the uniforms in U
 // (0..1) mix them, so each character's mouth moves on its own. The teeth and tongue ('parts') share U.
 export function mouthUniforms() {
-  return { uJaw: { value: 0 }, uRound: { value: 0 }, uSpread: { value: 0 }, uTuck: { value: 0 }, uSeal: { value: 0 }, uTip: { value: 0 } };
+  return { uBlink: { value: 0 }, uFocus: { value: 0 }, uExhale: { value: 0 }, uJaw: { value: 0 }, uRound: { value: 0 }, uSpread: { value: 0 }, uTuck: { value: 0 }, uSeal: { value: 0 }, uTip: { value: 0 } };
 }
 // the same mouth movement for the shadow pass, so a moving jaw casts its own shadow
 export function mouthDepthMat(U, kind) {
@@ -1479,14 +1519,14 @@ export function mouthDepthMat(U, kind) {
 function mouthShader(sh, U, kind) {
   Object.assign(sh.uniforms, U);
   const decl = kind === 'lips'
-    ? 'attribute vec3 jaw;\nattribute vec4 lipR;\nattribute vec3 lipS;\nattribute vec3 lipT;\nuniform float uJaw, uRound, uSpread, uTuck, uSeal;'
+    ? 'attribute vec2 expression;\nuniform float uBlink, uFocus;\nattribute vec3 jaw;\nattribute vec4 lipR;\nattribute vec3 lipS;\nattribute vec3 lipT;\nuniform float uJaw, uRound, uSpread, uTuck, uSeal;'
     : kind === 'parts' ? 'attribute vec3 jaw;\nattribute vec3 tip;\nuniform float uJaw, uTip;' : 'attribute vec3 jaw;\nuniform float uJaw;';
   const move = kind === 'lips'
-    ? 'transformed += jaw * uJaw * (1.0 - uSeal * lipR.w) + lipR.xyz * uRound + lipS * uSpread + lipT * uTuck;'
+    ? 'transformed.y += expression.x * uBlink - expression.y * uFocus; transformed.z += abs(expression.x) * uBlink * 0.09; transformed += jaw * uJaw * (1.0 - uSeal * lipR.w) + lipR.xyz * uRound + lipS * uSpread + lipT * uTuck;'
     : kind === 'parts' ? 'transformed += jaw * uJaw + tip * uTip;' : 'transformed += jaw * uJaw;';
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\n' + decl)
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + move);
+    .replace('#include <common>', '#include <common>\n' + decl + '\nuniform float uExhale;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + move + '\ntransformed += jaw * uExhale;');
 }
 export function withJaw(base, U = mouthUniforms(), kind = 'head') {
   const m = cloneMat(base);
@@ -1561,6 +1601,28 @@ export function physMat(kind, opts = {}) {
           normal = bumpN( - vViewPosition, normal, hh, faceDirection );
         }`);
     }
+    if (kind === 'mittFace') {
+      // Recessed sweet spot and a dashed seam. Keep the face light
+      // enough for the live amber/red cue and the number overlay.
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 q = vRest.xy;
+        float r = length(q);
+        float aa = max(fwidth(r), 0.05);
+        float circle = 1.0 - smoothstep(0.18, 0.18 + aa, abs(r - 3.65));
+        float border = abs(length(q / vec2(6.54,9.04)) - 1.0);
+        float rim = smoothstep(0.945, 0.98, length(q / vec2(7.3,9.9)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * vec3(0.58,0.37,0.105), rim);
+        float dashed = (1.0 - smoothstep(0.015,0.04,border)) * step(0.0,sin(atan(q.y,q.x)*54.0));
+        diffuseColor.rgb *= 1.0 - 0.65 * circle - 0.45 * dashed;
+        diffuseColor.rgb *= mix(vec3(0.52,0.37,0.18),vec3(1.0),smoothstep(2.68-aa,2.68+aa,r));`);
+    }
+    if (kind === 'hair' || kind === 'hairc') {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 hairPos = vec3(vRest.x + 0.46*vRest.y, vRest.y*0.48, vRest.z*0.74);
+        float strands = vnoise(hairPos * 8.6);
+        diffuseColor.rgb *= 0.8 + 0.4 * strands;
+        diffuseColor.rgb += vec3(0.027, 0.019, 0.014) * smoothstep(0.45,0.88,strands);`);
+    }
     if (skinDetail) {
       sh.uniforms.uSweat = m.userData.sweat;
       sh.fragmentShader = sh.fragmentShader
@@ -1572,6 +1634,8 @@ export function physMat(kind, opts = {}) {
           float f2 = 1.0 - smoothstep(0.3, 0.9, length(fwidth(vRest * 22.0)));
           float mt = (vnoise(vRest * 2.2) - 0.5) * 0.08 + (vnoise(vRest * 7.0 + 3.0) - 0.5) * 0.06 * f1 + (vnoise(vRest * 22.0) - 0.5) * 0.05 * f2;
           float sk = 1.0 - vHair;
+          float bristle = vnoise(vRest * vec3(8.0,3.2,8.0));
+          diffuseColor.rgb *= 1.0 + vHair * (bristle - 0.5) * 0.95 * f1;
           diffuseColor.rgb *= 1.0 + mt * sk;
           // patches a touch redder or more olive, as real skin is
           float rd = vnoise(vRest * 0.9 + 5.0) - 0.45;
@@ -1606,9 +1670,9 @@ function mats(low) {
     return MATS[k];
   }
   MATS[k] = {
-    skin: physMat('skin', { hairAttr: true, skin: true, sweat: 0.35, rough: 0.5, wrap: 0.55, bump: 0.01, freq: 1.3, fine: 0.007, fineFreq: 9, specAA: 0.16, rvar: 0.18, rfreq: 0.35, ior: 1.4, spec: 0.75, sheen: 0.12, sheenRough: 0.6, sheenColor: '#d9a08a' }),
+    skin: physMat('skin', { hairAttr: true, skin: true, sweat: 0.54, rough: 0.46, wrap: 0.55, bump: 0.01, freq: 1.3, fine: 0.007, fineFreq: 9, specAA: 0.16, rvar: 0.18, rfreq: 0.35, ior: 1.4, spec: 0.75, sheen: 0.12, sheenRough: 0.6, sheenColor: '#d9a08a' }),
     cloth: physMat('cloth', { rough: 0.9, sheen: 0.5, sheenRough: 0.6, sheenColor: '#777777', bump: 0.04, freq: 3.5 }),
-    satin: physMat('satin', { rough: 0.42, sheen: 0.8, sheenRough: 0.35, sheenColor: '#888888', bump: 0.008, freq: 1.5 }),
+    satin: physMat('satin', { rough: 0.51, sheen: 0.65, sheenRough: 0.35, sheenColor: '#888888', bump: 0.008, freq: 1.5 }),
     boot: physMat('boot', { rough: 0.45, coat: 0.3, bump: 0.02, freq: 3 }),
     mouth: Object.assign(physMat('mouth', { rough: 0.45, coat: 0.12, coatRough: 0.35 }), { envMapIntensity: 0.06, specularIntensity: 0.25 }), // shut in by the lips: little sky reaches it
     hair: physMat('hair', { rough: 0.78, sheen: 0.3, sheenRough: 0.45, sheenColor: '#999999', bump: 0.2, freq: 4.0, stretch: [1, 0.25, 1], fine: 0.03, fineFreq: 16, specAA: 0.2, polygonOffset: true }),
@@ -1627,14 +1691,15 @@ function eyeTexture(iris, ir = 24) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#cdc2b5'; g.fillRect(0, 0, 256, 128);
+  const rand = seeded(strHash(key));
+  g.fillStyle = '#b7ada1'; g.fillRect(0, 0, 256, 128);
   // veins toward the corners
   g.strokeStyle = 'rgba(170,60,60,0.25)';
-  for (let i = 0; i < 18; i++) { g.lineWidth = Math.random() * 1.2; g.beginPath(); const y = Math.random() * 128; g.moveTo(Math.random() < 0.5 ? 120 : 0, y); g.quadraticCurveTo(64, y + Math.random() * 20 - 10, 40 + Math.random() * 40, 64); g.stroke(); }
+  for (let i = 0; i < 18; i++) { g.lineWidth = rand() * 1.2; g.beginPath(); const y = rand() * 128; g.moveTo(rand() < 0.5 ? 120 : 0, y); g.quadraticCurveTo(64, y + rand() * 20 - 10, 40 + rand() * 40, 64); g.stroke(); }
   // iris at the front (u = 0.75 for a sphere facing +z)
   const cx = 64, cy = 64;
   const rg = g.createRadialGradient(cx, cy, 2, cx, cy, ir + 1);
-  const ic = new THREE.Color(iris);
+  const ic = new THREE.Color(iris).convertLinearToSRGB();
   const css = (s) => `rgb(${Math.round(Math.min(255, ic.r * 255 * s))},${Math.round(Math.min(255, ic.g * 255 * s))},${Math.round(Math.min(255, ic.b * 255 * s))})`;
   const rg2 = rg; rg2.addColorStop(0, css(1.5)); rg2.addColorStop(0.7, css(1.0)); rg2.addColorStop(1, css(0.45));
   const k = ir / 24;
@@ -1642,7 +1707,12 @@ function eyeTexture(iris, ir = 24) {
   g.strokeStyle = 'rgba(20,12,8,0.7)'; g.lineWidth = 2.5 * k; g.beginPath(); g.ellipse(cx, cy, ir - 0.5, ir - 0.5, 0, 0, Math.PI * 2); g.stroke();
   g.strokeStyle = 'rgba(0,0,0,0.25)';
   for (let a = 0; a < Math.PI * 2; a += 0.15) { g.beginPath(); g.moveTo(cx + Math.cos(a) * 7 * k, cy + Math.sin(a) * 7 * k); g.lineTo(cx + Math.cos(a) * (ir - 2), cy + Math.sin(a) * (ir - 2)); g.stroke(); }
-  g.fillStyle = '#060606'; g.beginPath(); g.ellipse(cx, cy, 8 * k, 8 * k, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#060606'; g.beginPath(); g.ellipse(cx, cy, 10 * k, 10 * k, 0, 0, Math.PI * 2); g.fill();
+  // Small reflected softbox. Keep a dark limbal ring around the iris.
+  g.fillStyle = 'rgba(255,247,226,0.85)';
+  g.beginPath(); g.ellipse(cx - 6 * k, cy - 7 * k, 3.5 * k, 2.2 * k, -0.22, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(174,215,239,0.5)';
+  g.beginPath(); g.arc(cx + 8 * k, cy - 4 * k, 1.4 * k, 0, Math.PI * 2); g.fill();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   EYE_TEX[key] = t;
@@ -1729,10 +1799,37 @@ function lashGeometry(eye, sx) {
 }
 
 // ---------- the person ----------
+export function expressionSeed(style) {
+  return (strHash(style.seed || JSON.stringify(style)) % 997) / 997;
+}
+
+// Pure scene-time expression curves. Scrubbing, pausing and slower
+// displays all show the same facial pose at a given instant.
+export function faceMotion(t, seed, actions = [], exhalation) {
+  const period = 9.1 + seed * 1.6;
+  const cycle = ((t + seed * 2.4) % period + period) % period;
+  const blinkAt = start => sstep(0, 0.062, cycle - start) * sstep(0.178, 0.078, cycle - start);
+  let blink = Math.max(blinkAt(2.85), blinkAt(period - 2.35));
+  let effort = 0;
+  for (const a of actions) {
+    if (a.tag !== 'punch' && a.tag !== 'attack' && a.tag !== 'impact') continue;
+    const delta = t - a.t0 - a.rise;
+    const force = sstep(-0.12, -0.012, delta) * sstep(0.18, 0.02, delta);
+    effort = Math.max(effort, force * (a.tag === 'impact' ? 0.38 : 1));
+  }
+  blink *= 1 - sstep(0.12, 0.66, effort);
+  const breath = exhalation ?? Math.max(0, -Math.cos(t * 1.634 + seed * 6.28));
+  return { blink, focus: 0.12 + 0.07 * breath + 0.22 * effort,
+    exhale: 0.012 + 0.044 * breath + 0.145 * effort,
+    gaze: 0.014 * Math.sin(t * 2.8 + seed * 5) * (1 - effort) };
+}
+
 export class Human {
   constructor(style, opts = {}) {
     this.style = style;
+    this.expressionSeed = expressionSeed(style);
     this.low = !!opts.lowPower;
+    this._opacity = 1;
     const data = buildHumanData(style);
     this.data = data;
     const M = mats(this.low);
@@ -1765,8 +1862,8 @@ export class Human {
     const trimHex = style.trim || '#f2f2f2';
     const banded = (m, mat, band, hex) => (m.band ? withBand(mat, hex, band) : mat);
     // boxing trunks are satin; a coach's joggers and training shorts are matte cotton
-    if (data.shorts) this.parts.shorts = skinned(data.shorts, banded(data.shorts, tint(style.longPants || style.trainers ? M.cloth : M.satin, style.shorts || '#222', 0.55), { w: 0.9 }, trimHex));
-    if (data.top) this.parts.top = skinned(data.top, banded(data.top, tint(M.cloth, style.top || '#333', 0.4), { w: 0.9 }, trimHex));
+    if (data.shorts) this.parts.shorts = skinned(data.shorts, banded(data.shorts, tint(style.longPants || style.trainers ? M.cloth : M.satin, style.shorts || '#222', 0.55), { w: 0.82, stitch: 1.14, waist: data.shorts.waist }, trimHex));
+    if (data.top) this.parts.top = skinned(data.top, banded(data.top, tint(M.cloth, style.top || '#333', 0.4), { w: 0.81, stitch: 1.04, club: true }, trimHex));
     if (data.boots) this.parts.boots = skinned(data.boots, M.boot);
     // hair: its sheen takes the hair's own colour, so dark hair does not go grey under the lights
     if (data.hairSk) this.parts.hair = skinned(data.hairSk, tint(style.hairStyle === 'curly' ? M.hairCurly : M.hair, style.hair || '#222', 0.9));
@@ -1794,8 +1891,12 @@ export class Human {
     headGrp.matrixAutoUpdate = false;
     g.add(headGrp);
     this.headGrp = headGrp;
+    // The mitts are identical. Reuse the two GPU geometries on both hands
+    // while allowing their cue colours to change independently.
+    const rigidGeometry = new Map();
     const rigid = (m, mat, parent) => {
-      const mesh = new THREE.Mesh(toGeometry(m, false), mat);
+      if (!rigidGeometry.has(m)) rigidGeometry.set(m, toGeometry(m, false));
+      const mesh = new THREE.Mesh(rigidGeometry.get(m), mat);
       mesh.frustumCulled = false;
       mesh.castShadow = shadow; mesh.receiveShadow = shadow;
       parent.add(mesh);
@@ -1853,7 +1954,7 @@ if (!data.eye.mh) {
         const faceMat = this.low ? new THREE.MeshLambertMaterial({ vertexColors: true }) : physMat('mittFace', { rough: 0.62, sheen: 0.3, sheenRough: 0.5, sheenColor: '#ffffff', bump: 0.012, freq: 5 });
         const face = rigid(md.face, faceMat, hgp);
         if (shadow) addShadowProxy(face, md.face);
-        Object.assign(h, { body, face, faceMat, mitt: true });
+        Object.assign(h, { body, face, mitt: true });
       } else if (style.gloves) {
         const gd = gloveData(style.gloves, s, gloveModelOf(style));
         const gm = rigid(gd, M.leather, hgp);
@@ -1891,10 +1992,13 @@ if (!data.eye.mh) {
     const solid = a >= 0.99;
     this.group.traverse((o) => {
       if (!o.isMesh) return;
-      if (o.userData.proxy) { o.castShadow = solid && !this.low; return; }
-      if (!o.userData.ownMat) { o.material = o.material.clone(); o.userData.ownMat = true; }
+      o.userData.originalShadow ??= o.castShadow;
+      o.castShadow = solid && o.userData.originalShadow;
+      if (o.userData.proxy) return;
+      if (!o.userData.ownMat) { o.material = cloneMat(o.material); o.userData.ownMat = true; }
+      const wasTransparent = o.material.transparent;
       o.material.transparent = !solid; o.material.opacity = a; o.material.depthWrite = solid;
-      o.castShadow = solid && !this.low && !o.userData.hasProxy;
+      if (o.material.transparent !== wasTransparent) o.material.needsUpdate = true;
     });
   }
   // first person only: my own body, top and shorts fade out right next to the camera (see NEAR_FADE)
@@ -1924,6 +2028,16 @@ if (!data.eye.mh) {
     });
     this._setMat(this.headGrp.matrix, F.head);
     this.headGrp.matrixWorldNeedsUpdate = true;
+    let gaze = 0;
+    if (this.data.head.expression && Number.isFinite(opts.time)) {
+      const m = faceMotion(opts.time, this.expressionSeed, opts.sample?.active, opts.sample?.exhalation);
+      const u = this.mouthU;
+      u.uBlink.value = m.blink;
+      u.uFocus.value = m.focus;
+      // The speech jaw and lip seal take priority over the breath cycle.
+      u.uExhale.value = m.exhale * (1 - sstep(0, 0.12, u.uJaw.value + u.uSeal.value + u.uRound.value));
+      gaze = m.gaze;
+    }
     // eyes look at the target
     if (opts.look && this.eyes.length) {
       const inv = this._m.copy(this.headGrp.matrix).invert();
@@ -1933,7 +2047,7 @@ if (!data.eye.mh) {
         const yaw = Math.max(-0.5, Math.min(0.5, Math.atan2(d.x, d.z)));
         // chin down, eyes up through the brows: a fighter's eyes turn up as far as ~20 degrees to stay on you
         const pitch = Math.max(-0.36, Math.min(0.2, Math.atan2(-d.y, Math.hypot(d.x, d.z))));
-        e.rotation.set(pitch, yaw, 0);
+        e.rotation.set(pitch, yaw + gaze, 0);
       }
     }
     for (const s of ['l', 'r']) {
@@ -1949,7 +2063,7 @@ if (!data.eye.mh) {
         this._setMat(h.group.matrix, fr);
         h.group.matrixWorldNeedsUpdate = true;
         const red = fx[s + 'Red'], glow = fx[s + 'Glow'], pop = fx[s + 'Pop'];
-        const fm = h.faceMat;
+        const fm = h.face.material;
         if (red) { fm.color.set('#ff6a6a'); fm.emissive.set('#d01818'); fm.emissiveIntensity = 0.55; }
         else if (glow) { fm.color.set(pop ? '#ffffff' : '#fff6e0'); fm.emissive.set('#ffb82a'); fm.emissiveIntensity = pop ? 0.38 : 0.14; }
         else { fm.color.set('#ffffff'); fm.emissive.set('#000000'); fm.emissiveIntensity = 0; }

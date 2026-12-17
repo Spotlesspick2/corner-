@@ -886,9 +886,9 @@ function buildRingInto(grp, B, low, o) {
   });
   // ropes (with sag) and sleeve texture
   const sides = [[[-Hh, -Hh], [Hh, -Hh]], [[Hh, -Hh], [Hh, Hh]], [[Hh, Hh], [-Hh, Hh]], [[-Hh, Hh], [-Hh, -Hh]]];
+  const t = ropeTex(o.ropeTex || 'sleeve').clone();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(o.ropeTex === 'braid' ? 70 : 4, 1); t.needsUpdate = true;
   RING.ropes.forEach((y, i) => {
-    const t = (o.ropeTex ? ropeTex(o.ropeTex) : ropeTex('sleeve')).clone();
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(o.ropeTex === 'braid' ? 70 : 4, 1); t.needsUpdate = true;
     const m = std(low, { color: o.ropeCols[i], map: t, rough: o.ropeTex === 'braid' ? 0.85 : 0.5, envI: 0.9 });
     for (const [si, [[x1, z1], [x2, z2]]] of sides.entries()) {
       const inset = 11;
@@ -1351,6 +1351,103 @@ export function buildHall(scene, low, opts = {}) {
 // ---------- the PAD ROOM ----------
 // A modern private gym: charcoal walls with gold line art, a white feature wall with a black banner,
 // a ring with natural tan ropes on a black canvas, LED strip lighting, bags and a round timer.
+// The pad gym's two side elevations are painted once. The window light,
+// distant buildings and reflected light on the brickwork are all in the
+// colour maps. No transparent glass, view through a second room or new lights.
+function clubWall(rear, low) {
+  return cached('clubWall' + rear + low, () => {
+    const w = rear ? 1800 : 2000, h = 530;
+    const width = low ? 512 : w;
+    const [c, g] = cvs(width, Math.round(width * h / w));
+    g.scale(c.width / w, c.height / h);
+    const rand = rng(rear ? 341 : 222);
+    function rect(color, x, y, dx, dy) {
+      g.fillStyle = color;
+      g.fillRect(x, y, dx, dy);
+    }
+    function wash(x, y, radius, color) {
+      const glow = g.createRadialGradient(x, y, 1, x, y, radius);
+      glow.addColorStop(0, color); glow.addColorStop(1, 'rgba(0,0,0,0)');
+      rect(glow, x - radius, y - radius, 2 * radius, 2 * radius);
+    }
+    rect(rear ? '#323c49' : '#bdbbb1', 0, 0, w, h);
+    // Deep blue painted lower wall, worn parallel stripes and block joints.
+    rect(rear ? '#171d26' : '#2e3946', 0, 346, w, 184);
+    rect('#131923', 0, 330, w, 16);
+    rect('#ca9e5b', 0, 333, w, 4);
+    rect('#b99250', 0, 341, w, 1);
+    if (!rear) {
+      g.save();
+      g.translate(1070, 220); g.transform(1, 0, -0.13, 1, 0, 0);
+      g.fillStyle = '#243043'; g.textAlign = 'center';
+      g.font = '900 127px ' + FONT_COND;
+      g.fillText('CORNER', 0, 0, 598);
+      g.font = 'bold 34px ' + FONT_COND;
+      g.fillText('B O X I N G   C L U B', 0, 55);
+      for (const x of [-270, 188]) rect('#926c39', x, 40, 82, 6);
+      g.restore();
+    }
+    if (!low) {
+      // Match the repeat and bottom origin of the existing relief map.
+      const image = brickTex().map.image;
+      g.globalCompositeOperation = 'multiply';
+      g.globalAlpha = rear ? 0.68 : 0.89;
+      for (let x = 0; x < w; x += 200)
+        for (let y = h - 200; y > -200; y -= 200) g.drawImage(image, x, y, 200, 200);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+    }
+    if (rear) {
+      for (let i = 0; i < 5; i++) {
+        const x = 47 + i * 360, y = 86;
+        wash(x + 130, 194, 237, '#85a5bd68');
+        rect('#10141b', x - 8, y - 8, 282, 221);
+        const dusk = g.createLinearGradient(0, y, 0, y + 203);
+        dusk.addColorStop(0, '#475c79'); dusk.addColorStop(0.72, '#bcb8ae'); dusk.addColorStop(1, '#dbab77');
+        rect(dusk, x, y, 266, 203);
+        for (let j = 0; j < 14; j++) {
+          const ht = 16 + rand() * 64;
+          const bx = x + j * 19, by = y + 203 - ht;
+          rect(rand() < 0.5 ? '#515966' : '#434b5a', bx, by, 19.5, ht);
+          rect('#515966', bx + 3, by - 6, 9, 6);
+          for (let k = 5; k < ht - 4; k += 9) {
+            for (let col = 0; col < 3; col++) if (rand() < 0.26) rect('#ffd38b94', bx + 3 + col * 5, by + k, 2.8, 4);
+          }
+        }
+        for (let row = 0; row < 4; row++) {
+          for (let col = 0; col < 6; col++) {
+            const px = x + col * 44.5, py = y + row * 51;
+            rect(rgb(14, 28, 52, rand() * 0.21), px, py, 45, 51);
+            rect('#141d29', px - 2, py - 2, col === 3 ? 6 : 3, 53);
+          }
+          rect('#111b26', x, y + row * 51 - 2, 266, 4);
+        }
+        rect('#646970', x - 14, y + 207, 294, 3);
+        rect('#10151f', x - 14, y + 210, 294, 9);
+      }
+    } else {
+      for (const x of [239, 795, 1350, 1820]) {
+        wash(x, 138, 256, '#fff0c9dd');
+        rect('#24252a', x - 65, 52, 130, 13);
+        rect('#fff4d7', x - 59, 64, 118, 6);
+      }
+    }
+    for (let x = 0; x <= w; x += rear ? 360 : 500) {
+      rect('#090e1780', x - 13, 0, 37, h);
+      rect('#161e29', x - 10, 0, 20, h);
+      rect('#535961', x - 10, 0, 3, h);
+      for (let y = 30; y < h; y += 94) rect('#77766e', x - 3, y, 4, 4);
+    }
+    const shade = g.createLinearGradient(0, 0, 0, h);
+    shade.addColorStop(0, '#070911cc'); shade.addColorStop(0.24, '#1018230a');
+    shade.addColorStop(0.68, '#10182300'); shade.addColorStop(1, '#090c12cc');
+    rect(shade, 0, 0, w, h);
+    rect('#101116', 0, h - 15, w, 15);
+    if (!low) speckle(g, w, h, rand, 11500, 0.12, 0.08, 2);
+    return toTex(c);
+  });
+}
+
 export function buildPadRoom(scene, low, opts = {}) {
   const grp = new THREE.Group();
   const batch = new Batch();
@@ -1365,14 +1462,11 @@ export function buildPadRoom(scene, low, opts = {}) {
   const mural = new THREE.Mesh(geo('plane'), std(low, { map: muralTex(), rm: muralRM(), rough: 1, metal: 1, envI: 1.4 }));
   mural.scale.set(HX * 2, WALL_H, 1); mural.position.set(0, FLOOR + WALL_H / 2, -HZ); grp.add(mural);
   const charcoal = std(low, { color: '#2b2c2f', rough: 0.9 });
-  const back = new THREE.Mesh(geo('plane'), charcoal); back.scale.set(HX * 2, WALL_H, 1); back.position.set(0, FLOOR + WALL_H / 2, HZ); back.rotation.y = Math.PI; grp.add(back);
-  // gold stripes on the near wall
+  const back = new THREE.Mesh(geo('plane'), basic({ map: clubWall(true, low), color: '#c1c5ce' })); back.scale.set(HX * 2, WALL_H, 1); back.position.set(0, FLOOR + WALL_H / 2, HZ); back.rotation.y = Math.PI; grp.add(back);
   const goldM = std(low, { color: '#c2a066', rough: 0.35, metal: 0.8 });
-  for (let i = 0; i < 5; i++) batch.put(geo('box'), goldM, [0, FLOOR + 140 + i * 9, HZ - 1], [0, 0, 0], [HX * 2, 2.5, 1]);
-  // white feature wall (left) with the vertical banner and a mirror wall (right)
-  const bt = brickTex();
-  const wm = bt.map.clone(); wm.repeat.set(HZ * 2 / 200, WALL_H / 200); wm.wrapS = wm.wrapT = THREE.RepeatWrapping; wm.needsUpdate = true;
-  const wb = bt.bump.clone(); wb.repeat.copy(wm.repeat); wb.wrapS = wb.wrapT = THREE.RepeatWrapping; wb.needsUpdate = true;
+  const wm = clubWall(false, low);
+  const wb = low ? null : brickTex().bump.clone();
+  if (wb) { wb.repeat.set(HZ * 2 / 200, WALL_H / 200); wb.needsUpdate = true; }
   const white = new THREE.Mesh(geo('plane'), std(low, { color: '#f0eee9', map: wm, bump: wb, bumpScale: 0.9, rough: 0.85 }));
   white.scale.set(HZ * 2, WALL_H, 1); white.position.set(-HX, FLOOR + WALL_H / 2, 0); white.rotation.y = Math.PI / 2; grp.add(white);
   for (const z of [-520, 380]) {
@@ -1393,6 +1487,11 @@ export function buildPadRoom(scene, low, opts = {}) {
   ceil.scale.set(HX * 2, HZ * 2, 1); ceil.rotation.x = Math.PI / 2; ceil.position.y = CEIL; grp.add(ceil);
   const ledM = basic({ color: new THREE.Color(1.3, 1.27, 1.2) });
   const ledHousing = std(low, { color: '#202022', rough: 0.5, metal: 0.4 });
+  // Crossmembers between the lights and the air ducts, in the same batch.
+  if (!low) for (const z of [-820, -410, 0, 410, 820]) {
+    batch.put(geo('box'), ledHousing, [0, CEIL - 12, z], [0, 0, 0], [HX * 2, 9, 5]);
+    batch.put(geo('box'), ledHousing, [0, CEIL - 16, z], [0, 0, 0], [HX * 2, 2, 16]);
+  }
   for (const x of [-560, -280, 0, 280, 560]) {
     batch.put(geo('box'), ledHousing, [x, CEIL - 3, 0], [0, 0, 0], [30, 6, HZ * 1.7]);
     batch.put(geo('box'), ledM, [x, CEIL - 6.2, 0], [0, 0, 0], [24, 0.5, HZ * 1.7 - 10]);
@@ -1480,7 +1579,7 @@ export function buildPadRoom(scene, low, opts = {}) {
     probe: [0, 160, 0],
     tick: gymLife(grp, live, FLOOR),
     lights: {
-      hemi: ['#e1edff', '#493324', 0.56],
+      hemi: ['#e1edff', '#634d42', low ? 1.27 : 0.72],
       key: { type: 'spot', color: '#fff0de', intensity: 5.15, pos: [132, 408, 184], target: [0, 0, 40], angle: 0.95, penumbra: 0.7 },
       fill: { color: '#d6eaff', intensity: 0.78 },
       points: [
