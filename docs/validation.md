@@ -1,0 +1,96 @@
+# Validation and progress log
+
+## Reproduce
+
+Use Node 24 and npm from the repository root. No build or runtime dependency install is required. The separate browser test uses Python 3, Python Playwright and Chromium. It runs a temporary server bound to loopback at a GitHub Pages style subpath. It uses a fresh browser profile, synthetic video and simulated deployment responses. It does not request the machine's camera.
+
+```sh
+npm test
+python3 tests/browser_smoke.py
+node tools/bench-rounds.mjs
+node tools/bench-tracking.mjs
+git diff --check
+```
+
+For runtime edits, change `js/core/version.js` before running `node tools/precache.mjs`. Review generated diffs and rerun tests. Verify that the helper produces the same output a second time. There is no npm build or type-check script.
+
+## Latest verified runtime
+
+**corner-g80 at 064de3fa** on `codex/corner-mobile`. No production deployment.
+
+| Check | Result |
+| --- | --- |
+| Node v24.22.3 | 184 passes in 6.50 s on the review branch, zero failures, cancellations, skips or TODOs. |
+| Chromium 156 | 76 width probes across 19 routes at four sizes, plus rotated sessions. Two complete runs exercised synthetic camera processing on a worker and on the main thread respectively. |
+| Offline | 116 files plus root, 8,003,732 uncompressed bytes including both entry URLs. Two generator runs agreed. All repair digests matched disk. Five controlled fetches made zero requests to the server. |
+| Hygiene | Changed JS and MJS files passed syntax checks and the baseline diff passed whitespace checks. |
+
+### Changes since g72
+
+* **1882da47** and **2b0662dc** cover the shared wake request, late success and refusal, keyboard Pause, rotation, returning to a fresh inhale, hidden-page time, Escape, Back and completion credit. Verify audio timing and screen locking on devices.
+* **56b1de73** and **b410297e** cover all 1,056 programme combinations of week, session, selected guard and level. Previously 126 of 132 Level 1 sessions with the default guard could include a harder pad drill. No tested mix now exceeded its ceiling. Offline browser checks include a one-drill style, an empty style, mixed unit pads and a late programme week.
+* **4625a92d** changed the movement analyser's rolling statistics. With seed 71, 1,766 simulated frames and five timed samples after warm-up, the median went from 1,440.80 ms to 79.27 ms total, or 0.816 to 0.045 ms per frame on the cloud CPU. The serialized poses and punch records had identical SHA-256 hashes across that optimisation. This excludes rendering, inference, camera and device heat.
+* **b7546961** then changed recovery after lost frames. On the same input the first changed pose followed a 467 ms gap at 30.6 s. All 12 detected punch records remained identical. Tests cover malformed results, invisible faces, both stances, missing gloves, rotation and recalibration. Hardware accuracy is unverified.
+* **3a4455b9** adds the five-step reading path. Browser tests cover both stances, incorrect and correct choices, coaching links, demonstration entry and exit, limited space and unchanged session counts.
+* **064de3fa** covers failed first installation, reconnect, partial cache eviction, rejection of different bytes and targeted repair. The test removed two entries. An incompatible response left both absent, then the retry fetched only those two URLs. Offline reload and the existing failed and deferred update checks passed.
+
+## Previous verified runtime
+
+**corner-g72 at 9b6e896f** on `codex/corner-mobile`. The remote still advertised only `main` at `7fcd3884` on the final check. No production deployment.
+
+| Check | Result |
+| --- | --- |
+| Node v24.22.3 | 171 passed in 37.99 s. Zero failures, cancellations, skipped cases or TODOs. |
+| Chromium 156 | All smoke flows passed. The 60 right-edge layout probes covered 15 routes at 320 × 568, 390 × 844, 768 × 1024 and 1024 × 768. Selected sessions also ran at 568 × 320. |
+| Shell | 113 files and the root URL, 7,986,987 uncompressed bytes counting both entry URLs. Repeating the generator produced identical SHA-256 hashes for the service worker and offline manifest. Five controlled reads made zero server requests. |
+| Startup and hygiene | Five loopback resources matched the checkout byte for byte. All changed JS and MJS files passed `node --check`. The branch passed `git diff --check` against the baseline. |
+| Limitations | Browser checks use a synthetic stream, simulated timing, temporary data and a local server. Hardware and coaching accuracy are unverified. No external user data was needed. |
+
+## Baseline and first development pass
+
+| Check | Claude baseline 7fcd3884 | Development runtime b9960044 |
+| --- | --- | --- |
+| Node v24.22.3 | 133 reported passes in 43.78 s, including an empty settings file | 144 passes in 71.76 s, zero failures, skips, cancellations or TODOs. Settings now has two real cases. |
+| Chromium 156, 320 px, local static server | Space started the timer under the age notice. The post-update toast raised a ReferenceError. | Modal controls stayed isolated. Invalid age was rejected. Age 9 applied a 60-second round immediately. Pause and reset released the wake lock. Update toast appeared. |
+| Failed offline deployment | A missing icon allowed activation. An unrelated cache disappeared. | During a timer session an injected 503 rejected the update. Old files stayed available. Retry waited until Home and left other scopes and static packs intact. |
+| Controlled cache probe | Five server requests | Zero server requests |
+| Cold load event | 641 ms in one pre-worker-change sample | 621 ms in the final sample. Run-to-run variation was large. |
+
+The cache probe fetches five shell files with the browser HTTP cache bypassed after service worker control, then counts loopback requests over 500 ms. The service worker now serves those hits from its versioned cache without a background fetch. This result applies to those five reads only. Cold samples are single Chromium navigation timings under variable cloud load. The final Node runs overlapped. Neither timing measures gameplay performance.
+
+The original checkout contained 13,831 tracked files and 150,467,287 bytes of payload by file size. The baseline shell listed 107 URLs including both entry points, totalling 7,922,178 bytes before HTTP compression. Coach MP3s account for 110,178,255 bytes. The optional tracker payload is about 30.6 MB. Neither optional payload is part of the initial shell. The first development pass listed 106 files plus the root URL.
+
+## Changes and evidence
+
+* **6ed44a19** — Stop capture on late permission grants, failed previews and cancellation during worker startup. Five mocked lifecycle tests cover permission refusal, late permission, failed playback, cancellation while waiting for video and cancellation during worker initialisation.
+* **dd496872** — A native safety dialog confines input and restores age-dependent views. The timer avoids redundant text writes, clears delayed voice callbacks on pause/reset/exit, releases wake locks, accounts for delayed frames and respects focused controls. Free-pad URLs use the existing round limits. Browser checks exercise the notice, Back, valid and invalid age, Start, Pause, Resume and Reset.
+* **067d0b45** — Atomic shell install, cache isolation, versioned reads and deferred activation. An offline reload initially failed when a navigation included a hash. Normalising the shell lookup fixed it. Settings counts only current voice files and requires complete packs. The Node file inventory checks all 13,675 indexed clips. Browser tests download all five tracker files and a sample MP3, keep them through an upgrade, check retry and removal, then start the timer offline.
+* **9c9aa3db** — Pending edits flush on hide or page exit. Storage errors offer backup access and prevent automatic reload. A failed restore preserves live data. Browser tests simulate page exit and quota failure, open the recovery link and generate a code. Node tests cover round-trip, corruption, malformed containers and quota failure.
+* **b9960044** — Settings explains camera uncertainty and the vendor metrics notice. Camera and TV choices require local opt-in. Old profiles keep their history and switch to Automatic. The browser test exercises cancelling both entry points, opting into TV tracking and returning to Automatic. With networking disabled it also feeds a blank 320 × 240 canvas stream to the actual pose worker, checks inference without calibration and verifies the preview and media tracks close. This does not assess human movement recognition.
+* The browser layout check probes Home, Settings, Progress, Timer, Today, Search, Gym, Perfect Form, Shadow & Bag Rounds and Sparring Bots at 320 × 568, 390 × 844, 768 × 1024 and 1024 × 768. All 40 checks passed for right-edge overflow of sampled controls. This does not establish complete visual or accessibility coverage.
+
+## Mobile academy and performance follow-up
+
+* **bd622038** added stationary practice, ten tactical scenarios, three-card review, Passport and incremental round scheduling. The 150-test run passed. The browser completed the study loop, restored a goal after reload, intercepted incompatible direct links, ran a camera-free round under a simulated clock, returned to full space and exercised Escape offline.
+* **81ef51a9** added camera disconnect and worker fallback handling. Tests cover cancellation while starting, active revocation, an old frame after restart, failed transfers and delayed poses. An initial browser failure exposed an issue with counting slow but completed inferences. They now count for processing diagnostics while stale landmarks are discarded. The worker accepts only the bundled same-origin WASM loader. Dynamic execution still needs security review.
+* **a02b2aba** fixed the footwork planner and mixed logging. A fixed seed (7) reproduced 160 plans moving after the bell, 41 with late calls and 96 with a foot position beyond the selected square before the correction. These categories can overlap. The regression matrix tests 51 individual drills and one mixed pool, both stances, three speeds, four durations and four square sizes. Each of the 4,992 plans must contain a complete repetition. Checks cover timestamps and both foot positions at nine points per movement including a 19 cm sole allowance. A first attempt left the circling in-and-out drill empty. Moving the initial circle inward made room for the backward step. Every case passed. This geometric check cannot detect furniture or accommodate every human stride.
+* **dbefedbb** and **962e5a41** improved overhead movement, recovery and moving-jab coordination. Tests check both stances, continuity at guard and the two intended footfalls. The preview has half speed, Previous, Next, Play and Pause. Browser checks include reduced motion, keyboard stepping, rotation, wake lock release on pause, a stop during rest and Back. A scheduled repetition earns a practice mark, with one log entry for the whole session. Previous logs are unchanged.
+* **eb2c9cd0** and **adf18e2d** separated technique credit from counts, skipped missed calls when camera coverage is insufficient and expired frozen gestures. Tests include a break in calibration, visibility gaps in either glove and known delay distributions. The last 20–120 frame submission-to-result times supply a median and 95th percentile for Settings on qualifying tracked sessions. Only aggregate timing data accompanies the existing device statistics. Exposure, sensor buffering and drawing delay are excluded. The browser diagnostic display test uses supplied synthetic statistics.
+* **9361e0b2** stopped low-level themes from pulling in the entire higher-level drill library. The light flag now survives the Today launcher. Tests cover levels 1 and 2, higher-level recovery, a regular surge, older backups, round-trips and invalid nested IQ and log data.
+* **5b531efb** added Catch or hold. Tests cover three catch prompts, three hold prompts, premature input, suspension, keyboard choices, restart and offline persistence of the latest result. The top-down diagram teaches a specific recognition rule. It does not measure real defensive timing.
+* **932b816a** stopped skips from adding time or credit for entire unperformed exercises. A synthetic clock covers skipped intervals and each of the eleven conditioning plans with and without equipment. The previous 60% per-exercise heuristic for estimating contacts remains. These are planned estimates. The browser tested touch-style pointer input and keyboard activation, pause, rotation, partial completion, wake locks and Back.
+
+* **9b6e896f** added explicit pulse units. Previously entering 60 bpm could be interpreted as 60 beats in 15 seconds. The browser interrupted and restarted a synthetic count, rejected an invalid count, saved 40 beats as 160 bpm and then saved 60 bpm unchanged on recheck. Age-based thresholds remain as inherited. A number alone cannot establish exercise readiness. No historical readings were changed.
+
+### Measurements
+
+`node tools/bench-rounds.mjs` schedules a seeded eight-round jab session over 112,080 simulated 60 Hz ticks. After one warm-up the median of five samples was 151.51 ms for scanning all calls each tick and 0.54 ms for the cursor. The script checked all 610 calls, in order, for each sample. This measures only scheduling on the cloud CPU. It excludes graphics, audio and camera work.
+
+## Known limits and next tests
+
+1. **Space and technique.** A clear-space reminder cannot detect hazards. Validate the new stationary option on physical phones. Have qualified reviewers check beginner technique, the tactical examples, age/intensity advice and recovery guidance. No sparring AI, pad geometry or VR changes were made here. Check camera integration with Claude before merging the shared player file.
+2. **Devices.** On an iPhone, iPad, lower-end Android phone and Android tablet, test portrait and landscape, larger text, VoiceOver or TalkBack, keyboard access, safe areas and installation. Check a cold install and warm launch, then restart in airplane mode. Use a test profile and a separate browser origin.
+3. **Camera.** With no contact and ample clearance, test refusal, revocation, closing during permission, poor light, missing joints, both stances and varied clothing. Check the system camera indicator after Back. Compare counts and false alerts with a human observer. Measure frame-time distribution, latency, memory, battery and heat over a session. For a tracker sample, allow calibration, run at least 15 seconds of tracked practice in a clear space, end the session and check Settings under Last camera session. Record the sample size, median, p95, camera size, tracker model, processing delegate and 3D frame rate. Repeat with the same drill and settings when comparing devices. Avoid recording faces and personal profile details. No physical-device or headset results are available.
+4. **Interruptions.** During prep, work and rest try app switching, screen locking, audio interruption and returning after a missed bell. OS suspension can prevent timely audio. Already scheduled Web Audio sounds may finish after pausing. Check gym drafts and diary entries after abrupt closure. Multiple tabs can still race on localStorage.
+5. **Storage and upgrades.** A failed initial installation needs a successful retry online. Test quota exhaustion, partial downloads and browser eviction. A missing required shell asset blocks an upgrade by design. Legacy unscoped caches can remain until browser eviction. Static pack URLs must change if underlying binaries change.
+6. **Privacy and security.** Validate the vendor notice against real network behaviour, review the worker's dynamic script loader and verify vendor provenance and advisories. Check legal and child-safeguarding obligations before release. Backup checks cover format and common structures, not every nested field. Codes lack encryption and authentication. Only import trusted backups. Settings stored on a shared origin are accessible to other code on that origin. Plan isolation before handling sensitive user accounts.

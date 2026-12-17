@@ -1,0 +1,91 @@
+# CORNER development guide
+
+Start with [AGENTS.md](../AGENTS.md), the [validation log](validation.md) and the roadmap below. This guide tracks what is in the checkout.
+
+## Audit and ownership
+
+The starting commit was Claude’s `7fcd3884`. At inspection the only branch advertised by origin was `main`, at that commit. The cloud checkout was a clean local `work` branch. Development is on `codex/corner-mobile`. Claude’s recent commits cover Back behaviour, the Settings layout, body and foot tracking, camera timing, pad corrections and sparring. No WebXR entry point or published VR branch was visible. Unpublished work cannot be inferred from Git.
+
+Codex owns the mobile and tablet work in the roadmap. Coordinate with Claude before touching VR. Review upstream changes to shared files, particularly player, camera, renderer, service worker and version, before integrating. Regenerate the offline list after reconciling versions. Do not push over someone else's branch.
+
+## Architecture and feature inventory
+
+The app is a static, hash-routed PWA suited to GitHub Pages subpaths. There is no application build, dependency install, backend, account system or CI workflow in this baseline. Node runs the test suite and maintenance scripts. The manifest launches `index.html`. The browser loads ES modules directly.
+
+| Area | Existing features | Main locations |
+| --- | --- | --- |
+| Navigation | Home, 14 modules, breadcrumbs, search, favourites, last activity, keyboard and TV navigation, phone, mirrored and audio modes | `js/app.js`, `js/ui/views.js`, `css/app.css` |
+| Education | 504 pad lessons including generated variations, 238 base entries, 357 tagged counters, 51 footwork drills, technique breakdowns, guard academies, school filters and slow demonstrations | `data/course.js`, `data/drills/`, `js/content/`, `js/player/studio.js` |
+| Home practice | Five stance-aware beginner checks, three camera-free stationary rounds, a saved space preference, Boxing IQ decision sets, six catch-or-hold reads, local Boxer Passport, a personal focus and a seven-day overview | `js/core/{stationary,academy}.js`, matching UI, `js/ui/reads.js` and `data/iq.js` |
+| Footwork | Four floor sizes, three speeds, mirrored directions, step-by-step previews, a slower replay option, animated floor paths and mixed practice logs | `js/core/feet.js`, `js/ui/footwork.js`, `data/footwork.js` |
+| Guided training | Five coaches, Auto Coach, Defence Lab, free and mixed pads, shadow and bag rounds, reaction cues, round timer, southpaw mirroring | `js/player/player.js`, `js/ui/rounds.js`, `js/core/timer.js`, `data/cues.js` |
+| Sparring | Seven fictional opponents and brains, five tiers, technical, hard and competition settings, scouting, counters, corner advice and results | `data/bots.js`, `js/engine/spar.js`, `js/player/spar.js` |
+| Planning | Today, schedule, 12-week fight camp, six programmes, custom sessions, age recommendations, training load, rest and jump warnings | `js/core/{today,camp,programmes}.js`, `data/age.js`, `js/ui/parts.js` |
+| Conditioning and recovery | Conditioning Camp, kit substitutions, four gym workouts, lift log, personal bests, Mind & Calm, breathing and journal | `data/{gym,conditioning,mind}.js`, matching UI and core modules |
+| Tracking | Optional upper or full body pose, framing, movement estimates, feedback, punch counts and last-session diagnostics | `js/track/`, `js/ui/rounds.js`, `js/player/player.js` |
+| Presentation | WebGL, 2D fallback, procedural characters, customised kit and colours, gym, ring, cues, captions and separate voice and effects volume | `js/engine/`, `js/player/view.js`, `js/core/{audio,voice,visemes}.js` |
+| Progress | Ratings and review dates, completion history, daily diary, output, training trends, gym drafts and backup codes | `js/core/store.js`, `js/ui/diary.js`, `js/ui/gym.js` |
+
+Counts overlap. Generate them with `counts()` in `js/content/library.js` and inspect the exports of the corresponding data modules. The count of lessons does not establish technical accuracy.
+
+### Session lifecycle
+
+Shadowboxing, bagwork, stationary practice, footwork and conditioning use modal controls and ordered cue cursors. Finish or Back clears scheduled speech, listeners and wake locks. Pause stops rendering in the footwork and conditioning runners. Conditioning records elapsed exercise intervals separately from the timeline position. Jump estimates use the existing 60% segment rule and exclude entirely skipped work. The pulse input distinguishes a 15-second count from a monitor reading in bpm. A pause during counting requires a fresh count.
+
+### Mobile training and recovery
+
+* `js/core/pads.js` shares pace decisions between menus and training. Auto Coach uses only eligible drills and shows the first available level for an empty style. A focused pad lesson can be selected directly at any level. Automatic mixes respect the saved ceiling. The saved Slow preference and Levels 1 and 2 keep a steady pad pace, skip the push at 30 seconds and offer three standalone Auto Coach or Defence Lab rounds. Advanced settings keep the existing 30-round maximum. Explicit programme lengths and manual speed controls still apply. Standalone Defence Lab allows an explicit attack speed.
+* Programme progression begins one level below the selected ceiling where possible. Sparse weeks draw from earlier work and supporting drills. The pad pool can include high-guard basics when a style lacks enough eligible material. Programme defence starts simple and slow at Level 1. Today filters review drills by level and caps short days at the configured round length or two minutes, whichever is shorter.
+* `data/foundations.js` connects the guard, in-and-out step, jab, one-two and catch to `tq-g-high`, `tq-in-out`, `tq-1`, `co-12` and `tq-catch-1h`. The cues draw on the existing lesson scripts and the guard, straight punch and defence sections of the animation notes. They mirror the lead and rear sides. The checks are original reading exercises, give feedback without adding training credit and omit physical demos in limited space. Advanced guard notes direct learners to the fundamentals. The federation websites for England, USA, Canada and Australia returned HTTP 403 through the cloud proxy. Independent coaching review remains open.
+* Mind & Calm uses a native dialog. Pause releases the wake lock and stops cues. Box breathing resumes at the start of the interrupted cycle. When the timer runs in the background, elapsed time advances and stale speech is skipped. Paused breathing movement stops, and reduced motion hides the moving dot and expanding circle. The screen wake helper shares in-flight requests and ignores refusals after the session ends.
+* `js/track/window.js` maintains exact sliding medians and 92nd percentiles of recent samples. The analyser resets motion and smoothing history on a gap of at least 400 ms. Explicit recalibration also resets guard and face references. If a glove needed to judge a failed block is invisible and there is no clear step or head defence, the action is excluded from the technique score. The estimate cannot establish real contact.
+* Settings asks the active service worker to compare the full required URL list with its own cache. Repair requests only missing entries in one batch with SHA-256 integrity checks generated from this build. This protects against mixed versions during repair. It does not detect corruption of an existing entry. A failed first installation retries on reconnect. Keep the precache generator and digest test together. Browser storage eviction and unsupported service workers still require an online recovery path.
+
+### Data boundaries
+
+* The profile, settings and progress share one localStorage entry, `corner.v1`. Writes are debounced and flushed on hide. A storage warning gives access to the in-memory backup. Codes are reversible text with a checksum. They can contain health information and journal entries. Keep them private. Never paste real profiles in bug reports.
+* The worker installs a versioned shell under a scope-specific cache key. It normally updates on Home or after all tabs close. Voice MP3s and MediaPipe use `corner-static-1` with absolute request URLs. Change URLs for incompatible static replacements. Optional downloads are resumable. Browser eviction remains possible. IndexedDB stores regenerable character meshes in `corner-models`.
+* Automatic mode needs no camera. The camera pipeline uses video only, a small preview, a worker and a main-thread fallback. A device-local choice precedes tracking. Legacy camera profiles and restored camera backups start on Automatic. Select camera again in Settings. Model scores are estimates. Test on real hardware before judging accuracy.
+* No new service or cost was added. Keep online work behind a separate storage and transport boundary. Do not sync existing local records by default. Before any launch estimate storage, requests, egress, moderation and peak simultaneous sessions at each projected scale. Monthly active users alone cannot predict concurrent load.
+
+## Research and safety references
+
+Preserve the [animation and tactics notes](animation-research.md) and [strength research](gym-research.md). The code in `data/age.js` cites [Lloyd et al. on youth resistance training](https://doi.org/10.1136/bjsports-2013-092952), [ACSM screening](https://doi.org/10.1249/MSS.0000000000000664) and [Tanaka et al. on population heart-rate estimates](https://doi.org/10.1016/S0735-1097(00)01054-8). These references were inventoried from the repository. They do not validate individual thresholds or every in-app prescription. Obtain qualified review of age bands, recovery advice, pulse limits, contact guidance and symptoms before release.
+
+For technique review, start with stance, guard, balance, range, recovery and a safe exit in both stances. Record the source, lesson ID, learning goal, common error, correction, prerequisites and coach sign-off. Check slow and full-speed demonstrations against the same cue. Keep tactical alternatives distinct from stereotypes. Boxing IQ currently has ten original tactical situations. The preferred answer is conditional on the specific prompt. A qualified reviewer should check the alternatives, the three stationary sessions and the two moving-jab timings. Attempts to retrieve additional sources including England Boxing were blocked by the environment proxy (HTTP 403). External verification and independent review of the curriculum remain open.
+
+### Implementation decisions
+
+* Home, stationary, Settings and the router use the same saved space choice. The router redirects physical routines to stationary practice while the choice is active. The timer, diary, progress, private profile, study and breathing remain available. Stationary uses recorded cue fragments with no camera, steps or speed surge. The floor view checks planned paths, never the actual room.
+* Shared shadow and bag plans respect the selected level even when a theme has fewer than six eligible drills. Empty pools use introductory spoken cues. Levels 1 and 2, slow pace and explicitly light sessions get a steady finish. A regular higher-level round retains its faster ending. Footwork uses short learning defaults at lower levels while retaining saved manual choices.
+* The footwork preview loops one complete repetition and starts paused with reduced motion. The upper-body drawing is schematic. Guard continuity, direction and timing are checked numerically. In `fw-jab-inout` the jab meets the first footfall. In `fw-lat-jab` it meets the second. These follow the drills’ own teaching notes. See [animation research](animation-research.md) for the qualitative basis for shoulder rotation and a slightly longer return. No physical timing or absolute joint-angle claims follow from this model.
+* Camera results use conservative engineering heuristics. The worker ignores poses at least 400 ms old. After a break in usable samples the analyser clears incomplete movements. Scoring an undetected punch as a miss requires observations of the expected glove around the cue. Settings shows median and 95th percentile tracker processing and transfer delays on qualifying sessions. A saved bag or shadow rate requires estimated two-hand availability for at least 90% of every work period. Revalidate all thresholds in supervised device tests. No camera score measures force or proves mastery.
+* Passport data stays in the local progress record. The IQ queue stores the last result, attempt count and time by scenario. The separate reaction exercise saves only the latest total correct, early answers and set size. Mixed footwork gives one session log entry and a practice mark per distinct drill with a complete scheduled repetition. A checkmark cannot confirm real-world performance. Old duplicate logs are left intact to avoid guessing which entries belong together. All new graphics, movement code and exercises are original. Existing vendored resources and voice clips retain their previous licensing requirements.
+
+## Assets and dependencies
+
+| Component | Evidence in checkout | Follow-up |
+| --- | --- | --- |
+| App code, UI and authored training data | MIT declared in `package.json`. No root licence file found. | Confirm copyright holder and distribution terms before store submission. |
+| Three.js r187 | [MIT text](../vendor/THREE-LICENSE.txt), revision in vendored JS | Keep attribution. Check upstream advisories and version provenance before release. |
+| MakeHuman base mesh, weights and targets | [CC0 record](../assets/mh/LICENSE.md), conversion in `tools/mh/` | Retain source record and original character designs. |
+| MediaPipe Tasks Vision and pose models | [Vendor readme](../vendor/mediapipe/README.txt) lists 1.3.0 and Apache 2.0. See [licence](../vendor/mediapipe/LICENSE.txt) and [notices](../vendor/mediapipe/NOTICE.txt). | Verify binary origins and model terms. Notice says input stays local and usage and performance metrics go to Google. Audit actual traffic and consent, including children, with qualified reviewers. |
+| Voice packs and sound | `tools/voice/render.py` identifies Kokoro-82M under Apache 2.0 and kokoro-onnx under MIT. Five synthetic packs, device speech fallback, Web Audio effects and a locally generated silent wake video | Verify voice model, voice file and output rights and redistribution obligations. Device speech can depend on platform services. |
+| Glove icons, models, kit, environments and motion | `tools/icon/`, `js/engine/`, system fonts, app-authored graphics | Record any new source and rights before adding assets. No real likenesses, commercial logos or unlicensed music. |
+
+No npm runtime packages are declared. A package-manager scan alone would miss vendored binaries and optional generation tools. This inventory is not a legal clearance or a vulnerability assessment.
+
+## Roadmap and decision log
+
+1. **Audit** — Initial inventory, branch, baseline, cache, storage, timer and camera lifecycle review completed. Refresh against upstream before merge.
+2. **Core** — First fixes verified in the [test record](validation.md). Stationary practice, route restrictions, footwork bounds and interruption handling now have automated coverage. Mind & Calm, screen wake ownership, offline repair and automatic pad selection are covered. Next check paused rendering and audio in the 3D player and the form studio on representative hardware.
+3. **Boxing authenticity** — Review beginner paths, pad angle, timing, progression, beginner guard prerequisites and defensive exits with coaches. Link sources to individual changes.
+4. **Tracking and performance** — Measure confidence, startup and loss recovery across devices, camera heights and light levels. Benchmark frame time, heat and power before quality changes.
+5. **Presentation** — Improve animations, gym detail, sound and accessibility within measured budgets. Coordinate any change to the glove icon that Claude recently reverted.
+6. **Advanced training** — First Boxing IQ sets, a private Boxer Passport and practice recommendations are implemented. The six-read exercise scores correct decisions and treats guesses before the cue as early. Review the tactical explanations and diagram with a coach before adding more situations.
+7. **VR** — Claude leads. Await source coordination and physical hardware. Do not assume desktop sparring validates headset play.
+8. **Online readiness** — See the [online readiness proposal](online-readiness.md) for staged trials, safety gates and traffic estimates. Obtain authorisation before choosing a service or changing the architecture. No public communication or multiplayer launch.
+9. **Release** — Require device, privacy, licensing, security, accessibility, coaching and store policy reviews.
+10. **Launch** — Defer promotion until reliability and safety are established and publication is authorised.
+
+Owner approval is required for spending, paid services, irreversible or destructive actions, removing major features, major merges to production, app store publication and substantial privacy, legal or security risks. Billing and prices remain undecided. No production merge, paid service, community rollout or VR changes were part of this work.

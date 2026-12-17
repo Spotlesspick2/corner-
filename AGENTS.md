@@ -1,0 +1,10 @@
+# CORNER development instructions
+
+Read [project guide](docs/development.md), [test record](docs/validation.md), README and relevant research before editing. These instructions apply to the whole repository.
+
+* Prioritise safety, correct behaviour, boxing authenticity, gameplay, responsiveness, accessibility, reliability, visuals, then extra features. Measure before optimising. Keep training usable on modest phones. Build graphics around gameplay.
+* Review Git status, recent commits and remote branches first. Use a separate development branch. Preserve other people's changes and functioning features. Claude leads VR. Coordinate before changing VR or shared first-person systems. Codex leads mobile, tablets, core functionality, boxing education, tracking, optimisation and supporting systems.
+* Develop, test and document routine changes on a separate branch. Obtain explicit approval before spending, paid services or infrastructure, destructive or irreversible changes, major feature removal, major production merges, public store publication or significant legal, privacy or security risks. No billing, final pricing or public community launch without review. Keep credentials, identifying data and private authorisation phrases out of Git.
+* Keep core education free and offline. Prefer local processing. No uploads of camera footage. Show uncertainty and offer camera-free training. Protect younger users. Avoid medical claims, contact without supervision and unsafe training prompts.
+* Work independently in small, testable increments. Inspect the code and baseline, implement, test, review the diff and fix regressions. Run npm test. For runtime edits set a fresh version in js/core/version.js, run node tools/precache.mjs and check the generated files. Test affected browser workflows including mobile, offline and interruptions. Never claim hardware measurements from simulation.
+* Make descriptive commits. Keep the feature inventory, architecture, roadmap, research, licence and test records, issues, decisions and progress current. Report actual results, limits and the next useful task. Preserve unfinished work without claiming background execution.
