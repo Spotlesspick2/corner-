@@ -84,20 +84,24 @@ export function createScene(opts = {}) {
     range: RANGE.pad,
   };
   // footsteps on the canvas: every step, pivot and shuffle of either of us is heard (his a little quieter)
-  me.onMove = (r) => stepSounds(sc, r, 1);
-  coach.onMove = (r) => stepSounds(sc, r, 0.6);
+  me.onMove = (r, plan) => stepSounds(sc, r, plan, 1);
+  coach.onMove = (r, plan) => stepSounds(sc, r, plan, 0.6);
   return sc;
 }
-function stepSounds(sc, r, vol) {
-  if (r.quiet) return; // my own real steps on camera: the room already has those
+function stepSounds(sc, r, plan, vol) {
   const d = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z);
-  let turn = Math.abs((r.to.rot ?? 0) - (r.from.rot ?? 0)) % (2 * Math.PI);
-  if (turn > Math.PI) turn = 2 * Math.PI - turn;
-  if (d < 4 && turn < 0.15) return;
+  const delta = Math.abs(r.to.rot - r.from.rot) % (2 * Math.PI);
+  const turn = Math.min(delta, 2 * Math.PI - delta);
+  if (!plan.switching && d < 4 && turn < 0.15) return;
   const lv = vol * Math.min(1, 0.35 + d / 60);
-  // the first foot lands about a third of the way through, the other one follows it in
-  sc.sounds.push({ t: r.t0 + r.dur * 0.38, name: 'step', level: lv, pivot: turn > 0.3 });
-  if (d > 12) sc.sounds.push({ t: r.t0 + r.dur * 0.9, name: 'step', level: lv * 0.7 });
+  const at = u => r.t0 + r.dur * u;
+  // On a turn the planted boot scuffs during rotation. Only the other
+  // boot lands. On a switch both boots travel even if the hips stay put.
+  if (plan.pivot) sc.sounds.push({ t: at(0.5), name: 'step', level: lv, pivot: true });
+  else sc.sounds.push({ t: at(plan.win[plan.first][1]), name: 'step', level: lv });
+  if (plan.pivot || plan.switching || d > 12) {
+    sc.sounds.push({ t: at(plan.win.other[1]), name: 'step', level: lv * 0.7 });
+  }
 }
 
 function addCall(sc, t0, t1, text, kind) { sc.calls.push({ t0, t1, text, kind }); }
@@ -546,7 +550,10 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       // (on a counter at the same time, the other mitt isn't in his guard: it's held out for my punch)
       let atkPose = ap.pose;
       if (b.type === 'sim') { const fh = ap.hand === 'lh' ? 'rh' : 'lh'; atkPose = { ...ap.pose }; delete atkPose[fh]; delete atkPose[fh === 'rh' ? 'rElb' : 'lElb']; }
-      coach.add({ t0: tImpact - strike + late, rise: strike, hold: rolling ? 0.03 : 0.06, fall: rolling ? 0.3 : 0.24, pose: atkPose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
+      // A short lead step supplies the reach unless a full step is
+      // already carrying the pad holder into range.
+      const stepIn = !sc.rollIn && moveEnd(coach) <= tImpact - strike + late;
+      coach.add({ t0: tImpact - strike + late, stepIn, rise: strike, hold: rolling ? 0.03 : 0.06, fall: rolling ? 0.3 : 0.24, pose: atkPose, arc: ap.arc, tag: 'attack', meta: { punch: b.punch } });
       const side = ap.hand[0];
       // the red warning on his mitt can be switched off in Settings: then you read his shoulders and hands
       if (!opts.noRed) {
@@ -696,10 +703,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
     } else if (b.type === 'move') {
       const dur = MOVE_DUR[b.move] || 0.4;
       if (b.move === 'switch step' && !ghost) {
-        const g0 = myGuardPose(sc);
         sc.switched = !sc.switched;
         me.setBase(t + dur / 2, myGuardPose(sc));
-        void g0;
       }
       const to = myMoveTarget(sc, b.move, me.rootAt(t), t);
       if (!ghost) me.moveRoot(t, dur, to);
@@ -720,9 +725,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       } else t = endT + (ghost ? 0.45 : 0);
       quickNext = true;
     } else if (b.type === 'feint') {
-      const g = myGuardPose(sc);
-      const fp = feintPose(g, b.feint);
-      if (!ghost) me.add({ t0: t, rise: 0.1, hold: 0.07, fall: 0.15, pose: sc.switched ? mirrorPartial(fp.pose) : fp.pose, tag: 'feint' });
+      const fp = feintPose(guardPose(sc.myGuard), b.feint);
+      if (!ghost) me.add({ t0: t, rise: 0.1, hold: 0.07, fall: 0.15, pose: sc.switched ? mirrorPartial(fp.pose) : fp.pose, ease: fp.pose.lf ? 'smooth' : 'out', tag: 'feint' });
       if (b.reaction && b.reaction !== 'bite') {
         const kind = b.reaction === 'drop' ? 'drop' : b.reaction === 'flinch' ? 'flinch' : 'guard';
         coach.add({ t0: t + 0.1, rise: 0.1, hold: 0.22, fall: 0.25, pose: coachReaction(kind), ease: 'smooth', tag: 'react' });
@@ -765,7 +769,10 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
   // end of the rep: a real pad man re-sets his range and squares up to me before he feeds the next one
   // (after walking forward, a check hook or my angle change he is no longer where he started)
   if (!ghost) {
-    const ts = Math.max(t, lastLand + 0.3);
+    // Finish an existing follow or retreat before checking the range.
+    // Scheduling another from mid-step causes a jump and duplicate landings.
+    const ts = Math.max(t, lastLand + 0.3, moveEnd(coach));
+    t = Math.max(t, ts - 0.1);
     const m = me.lastRoot(), c = coach.rootAt(ts), home = coachHome(sc, m, RANGE.pad);
     let dr = home.rot - c.rot;
     while (dr > Math.PI) dr -= 2 * Math.PI;

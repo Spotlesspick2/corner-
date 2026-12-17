@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Fight, LIMIT } from '../js/engine/spar.js';
+import { jointsAt } from '../js/engine/choreo.js';
 import { BOTS, BOT_ORDER } from '../data/bots.js';
 import { makeRng } from '../js/core/rng.js';
 
@@ -85,5 +86,24 @@ test('bots keep their style\'s punch mix, and accuracy stays realistic', async (
     const S = f.stats, his = S.his.landed / S.his.thrown, mine = S.mine.landed / S.mine.thrown;
     assert.ok(his > 0.12 && his < 0.4, `${id}: he lands ${(100 * his).toFixed(0)}%`);
     assert.ok(mine > 0.25 && mine < 0.56, `${id}: I land ${(100 * mine).toFixed(0)}%`);
+  }
+});
+
+test('every sparring partner carries the guard through a switch without jumping', () => {
+  for (const botId of BOT_ORDER) {
+    const fight = new Fight({ botId, tier: 'pro', rng: makeRng(7), ghost: true, labelsOff: true });
+    fight.startRound(1, 1);
+    const track = fight.sc.coach;
+    for (const t of [3, 4]) {
+      const prior = track.baseAt(t);
+      fight.hisSwitch(t, fight.state());
+      const move = track.roots.at(-1), middle = move.t0 + move.dur / 2;
+      const after = track.baseAt(move.t0 + move.dur);
+      assert.ok(prior.hipYaw * after.hipYaw < 0, botId);
+      const a = jointsAt(track, middle - 1e-6), b = jointsAt(track, middle + 1e-6);
+      for (const key of ['head', 'lHand', 'rHand', 'lSh', 'rSh']) {
+        assert.ok(Math.hypot(...a[key].map((x, i) => x - b[key][i])) < 0.001, botId + ' ' + key);
+      }
+    }
   }
 });

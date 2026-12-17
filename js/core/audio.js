@@ -236,8 +236,10 @@ const SOUNDS = {
   // a pivot on the ball of the foot sometimes squeaks
   step(t, o = {}) {
     const lv = (o.level ?? 1) * (0.8 + Math.random() * 0.4);
-    burst(t, 0.05, 'lowpass', 260, 0.7, 0.22 * lv, 0.003, false);
-    thump(t, 95 + Math.random() * 25, 55, 0.07, 0.16 * lv);
+    if (!o.pivot) {
+      burst(t, 0.05, 'lowpass', 260, 0.7, 0.22 * lv, 0.003, false);
+      thump(t, 95 + Math.random() * 25, 55, 0.07, 0.16 * lv);
+    }
     burst(t + 0.006, 0.035 + Math.random() * 0.03, 'bandpass', 1400 + Math.random() * 900, 1.1, 0.06 * lv, 0.004);
     if (o.pivot && Math.random() < 0.45) {
       const ot = t + 0.02, osc = ctx.createOscillator(), g = ctx.createGain();

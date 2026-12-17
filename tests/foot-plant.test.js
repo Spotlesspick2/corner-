@@ -175,3 +175,86 @@ test('check hooks and simultaneous counters turn once around the correct lead sh
     assert.ok(last > 0.8);
   }
 });
+
+test('stance switches pass through a compact guard and replay the same in reverse order', () => {
+  for (const guard of guards) {
+    const sc = createScene({ guard });
+    scheduleRep(sc, [{ type: 'move', actor: 'me', move: 'switch step', step: 0 }], 1);
+    const moves = sc.me.roots.slice(1);
+    assert.equal(moves.length, 2);
+    for (const { t0, dur } of moves) {
+      const middle = t0 + dur / 2, j = jointsAt(sc.me, middle);
+      const a = jointsAt(sc.me, middle - 1e-6), b = jointsAt(sc.me, middle + 1e-6);
+      for (const key of ['lHand', 'rHand', 'lSh', 'rSh', 'head', 'hip']) {
+        assert.ok(a[key].every((x, i) => Math.abs(b[key][i] - x) < 0.001), guard + ' ' + key);
+      }
+      assert.ok(j.lHand[1] > j.hip[1] + 47 && j.rHand[1] > j.hip[1] + 47);
+      assert.ok(Math.abs(j.lHand[0] - j.rHand[0]) > 19);
+      const before = sc.me.poseAt(t0 - 0.001).pose, after = sc.me.poseAt(t0 + dur + 0.001).pose;
+      assert.ok(before.hipYaw * after.hipYaw < 0);
+      assert.deepEqual(jointsAt(sc.me, middle), j);
+    }
+  }
+});
+
+test('footsteps match the landing windows and the planted pivot shoe only scuffs', () => {
+  for (const move of ['step in', 'step back', 'pivot 90', 'switch step']) {
+    const sc = createScene({ guard: 'high' });
+    scheduleRep(sc, [{ type: 'move', actor: 'me', move, step: 0 }], 1);
+    for (const m of sc.me.roots.slice(1)) {
+      const sounds = sc.sounds.filter(s => s.name === 'step' && s.t > m.t0 && s.t <= m.t0 + m.dur + 1e-6);
+      assert.equal(sounds.length, 2, move);
+      const pivot = move === 'pivot 90';
+      const first = move === 'step back' || m === sc.me.roots[2] ? 'r' : 'l';
+      assert.equal(!!sounds[0].pivot, pivot);
+      if (pivot) assert.ok(jointsAt(sc.me, sounds[0].t).rToe[1] > 3);
+      else assert.ok(jointsAt(sc.me, sounds[0].t)[first + 'Toe'][1] < 0.501);
+      assert.ok(Math.abs(sounds[1].t - m.t0 - m.dur) < 1e-6);
+      assert.ok(!sounds[1].pivot);
+    }
+  }
+  const sc = createScene();
+  sc.me.moveRoot(1, 0.3, { x: 30 }, { quiet: true });
+  assert.deepEqual(sc.sounds, []);
+});
+
+test('the holder takes one lead step with clearance and only one retreat after a hook', () => {
+  for (const [punch, defence] of [['1', 'slip left'], ['2', 'catch'], ['3', 'block'], ['4', 'roll left']]) {
+    const sc = createScene();
+    scheduleRep(sc, [{ type: 'incoming', punch, defence, step: 0 }], 1, { reaction: 0.6 });
+    const a = sc.coach.actions.find(a => a.tag === 'attack');
+    const at = t => jointsAt(sc.coach, t).lToe;
+    if (punch === '1' || punch === '2') {
+      const start = at(a.t0);
+      assert.ok(at(a.t0 + 0.35 * a.rise)[1] > 2);
+      assert.ok(Math.abs(at(a.t0 + a.rise)[2] - start[2] - 14) < 0.01);
+      assert.equal(at(a.t0 + a.rise)[1], 0.5);
+      assert.ok(at(a.t1 - a.fall * 0.425)[1] > 2);
+      assert.ok(Math.abs(at(a.t1)[2] - start[2]) < 0.01);
+    } else {
+      const steps = sc.coach.roots.slice(1);
+      assert.equal(steps.length, 2);
+      assert.equal(sc.sounds.filter(s => s.name === 'step').length, 4);
+      assert.ok(steps[1].t0 > steps[0].t0 + steps[0].dur);
+      for (const { t0, dur } of steps) for (const t of [t0, t0 + dur]) {
+        const before = at(t - 1e-6), after = at(t + 1e-6);
+        assert.ok(before.every((x, i) => Math.abs(after[i] - x) < 0.001));
+      }
+    }
+  }
+});
+
+test('foot and switch feints lift the lead shoe and leave the rear foot in place', () => {
+  for (const switched of [false, true]) for (const feint of ['foot', 'switch']) {
+    const sc = createScene();
+    if (switched) { sc.me.base = mirrorPose(sc.me.base); sc.switched = true; }
+    scheduleRep(sc, [{ type: 'feint', feint, step: 0 }], 1, { keepSwitched: true });
+    const a = sc.me.actions.find(a => a.tag === 'feint');
+    const start = jointsAt(sc.me, a.t0), peak = jointsAt(sc.me, a.t0 + a.rise);
+    const [front, rear] = switched ? ['rToe', 'lToe'] : ['lToe', 'rToe'];
+    assert.ok(peak[front][1] > 2);
+    assert.ok(Math.abs(peak[front][2] - start[front][2]) <= 8.01);
+    assert.deepEqual(start[rear], peak[rear]);
+    assert.deepEqual(jointsAt(sc.me, a.t1)[front], start[front]);
+  }
+});

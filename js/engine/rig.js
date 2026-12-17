@@ -52,7 +52,7 @@ export function ik2(root, target, l1, l2, pole) {
 const DEFAULT_POSE = {
   hip: [-4, 92, 0], yaw: 0.6, hipYaw: 0.7, lean: 0.08, tilt: 0,
   head: [0, -2, 3], lh: [5, 149, 44], rh: [-8, 145, 29],
-  lf: [5, 0, 24], rf: [-17, 0, -22], lfa: 0.25, rfa: 1.0,
+  lf: [5, 0, 24], rf: [-17, 0, -22], lfa: 0.25, rfa: 1.0, lLift: 0, rLift: 0,
   lElb: 0.1, rElb: 0.1, lSh: 0, rSh: 0, lMitt: 0, rMitt: 0, lHand: 0, rHand: 0,
   // fist turn: 0 = thumb up (palm facing the midline), PI/2 = palm down, negative = palm toward yourself
   lRoll: 0.3, rRoll: 0.4,

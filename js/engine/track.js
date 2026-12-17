@@ -84,6 +84,33 @@ function rollHeel(foot, lift, x, y, z) {
   foot[1] = Math.max(foot[1], Math.min(foot[1] + rise, (lift || 0) + BONES.maxHeelRise));
 }
 
+const toW = (r, p) => {
+  const c = Math.cos(r.rot), s = Math.sin(r.rot);
+  return [p[0] * c + p[2] * s + r.x, -p[0] * s + p[2] * c + r.z];
+};
+const toL = (r, w) => {
+  const dx = w[0] - r.x, dz = w[1] - r.z;
+  const c = Math.cos(r.rot), s = Math.sin(r.rot);
+  return [dx * c - dz * s, dx * s + dz * c];
+};
+// world facing of each foot: left toe angle = +lfa, right = -rfa (local), plus the root turn
+const angW = (b, f, r) => (f === 'lf' ? b.lfa : -b.rfa) + r.rot;
+
+// Both feet pass through neutral while the guard changes sides. Bring
+// both hands into cover through the middle of a long or low guard switch.
+function switchGuard(plan, u) {
+  const stance = { ...plan.b0 };
+  blendInto(stance, plan.b1, ease(u));
+  const cover = Math.sin(Math.PI * u) ** 2;
+  for (const side of ['lh', 'rh']) {
+    const hand = stance[side];
+    hand[0] = lerp(hand[0], side === 'lh' ? 11 : -11, cover);
+    hand[1] = lerp(hand[1], Math.max(hand[1], stance.hip[1] + 50), cover);
+    hand[2] = lerp(hand[2], 28, cover);
+  }
+  return stance;
+}
+
 export class Track {
   constructor(base, root, opts = {}) {
     this.base = base;
@@ -130,7 +157,7 @@ export class Track {
     const r = { t0, dur, from, to: { ...from, ...to }, lift: opts.lift ?? 7, pivot: opts.pivot || null, quiet: !!opts.quiet };
     this.roots.push(r);
     this.roots.sort((a, b) => a.t0 - b.t0);
-    if (this.onMove) this.onMove(r);
+    if (this.onMove && !r.quiet && dur > 0) this.onMove(r, this._stepPlan(r));
   }
 
   lastRoot() { return this.roots[this.roots.length - 1].to; }
@@ -144,8 +171,7 @@ export class Track {
     return cur;
   }
 
-  rootAt(t) {
-    const cur = this._moveAt(t);
+  rootAt(t, cur = this._moveAt(t)) {
     const u = cur.dur > 0 ? Math.min(1, Math.max(0, (t - cur.t0) / cur.dur)) : 1;
     const e = ease(u);
     return {
@@ -211,7 +237,9 @@ export class Track {
   }
 
   poseAt(t) {
-    const base = this.baseAt(t);
+    const mv = this._moveAt(t), root = this.rootAt(t, mv);
+    const plan = root.stepU >= 0 ? this._stepPlan(mv) : null;
+    const base = plan?.switching ? switchGuard(plan, root.stepU) : this.baseAt(t);
     const pose = { ...base };
     for (const k in base) if (Array.isArray(base[k])) pose[k] = base[k].slice();
     // rhythm: a light bounce through the knees
@@ -272,7 +300,7 @@ export class Track {
       active.push(a);
     }
     active.sort((a, b) => a.t0 - b.t0);
-    let striking = false;
+    let striking = false, stepIn = 0;
     for (const a of active) {
       if (a.chain) {
         let ap = a.pose;
@@ -284,6 +312,7 @@ export class Track {
         }
         if (ap) for (const g of ['lower', 'torso', 'hand', 'roll']) {
           const w = this.chainEnv(a, t, g);
+          if (a.stepIn && g === 'lower') stepIn = lerp(stepIn, 1, w);
           if (w !== 0) blendInto(pose, ap, w, (k) => (GROUP[k] || 'torso') === g);
         }
         if (a.add) addInto(pose, a.add, this.envelope(a, t));
@@ -322,15 +351,22 @@ export class Track {
         if (o) pose[other] = [o[0] + d[0] * 0.9, o[1] + d[1] * 0.7, o[2] + d[2] * 0.9];
       }
     }
-    const root = this.rootAt(t);
     // Keep the strike's local turn through a travelling step. Applying it
     // after placement also keeps the heel continuous at both step edges.
     const left = striking ? pose.lfa - base.lfa : 0;
     const right = striking ? pose.rfa - base.rfa : 0;
     if (root.stepU >= 0) {
-      this._plantFeet(pose, t, root);
+      this._plantFeet(pose, t, root, mv, plan);
       pose.lfa += left;
       pose.rfa += right;
+    }
+    // The holder steps onto the lead foot and then brings it back.
+    // Both ends of the short step are planted, including the catch.
+    if (stepIn > 0) {
+      const lift = 8 * stepIn * (1 - stepIn);
+      pose.lf[2] += 14 * stepIn;
+      pose.lf[1] += lift;
+      pose.lLift = (pose.lLift || 0) + lift;
     }
     if (left) turnBoot(pose.lf, pose.lfa - left, pose.lfa);
     if (right) turnBoot(pose.rf, right - pose.rfa, -pose.rfa);
@@ -346,24 +382,14 @@ export class Track {
     return { pose, root, fx, active, exhalation };
   }
 
-  // Feet stay where they are on the floor until it is their turn to step.
-  // mv: the root move being stepped (by default the one at time t); a follower's extra step can pass its own
-  _plantFeet(pose, t, root, mv = this._moveAt(t)) {
-    if (!(mv.dur > 0)) return;
-    const u = root.stepU;
+  // Reuse the same contact windows for sound and motion. Live sparring
+  // can shift both endpoints between frames, so check their identities.
+  _stepPlan(mv) {
     const b0 = this.baseAt(mv.t0), b1 = this.baseAt(mv.t0 + mv.dur - 1e-6);
-    const toW = (r, p) => {
-      const c = Math.cos(r.rot), s = Math.sin(r.rot);
-      return [p[0] * c + p[2] * s + r.x, -p[0] * s + p[2] * c + r.z];
-    };
-    const toL = (r, w) => {
-      const dx = w[0] - r.x, dz = w[1] - r.z;
-      const c = Math.cos(r.rot), s = Math.sin(r.rot);
-      return [dx * c - dz * s, dx * s + dz * c];
-    };
-    // world facing of each foot: left toe angle = +lfa, right = -rfa (local), plus the root turn
-    const angW = (b, f, r) => (f === 'lf' ? b.lfa : -b.rfa) + r.rot;
     const from = mv.from, to = mv.to;
+    const prev = this.lastPlan;
+    if (prev && prev.from === from && prev.to === to && prev.b0 === b0 && prev.b1 === b1) return prev;
+    const switching = (b0.lf[2] >= b0.rf[2]) !== (b1.lf[2] >= b1.rf[2]);
     const dRot = to.rot - from.rot;
     const travel = toL(from, [to.x, to.z]);
     // A 90 degree pivot can carry the hips more than 45 cm. Identify
@@ -383,7 +409,7 @@ export class Track {
         }
       }
     }
-    const pivot = !!anchor || (Math.abs(dRot) > 0.25 && Math.hypot(travel[0], travel[1]) < 45);
+    const pivot = !switching && (!!anchor || (Math.abs(dRot) > 0.25 && Math.hypot(travel[0], travel[1]) < 45));
     // which foot leads the step
     const leadKey = (b0.lf[2] >= b0.rf[2]) ? 'lf' : 'rf';
     const rearKey = leadKey === 'lf' ? 'rf' : 'lf';
@@ -397,6 +423,17 @@ export class Track {
     } else if (Math.abs(travel[1]) >= Math.abs(travel[0]) * 0.7) first = travel[1] >= 0 ? leadKey : rearKey;
     else first = travel[0] >= 0 ? 'lf' : 'rf';
     const win = pivot ? { [first]: [0, 1], other: [0.12, 1] } : { [first]: [0, 0.62], other: [0.36, 1] };
+    this.lastPlan = { b0, b1, from, to, dRot, anchor, pivot, switching, first, win };
+    return this.lastPlan;
+  }
+
+  // Feet stay where they are on the floor until it is their turn to step.
+  // mv: the root move being stepped (by default the one at time t); a follower's extra step can pass its own
+  _plantFeet(pose, t, root, mv = this._moveAt(t), plan = null) {
+    if (!(mv.dur > 0)) return;
+    const u = root.stepU;
+    const { b0, b1, from, to, dRot, anchor, pivot, first, win } = plan || this._stepPlan(mv);
+    const radius = BONES.toeReach * BONES.ballFraction;
     const lift = Math.min(4.5, (mv.lift ?? 7) * 0.6);
     for (const f of ['lf', 'rf']) {
       const w = win[f] || win.other;
@@ -425,7 +462,13 @@ export class Track {
       const up = moved > 3 && !(pivot && f === first) ? arc * lift : 0;
       const heel = anchor?.foot === f ? 1.25 * arc : 0;
       const cur = pose[f] || b0[f];
-      pose[f === 'lf' ? 'lLift' : 'rLift'] = up;
+      const liftKey = f === 'lf' ? 'lLift' : 'rLift';
+      if (pose[liftKey] && !plan?.switching) {
+        // An airborne foot feint may overlap a step out to the side.
+        pl[0] += cur[0] - b0[f][0];
+        pl[1] += cur[2] - b0[f][2];
+      }
+      pose[liftKey] = (pose[liftKey] || 0) + up;
       pose[f] = [pl[0], Math.max(cur[1], heel) + up, pl[1]];
       const a = facing - root.rot;
       if (f === 'lf') pose.lfa = a; else pose.rfa = -a;

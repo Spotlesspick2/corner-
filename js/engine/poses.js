@@ -280,10 +280,10 @@ export function feintPose(g, f) {
     case '2': return { pose: { yaw: g.yaw - 0.25, rSh: 4, head: add3(g.head, [3, -2, 3]), rh: add3(g.rh, [2, 0, 8]) } };
     case 'shoulder': return { pose: { yaw: g.yaw + 0.2, lSh: 6, head: add3(g.head, [-2, -2, 3]) } };
     case '1b': case '2b': case 'level': return { pose: { hip: add3(g.hip, [0, -13, 0]), lean: g.lean + 0.15, head: add3(g.head, [0, -9, 5]) } };
-    case 'foot': return { pose: { lf: add3(g.lf, [0, 6, 6]), hip: add3(g.hip, [0, -2, 3]) } };
+    case 'foot': return { pose: { lf: add3(g.lf, [0, 6, 6]), lLift: 3, hip: add3(g.hip, [0, -2, 3]) } };
     case 'head': return { pose: { head: add3(g.head, [-6, -5, 6]), tilt: -0.1 } };
     case 'draw': return { pose: { lh: [14, 114, 32], head: add3(g.head, [0, 0, 2]) } };
-    case 'switch': return { pose: { lf: add3(g.lf, [-6, 4, -8]) } };
+    case 'switch': return { pose: { lf: add3(g.lf, [-6, 4, -8]), lLift: 2 } };
     case '3': return { pose: { yaw: g.yaw - 0.12, lh: add3(g.lh, [6, 0, 4]), lElb: 0.6 } };
     default: return { pose: {} };
   }
@@ -294,8 +294,7 @@ export function attackPose(punch, aim) {
   const g = GUARD_POSES.holder;
   const k = punch[0];
   const body = isBody(punch);
-  const step = [0, 0, 14];
-  const base = { hip: add3(g.hip, [0, body ? -9 : -1, 12]), lf: add3(g.lf, step), lean: g.lean + 0.1 + (body ? 0.12 : 0) };
+  const base = { hip: add3(g.hip, [0, body ? -9 : -1, 12]), lean: g.lean + 0.1 + (body ? 0.12 : 0) };
   let o, arc = null;
   if (k === '1') o = { ...base, yaw: 0.95, lh: aim, lElb: 0, rh: [-9, 146, 36], rElb: 0.05 };
   else if (k === '2') o = { ...base, yaw: -0.35, hipYaw: -0.05, rh: aim, rElb: 0, lh: [10, 146, 38], lElb: 0.05, rf: add3(g.rf, [0, 4, 0]), rfa: 0.35 };
