@@ -14,6 +14,10 @@ import { PARTNER } from '../data/coaches.js';
 
 S.load();
 const settings = S.settings();
+if (settings.reviewCamera) {
+  toast('Camera off. Review the privacy notice in Settings to turn tracking back on.', 8000);
+  S.setSetting('reviewCamera', false);
+}
 initVoice(settings);
 setVolume(settings.sfxVolume);
 V.applyDisplay();

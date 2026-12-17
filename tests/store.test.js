@@ -100,3 +100,24 @@ test('well-checksummed backups with malformed progress are rejected before writi
   assert.equal(writes, 0);
   assert.deepEqual(S.progress().diary, []);
 });
+
+test('restoring a profile cannot silently turn on the camera or TV tracking', t => {
+  withStorage(t, () => {});
+  S._reset();
+  Object.assign(S.settings(), { trackMode: 'camera', cameraNotice: 1, tvMirror: true });
+  const code = S.makeBackup();
+  S.restoreBackup(code);
+  assert.equal(S.settings().trackMode, 'auto');
+  assert.equal(S.settings().tvMirror, false);
+  assert.equal(S.settings().reviewCamera, true);
+});
+
+test('invalid ages preserve the previous age and recommendations', () => {
+  S._reset();
+  S.applyAge(9);
+  for (const value of ['abc', 10.5, 101, -1]) {
+    assert.equal(S.applyAge(value), null);
+    assert.equal(S.settings().age, 9);
+    assert.equal(S.settings().roundLen, 60);
+  }
+});

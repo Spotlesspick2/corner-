@@ -93,6 +93,24 @@ def layouts(page):
             assert not overflow, (width, route, overflow)
 
 
+def camera_choices(page):
+    auto = page.get_by_role('button', name='Automatic', exact=True)
+    camera = page.get_by_role('button', name='Camera tracking', exact=True)
+    mirror = page.get_by_role('switch', name='Phone tracks me, TV shows the fight')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    camera.click()
+    expect(auto).to_have_attribute('aria-pressed', 'true')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    mirror.click()
+    expect(mirror).to_have_attribute('aria-checked', 'false')
+    page.once('dialog', lambda dialog: dialog.accept())
+    mirror.click()
+    expect(camera).to_have_attribute('aria-pressed', 'true')
+    auto.click()
+    expect(mirror).to_have_attribute('aria-checked', 'false')
+    print('Camera and TV privacy choices passed')
+
+
 def storage(page):
     page.evaluate("""async () => {
         const store = await import('./js/core/store.js');
@@ -115,7 +133,39 @@ def storage(page):
         (await import('./js/core/store.js')).save(true);
     }""")
     expect(alert).to_be_hidden()
+    camera_choices(page)
     print('Suspension, quota warning and backup recovery passed')
+
+
+def synthetic_camera(page):
+    # Supply a blank local canvas instead of requesting access to a physical camera.
+    result = page.evaluate("""async () => {
+        const {PoseTracker} = await import('./js/track/pose.js');
+        const tracker = new PoseTracker();
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 240;
+        const ctx = canvas.getContext('2d');
+        const stream = canvas.captureStream(15);
+        const paint = setInterval(() => ctx.fillRect(0, 0, 320, 240), 70);
+        const media = navigator.mediaDevices;
+        Object.defineProperty(media, 'getUserMedia', {configurable:true, value:async () => stream});
+        try {
+            await tracker.start(document.body);
+            const deadline = performance.now() + 10000;
+            while (!tracker.nRead && performance.now() < deadline)
+                await new Promise(resolve => setTimeout(resolve, 100));
+            if (!tracker.nRead || tracker.analyser.ready) throw Error('Expected an uncalibrated tracker');
+            return tracker.worker ? 'worker' : 'main thread';
+        } finally {
+            clearInterval(paint);
+            delete media.getUserMedia;
+            tracker.stop();
+            if (stream.getTracks().some(t => t.readyState !== 'ended') || document.querySelector('.cam-box'))
+                throw Error('Camera still open');
+        }
+    }""")
+    print('Offline synthetic camera inference and cleanup passed on', result)
 
 
 def offline(page, server):
@@ -169,6 +219,7 @@ def offline(page, server):
     page.evaluate("location.hash='/settings'")
     expect(page.locator('.offline-box')).to_contain_text('App and drills stored')
     expect(page.locator('.off-row.ready')).to_have_count(1)
+    synthetic_camera(page)
     assert page.evaluate('''async ({clip,size,count}) => {
         const off = await import('./js/core/offline.js');
         if ((await off.status()).tracker !== 1) throw Error('tracker not ready');

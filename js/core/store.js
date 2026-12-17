@@ -44,6 +44,12 @@ export function load() {
   if (raw && raw.settings && !raw.settings.catchV) { if (raw.settings.catchHand === 'lead') mem.settings.catchHand = 'auto'; mem.settings.catchV = 2; }
   // the cross-arm guard was taken out of the course
   for (const k of ['defGuard', 'sparGuard', 'guard']) if (mem.settings[k] === 'crossarm') mem.settings[k] = 'high';
+  // Camera choice is local to this installation. Old profiles predate the metrics notice.
+  if (mem.settings.trackMode === 'camera' && mem.settings.cameraNotice !== 1) {
+    mem.settings.trackMode = 'auto';
+    mem.settings.tvMirror = false;
+    mem.settings.reviewCamera = true;
+  }
   mem.progress = { ...clone(DEFAULT_PROGRESS), ...(raw && raw.progress) };
   return mem;
 }
@@ -53,8 +59,8 @@ export function load() {
 // boxers (amateur rounds are shorter for schoolboys and juniors, three minutes from youth upward). Only a
 // starting point: every value can still be changed after.
 export function ageSettings(age) {
-  const a = Math.round(+age);
-  if (!a || a < 4 || a > 100) return null;
+  const a = Number(age);
+  if (!Number.isInteger(a) || a < 4 || a > 100) return null;
   const r = (padSpeed, reaction, fireBack, roundLen, level, pace, sparTier) => ({ padSpeed, reaction, fireBack, roundLen, restLen: 60, level, pace, sparTier });
   if (a <= 10) return r(0.5, 1.0, 0.1, 60, 1, 'slow', 'beginner');
   if (a <= 12) return r(0.75, 0.85, 0.15, 90, 2, 'slow', 'beginner');
@@ -67,7 +73,8 @@ export function ageSettings(age) {
 }
 export function applyAge(age) {
   const rec = ageSettings(age);
-  settings().age = rec ? Math.round(+age) : '';
+  if (!rec && String(age).trim()) return null;
+  settings().age = rec ? Number(age) : '';
   if (rec) Object.assign(settings(), rec);
   save();
   return rec;
@@ -209,7 +216,9 @@ function b64decode(b) {
 }
 
 export function makeBackup() {
-  const json = JSON.stringify({ v: 1, settings: mem.settings || settings(), progress: mem.progress || progress() });
+  const copy = { ...settings() };
+  delete copy.cameraNotice;
+  const json = JSON.stringify({ v: 1, settings: copy, progress: progress() });
   const body = b64encode(json);
   return `CORNER1.${body}.${checksum(body)}`;
 }
@@ -225,6 +234,12 @@ export function restoreBackup(code) {
   const invalid = () => { throw new Error('Invalid backup data. Your progress has not been replaced.'); };
   if (data?.v !== 1 || !record(data.settings) || !record(data.progress)) invalid();
   const settings = { ...clone(DEFAULT_SETTINGS), ...data.settings };
+  delete settings.cameraNotice;
+  if (settings.trackMode === 'camera') {
+    settings.trackMode = 'auto';
+    settings.tvMirror = false;
+    settings.reviewCamera = true;
+  }
   const progress = { ...clone(DEFAULT_PROGRESS), ...data.progress };
   // Older codes can lack newer fields. Reject bad containers before they reach the views.
   for (const [key, value] of Object.entries(DEFAULT_PROGRESS)) {

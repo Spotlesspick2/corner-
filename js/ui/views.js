@@ -772,15 +772,35 @@ export function viewSettings() {
   const tmText = (m) => (m === 'camera'
     ? 'Camera frames stay on this device and are not saved. Scores and punch counts are estimates. Poor light or hidden joints can cause missed movements. The camera cannot measure force or judge your full technique. Prop the phone about 2 m away at chest height.'
     : 'Your boxer on screen does every move for you: you shadow it.');
+  const cameraNotice = 'Video stays on this device. Google’s MediaPipe notice says it sends usage and performance metrics to Google. Choose Automatic to train without the camera or MediaPipe.';
+  const chooseTracking = (mode) => {
+    const camera = mode === 'camera';
+    if (camera && s.trackMode !== mode && !confirm(cameraNotice + '\n\nEnable camera tracking on this device?')) return false;
+    set('cameraNotice', camera ? 1 : null);
+    set('trackMode', mode);
+    if (!camera) {
+      set('tvMirror', false);
+      tvB.classList.remove('on');
+      tvB.setAttribute('aria-checked', 'false');
+    }
+    tmNote.textContent = tmText(mode);
+    for (const [button, value] of tmBtns) {
+      button.classList.toggle('gold', value === mode);
+      button.setAttribute('aria-pressed', String(value === mode));
+    }
+    return true;
+  };
   const tmBtn = (m, label) => {
     const b = h('button', { class: 'btn small' + ((s.trackMode || 'auto') === m ? ' gold' : ''), 'aria-pressed': String((s.trackMode || 'auto') === m),
-      onclick: () => { set('trackMode', m); tmNote.textContent = tmText(m); tmBtns.forEach(([x, v]) => { x.classList.toggle('gold', v === m); x.setAttribute('aria-pressed', String(v === m)); }); } }, label);
+      onclick: () => chooseTracking(m) }, label);
     tmBtns.push([b, m]);
     return b;
   };
   tmNote.textContent = tmText(s.trackMode || 'auto');
   el.append(h('div', { class: 'field' }, h('label', null, 'How you train', tmNote),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, tmBtn('auto', 'Automatic'), tmBtn('camera', 'Camera tracking'))));
+  el.append(h('p', { class: 'muted small' }, cameraNotice, ' ',
+    h('a', { href: 'https://policies.google.com/privacy', target: '_blank', rel: 'noopener noreferrer' }, 'Google privacy policy')));
   // camera tracking: just the upper body (close, phone at chest height) or the whole body with the feet
   const tbBtns = [];
   const tbNote = h('small', null, '');
@@ -808,10 +828,10 @@ export function viewSettings() {
   const tvB = h('button', { class: 'switch' + (s.tvMirror ? ' on' : ''), role: 'switch', 'aria-checked': String(!!s.tvMirror), 'aria-label': 'Phone tracks me, TV shows the fight',
     onclick: () => {
       const v = !S.settings().tvMirror;
+      if (v && !chooseTracking('camera')) return;
       set('tvMirror', v);
       tvB.classList.toggle('on', v); tvB.setAttribute('aria-checked', String(v));
       if (v) { // a living-room ring needs the feet: full body and camera tracking go with it
-        set('trackMode', 'camera'); tmNote.textContent = tmText('camera'); tmBtns.forEach(([x, m]) => { x.classList.toggle('gold', m === 'camera'); x.setAttribute('aria-pressed', String(m === 'camera')); });
         set('trackBody', 'full'); tbNote.textContent = tbText('full'); tbBtns.forEach(([x, m]) => { x.classList.toggle('gold', m === 'full'); x.setAttribute('aria-pressed', String(m === 'full')); });
       }
     } });
@@ -821,7 +841,9 @@ export function viewSettings() {
   // age: one box that sets the recommended speed, reaction time, rounds and sparring level for that age
   const ageIn = h('input', { type: 'number', min: 4, max: 100, inputmode: 'numeric', value: s.age || '', placeholder: 'Age', 'aria-label': 'Your age', style: { width: '84px' } });
   const ageApply = () => {
+    if (!ageIn.reportValidity()) return;
     const rec = S.applyAge(ageIn.value);
+    if (!ageIn.value) { toast('Age cleared. Your training settings are unchanged.'); return; }
     if (!rec) { toast('Type an age between 4 and 100.'); return; }
     toast(`Set for age ${S.settings().age}: ${rec.padSpeed}x pads, ${rec.roundLen / 60} min rounds. Change anything below.`, 3500);
     dispatchEvent(new HashChangeEvent('hashchange'));
