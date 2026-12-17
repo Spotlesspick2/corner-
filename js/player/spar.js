@@ -9,6 +9,7 @@ import * as S from '../core/store.js';
 import { BOTS, BRAINS, tierOf, SPAR_SESSIONS, ROUND_TALK } from '../../data/bots.js';
 import { Fight, cornerAdvice, topKey, pct, KIND_SAY, LIMIT, RING_HALF, ZONE_TIP, reachOf } from '../engine/spar.js';
 import { offsetRoot } from '../track/puppet.js';
+import { practiceTime } from '../core/pads.js';
 import { makeTimeline, events as timelineEvents } from '../core/timer.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow } from '../core/audio.js';
@@ -69,6 +70,7 @@ export class SparPlayer extends Player {
   }
 
   startSession(tl) {
+    this.beginPractice();
     this.hidePanel();
     this.phase = 'session';
     this.root.classList.remove('demo');
@@ -88,7 +90,6 @@ export class SparPlayer extends Player {
     this.score = this.tracker ? new SessionScore() : null;
     if (this.s.trackMode === 'camera' && !this.audioMode) this.startTracking();
     this.title(`${this.bot.name} “${this.bot.nickname}”`, `${this.tier.name} · ${this.session.name}`);
-    this.sessWall = performance.now();
     this.say(`${this.bot.name}. ${this.tier.name} level. Touch gloves. Hands up, eyes open.`, 'info');
     this.setLastRoute();
   }
@@ -371,11 +372,23 @@ export class SparPlayer extends Player {
     this.overrideCall = '';
     this.clock('', '');
     const st = this.fight.stats;
-    const mins = this.tl.total / 60;
-    S.markDone(`spar:${this.bot.id}:${this.session.id}`, { kind: 'spar', mins, rounds: this.tl.rounds, title: `Spar · ${this.bot.name}` });
-    S.recordSpar(this.bot.id, { tier: this.tier.id, session: this.session.id, camera: !!this.ghost, landed: st.mine.landed, thrown: st.mine.thrown, took: st.his.landed, faced: st.his.thrown });
-    this.say(`Time! Touch gloves. ${this.ghost ? '' : 'Good work.'}`, 'call');
-    this.showSummary();
+    const { mins, rounds, work, complete } = practiceTime(this.tl, this.sessTime(), this.skipped);
+    const id = `spar:${this.bot.id}:${this.session.id}`;
+    const title = `Spar · ${this.bot.name}`;
+    try {
+      if (!complete) {
+        if (rounds || work >= 60) S.markDone('partial:' + id, { ids: [], kind: 'spar', mins, rounds, title: title + ' · partial' });
+        this.setBar([['✕', () => this.close('done')]]);
+        this.panel(h('h2', null, 'Sparring ended'),
+          h('p', null, `${rounds} full rounds. Skipped work leaves this session unscored.`),
+          h('button', { class: 'btn primary', onclick: () => this.close('done') }, 'Done'));
+        return;
+      }
+      S.markDone(id, { kind: 'spar', mins, rounds, title });
+      S.recordSpar(this.bot.id, { tier: this.tier.id, session: this.session.id, camera: !!this.ghost, landed: st.mine.landed, thrown: st.mine.thrown, took: st.his.landed, faced: st.his.thrown });
+      this.say(`Time! Touch gloves. ${this.ghost ? '' : 'Good work.'}`, 'call');
+      this.showSummary();
+    } finally { this.finishPractice(); }
   }
   showRate() { this.showSummary(); }
   showSummary() {

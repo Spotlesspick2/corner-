@@ -572,6 +572,86 @@ def pads(page):
     print('Offline Auto Coach, small and empty pools, programme and mixed pads passed')
 
 
+def player_results(page):
+    # Move the debug player's clock to each boundary without waiting several minutes.
+    holders = "import('./js/core/wake.js').then(w => w.awakeHolders())"
+    log = "import('./js/core/store.js').then(s => s.progress().log)"
+    bots = "import('./js/core/store.js').then(s => s.progress().bots || {})"
+    panel = page.locator('.p-panel')
+    player = page.locator('.player')
+
+    def start(route):
+        page.evaluate('route => location.hash = route', route)
+        page.wait_for_function("window.__corner.player?.phase === 'session'")
+        assert page.evaluate(holders) == 1
+
+    def finish():
+        panel.get_by_role('button', name='Done', exact=True).click()
+        expect(player).to_have_count(0)
+        assert page.evaluate(holders) == 0
+
+    start('/free?rounds=2&work=60&rest=30&done=test-pads')
+    player.get_by_role('button', name='Pause', exact=True).press('Space')
+    assert page.evaluate(holders) == 0
+    frozen = page.evaluate('window.__corner.player.st')
+    page.wait_for_timeout(180)
+    assert page.evaluate("""t => {
+        const p = window.__corner.player;
+        return p.paused && p.st === t && p.raf === null && p.interval === null;
+    }""", frozen)
+    player.get_by_role('button', name='Resume', exact=True).click()
+    assert page.evaluate(holders) == 1
+    page.evaluate("""() => {
+        const p = window.__corner.player;
+        if (!p.audioMode || p.tracker || p.ghost) throw Error('Expected automatic audio mode');
+        window.stops = 0;
+        p.tracker = {stop() { window.stops++; }};
+        p.st = p.sessT0 + p.tl.segs[3].t0 + 5;
+        p.skipSeg();
+        p.skipSeg();
+    }""")
+    expect(panel).to_contain_text('1 of 2 full rounds')
+    assert page.evaluate("""() => {
+        const p = window.__corner.player;
+        return window.stops === 1 && !p.tracker && p.finished && p.raf === null && p.interval === null;
+    }""")
+    assert page.evaluate(holders) == 0
+    entry = page.evaluate(log)[-1]
+    assert entry['id'] == 'partial:test-pads' and entry['rounds'] == 1, entry
+    assert abs(entry['mins'] * 60 - 100) < 0.01, entry
+    assert not page.evaluate("import('./js/core/store.js').then(s => s.isDone('test-pads'))")
+    panel.get_by_role('button', name='Again').click()
+    assert page.evaluate(holders) == 1
+    page.evaluate("""() => {
+        const p = window.__corner.player;
+        if (p.finished || p.skipped.size || p.stats.reps || p.phase !== 'session') throw Error('Stale replay');
+        p.st = p.sessT0 + p.tl.total + 0.05;
+    }""")
+    expect(panel).to_contain_text('Session done')
+    assert page.evaluate(holders) == 0
+    finish()
+    entries = page.evaluate(log)
+    assert entries[-1]['id'] == 'test-pads' and entries[-1]['rounds'] == 2
+    assert entries[-2] == entry
+
+    previous = page.evaluate(bots)
+    for route, title in [('/play/tq-1', 'Practice ended'), ('/spar/ferrer', 'Sparring ended')]:
+        start(route)
+        page.evaluate("""() => {
+            const p = window.__corner.player;
+            for (const seg of p.tl.segs.filter(s => s.type === 'work')) {
+                p.st = p.sessT0 + seg.t0;
+                p.skipSeg();
+            }
+            p.st = p.sessT0 + p.tl.total + 0.05;
+        }""")
+        expect(panel).to_contain_text(title)
+        finish()
+        assert page.evaluate(log) == entries
+    assert page.evaluate(bots) == previous
+    print('Offline pause, replay, player cleanup and skipped lesson and sparring results passed')
+
+
 def repair(page, server):
     page.evaluate("location.hash='/settings'")
     expect(page.locator('.offline-box')).to_contain_text('App and drills stored')
@@ -682,6 +762,7 @@ def offline(page, server):
     mind(page)
     basics(page)
     pads(page)
+    player_results(page)
 
 
 def first_install(browser, server, url):

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STYLES } from '../data/course.js';
 import { stylePool } from '../js/content/library.js';
-import { padLesson, padRounds, repPace } from '../js/core/pads.js';
+import { padLesson, padRounds, practiceTime, repPace } from '../js/core/pads.js';
 
 test('Auto Coach preserves tiny pools and never fills an empty style with harder drills', () => {
   for (const style of STYLES) {
@@ -44,4 +44,16 @@ test('regular pads retain speed changes and explicit session lengths', () => {
   assert.equal(explicit.total, 230);
   assert.equal(explicit.segs.at(-1).pace, 'fast');
   assert.equal(padLesson(settings, {}).segs[3].pace, 'fast');
+});
+
+test('only elapsed segments count, with no credit for skipped work or waiting to calibrate', () => {
+  const tl = padRounds({}, { rounds: 2, work: 60, rest: 30 });
+  assert.deepEqual(practiceTime(tl, -2, new Map()), { mins: 0, work: 0, rounds: 0, complete: false });
+  assert.deepEqual(practiceTime(tl, 75, new Map()), { mins: 1.25, work: 60, rounds: 1, complete: false });
+  assert.deepEqual(practiceTime(tl, 200, new Map([[0, 5], [2, 30]])),
+    { mins: 2, work: 120, rounds: 2, complete: true });
+  assert.deepEqual(practiceTime(tl, 155, new Map([[1, 45], [2, 15]])),
+    { mins: 95 / 60, work: 75, rounds: 1, complete: false });
+  const all = new Map(tl.segs.map((s, i) => [i, s.dur]));
+  assert.deepEqual(practiceTime(tl, tl.total, all), { mins: 0, work: 0, rounds: 0, complete: false });
 });

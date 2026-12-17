@@ -41,3 +41,19 @@ export function repPace(settings, lesson, seg, elapsed, auto) {
   if (auto && seg.dur - elapsed < 30) return 'fast';
   return seg.pace;
 }
+
+// The session clock stops for pauses and calibration, but it jumps forward
+// on Skip. Keep the unplayed tail of each segment out of the training log.
+export function practiceTime(tl, elapsed, skipped) {
+  const end = Math.max(0, Math.min(tl.total, elapsed));
+  let seconds = 0, work = 0, rounds = 0;
+  for (const [i, seg] of tl.segs.entries()) {
+    const played = Math.max(0, Math.min(end - seg.t0, seg.dur - (skipped.get(i) || 0)));
+    seconds += played;
+    if (seg.type === 'work') {
+      work += played;
+      if (!skipped.has(i) && end >= seg.t1) rounds++;
+    }
+  }
+  return { mins: seconds / 60, work, rounds, complete: end === tl.total && rounds === tl.rounds };
+}

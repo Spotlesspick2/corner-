@@ -21,7 +21,7 @@ import { play, now as audioNow, startKeepAlive, stopKeepAlive, unlockAudio } fro
 import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech, onSubtitle, speakLines, preloadVoice, prefetchLine, mouthShape } from '../core/voice.js';
 import { CueEngine } from '../core/cues.js';
-import { padLesson, padRounds, repPace, steadyPads } from '../core/pads.js';
+import { padLesson, padRounds, practiceTime, repPace, steadyPads } from '../core/pads.js';
 import { stateAt, events as timelineEvents } from '../core/timer.js';
 import { View } from './view.js';
 import { displayMode } from '../ui/views.js';
@@ -97,8 +97,7 @@ export class Player {
     if (this.audioMode) startKeepAlive();
     this.title(this.lesson ? this.lesson.name : (this.o.title || 'Free pads'), '');
     this.lastMs = performance.now();
-    this.raf = requestAnimationFrame((t) => this.frame(t));
-    this.interval = setInterval(() => { if (document.hidden || this.audioMode) this.step(false); }, 80);
+    this.runLoop();
     // start the flow once both characters are built (in the background, or straight from the device cache)
     const go = () => {
       if (this.closed) return;
@@ -121,14 +120,10 @@ export class Player {
 
   close(reason) {
     if (this.closed) return;
-    if ((this.o.auto || this.o.defence) && this.phase === 'session' && this.sessWall) {
-      const mins = (performance.now() - this.sessWall) / 60000;
-      if (mins >= 1) S.markDone(this.o.doneId || 'free-pads', { kind: 'free', mins, rounds: Math.max(1, this.segIdx >> 1), title: this.o.title });
-    }
+    if (this.phase === 'session' && !this.o.spar && this.skipped) this.logPractice();
     this.closed = true;
     this.stopTracking();
-    cancelAnimationFrame(this.raf);
-    clearInterval(this.interval);
+    this.haltLoop();
     clearTimeout(this.autoTimer);
     removeEventListener('keydown', this.onKey);
     removeEventListener('resize', this.onResize);
@@ -144,7 +139,7 @@ export class Player {
   }
 
   async wake() {
-    if (!this.lock || this.lock.released) this.lock = holdAwake();
+    if (!this.closed && !this.finished && !this.paused && (!this.lock || this.lock.released)) this.lock = holdAwake();
   }
 
   title(main, sub) { this.titleEl.replaceChildren(h('b', null, main), sub ? h('span', null, sub) : ''); }
@@ -176,7 +171,7 @@ export class Player {
     if (e.key === 'Escape') { e.preventDefault(); this.close('exit'); return; }
     const panelOpen = !this.centerEl.classList.contains('hidden');
     if ((e.key === ' ' || e.key === 'Enter') && !panelOpen) {
-      if (document.activeElement && document.activeElement.tagName === 'BUTTON' && e.key === 'Enter') return;
+      if (e.target.closest?.('button, a, input, select, textarea')) return;
       e.preventDefault();
       if (this.phase === 'demo') this.endDemo(); else this.togglePause();
     }
@@ -185,12 +180,33 @@ export class Player {
   }
 
   // ---------- main loop ----------
+  runLoop() {
+    this.haltLoop();
+    if (this.closed || this.finished) return;
+    if (!this.paused) this.raf = requestAnimationFrame(() => this.frame());
+    // Hands-free resume still needs the pose stream while the scene is frozen.
+    if (!this.paused || this.ghost) {
+      this.interval = setInterval(() => {
+        if (this.paused) this.gestureTick();
+        else if (document.hidden || this.audioMode) this.step(false);
+      }, 80);
+    }
+  }
+  haltLoop() {
+    cancelAnimationFrame(this.raf);
+    clearInterval(this.interval);
+    this.raf = this.interval = null;
+  }
   frame() {
-    if (this.closed) return;
+    this.raf = null;
+    if (this.closed || this.paused || this.finished) return;
     this.step(!document.hidden && !this.audioMode);
-    this.raf = requestAnimationFrame((t) => this.frame(t));
+    if (!this.closed && !this.paused && !this.finished && this.raf === null) {
+      this.raf = requestAnimationFrame(() => this.frame());
+    }
   }
   step(render) {
+    if (this.closed || this.finished || this.paused) return;
     const ms = performance.now();
     // (a slow frame still moves the session on by the time it took, up to a quarter second: a phone that
     // draws few frames shows a jerkier picture, never a slow-motion one with a round clock running slow)
@@ -202,10 +218,12 @@ export class Player {
     this.liveCur = this.ghost && this.tracker ? this.liveNow() : null;
     if (this.ghost && this.tracker && ms - (this.healthAt || 0) > 2000) this.camHealth(ms);
     if (this.ghost && this.tracker) this.gestureTick();
+    if (this.paused) return;
     if (this.sc) {
       if (this.phase === 'demo') this.updateDemo();
       else if (this.phase === 'session') this.updateSession();
       else if (this.phase === 'idle' && this.sc && !this.paused) { /* coach keeps bouncing */ }
+      if (this.finished || this.paused) return;
       this.dispatch();
       this.showCall();
       if (render && this.view) this.render();
@@ -399,7 +417,45 @@ export class Player {
   // ---------- SESSION (my turn / free pads) ----------
   lessonTimeline() { return padLesson(this.s, this.lesson); }
   freeTimeline() { return padRounds(this.s, this.o); }
+  beginPractice() {
+    this.finished = this.paused = this.eyesSaved = this.ghost = false;
+    this.stats = { reps: 0, defences: 0, punches: 0 };
+    this.used.clear();
+    this.skipped = new Map();
+    this.camWait = this.lostAt = this.autoLeft = 0;
+    this.camSeen = false;
+    this.gestSince = this.lastGestureTick = this.lastPickId = null;
+    this.gestArmed = true;
+    this.liveCur = this.liveIt = this.poseSm = this.rep = this.callN = this.currentLesson = null;
+    this.lastMs = performance.now();
+    this.runLoop();
+    this.wake();
+    if (this.audioMode) startKeepAlive();
+  }
+  finishPractice() {
+    this.finished = true;
+    this.haltLoop();
+    this.stopTracking();
+    this.ghost = false;
+    this.liveCur = this.liveIt = this.poseSm = this.rep = null;
+    this.lock?.release();
+    stopKeepAlive();
+  }
+  logPractice() {
+    const record = practiceTime(this.tl, this.sessTime(), this.skipped);
+    const { mins, rounds, complete, work } = record;
+    const id = this.lesson?.id || this.o.doneId || 'free-pads';
+    const title = this.lesson?.name || this.o.title || 'Free pads';
+    const kind = this.lesson ? 'pads' : 'free';
+    if (complete) S.markDone(id, { kind, mins, rounds, title });
+    else if (rounds || work >= 60) {
+      // Partial entries cannot settle a programme part, including Defence Lab.
+      S.markDone('partial:' + id, { ids: [], kind, mins, rounds, title: title + ' · partial' });
+    }
+    return record;
+  }
   startSession(tl) {
+    this.beginPractice();
     this.hidePanel();
     this.phase = 'session';
     this.root.classList.remove('demo');
@@ -423,7 +479,6 @@ export class Player {
     if (this.lesson) this.title(this.lesson.name, 'My turn · first person');
     else if (this.o.defence) this.title(this.o.title || 'Defence Lab', 'Defend however you like');
     else this.title(this.o.title || 'Free pads', `${this.o.pool.length} drills in the mix`);
-    this.sessWall = performance.now();
     this.say(this.lesson ? 'Your turn. Hands up.' : this.o.defence ? 'Defence. He throws, you defend. Eyes open, hands up.' : this.o.auto ? `${this.o.title}. Hands up.` : `${this.o.title || 'Free pads'}. Hands up.`, 'info');
     S.setLast(location.hash.slice(2), (this.lesson ? this.lesson.name : this.o.title || 'Free pads'));
   }
@@ -434,12 +489,14 @@ export class Player {
   // punches I do not defend land on me. Everything is scored out of 100 at the end.
   async startTracking() {
     if (this.tracker) return;
+    const session = this.tl;
     const { PoseTracker } = await import('../track/pose.js');
-    if (this.closed || this.tracker) return;
+    if (this.closed || this.phase !== 'session' || session !== this.tl || this.tracker) return;
     const withoutCamera = err => {
       if (this.closed || tracker !== this.tracker) return;
       this.stopTracking();
       this.ghost = false;
+      if (this.paused) this.haltLoop();
       this.score = this.rep = this.liveCur = null;
       this.subtitle(err.message + ' Carrying on in automatic mode.');
       this.say('Camera tracking is off. Carrying on in automatic mode.', 'info');
@@ -736,7 +793,12 @@ export class Player {
       if (line) this.say(line, 'cue');
     }
   }
-  later(dt, fn) { setTimeout(() => { if (!this.closed && !this.paused) fn(); }, Math.max(0, dt * 1000)); }
+  later(dt, fn) {
+    const session = this.tl, epoch = this.cueEpoch;
+    setTimeout(() => {
+      if (!this.closed && !this.paused && !this.finished && session === this.tl && epoch === this.cueEpoch) fn();
+    }, Math.max(0, dt * 1000));
+  }
   enterSeg(i, seg) {
     this.segIdx = i;
     if (seg.type === 'rest') {
@@ -767,6 +829,9 @@ export class Player {
     const stt = stateAt(this.tl, this.sessTime());
     if (stt.done || !stt.seg) return;
     const jump = stt.seg.t1 - this.sessTime() - 0.05;
+    if (jump <= 0) return;
+    if (!this.skipped.has(stt.index)) this.skipped.set(stt.index, stt.remaining);
+    this.cueEpoch = (this.cueEpoch || 0) + 1;
     this.sessT0 -= jump; // move the session clock forward
     this.lastEvT = this.sessTime();
     this.nextRepT = null;
@@ -903,10 +968,20 @@ export class Player {
     if (this.phase !== 'session') return;
     this.paused = !this.paused;
     // back from a long enough break with the camera on: take your guard again from where you are now
-    if (this.paused) this.pausedAt = performance.now();
-    else if (this.ghost && performance.now() - (this.pausedAt || 0) > 2500) this.recalibrate();
+    if (this.paused) {
+      this.pausedAt = performance.now();
+      this.cueEpoch = (this.cueEpoch || 0) + 1;
+      this.lock?.release();
+      stopKeepAlive();
+    } else {
+      this.lastMs = performance.now();
+      this.wake();
+      if (this.audioMode) startKeepAlive();
+    }
+    if (!this.paused && this.ghost && performance.now() - (this.pausedAt || 0) > 2500) this.recalibrate();
     this.pausedEl.classList.toggle('hidden', !this.paused);
     if (this.paused) stopSpeech();
+    this.runLoop();
     this.sessionBar(this.skipLabel || 'Skip ▸');
   }
   endSession() {
@@ -914,12 +989,20 @@ export class Player {
     this.phase = 'idle';
     this.overrideCall = '';
     this.clock('', '');
-    const mins = this.tl.total / 60;
-    const rounds = this.tl.rounds;
-    if (this.lesson) S.markDone(this.lesson.id, { kind: 'pads', mins, rounds, title: this.lesson.name });
-    else S.markDone(this.o.doneId || 'free-pads', { kind: 'free', mins, rounds, title: this.o.title || 'Free pads' });
-    this.say('Time! Good work.', 'call');
-    this.showRate();
+    const record = this.logPractice();
+    try {
+      if (!record.complete) {
+        this.setBar([['✕', () => this.close('done')]]);
+        this.panel(h('h2', null, 'Practice ended'),
+          h('p', null, `${record.rounds} of ${this.tl.rounds} full rounds. Skipped work does not count towards completion.`),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: () => this.startSession(this.lesson ? this.lessonTimeline() : this.freeTimeline()) }, 'Again'),
+            h('button', { class: 'btn', onclick: () => this.close('done') }, 'Done')));
+        return;
+      }
+      this.say('Time! Good work.', 'call');
+      this.showRate();
+    } finally { this.finishPractice(); }
   }
 
   scoreCard() {
@@ -943,7 +1026,7 @@ export class Player {
   showRate() {
     const l = this.lesson;
     this.setBar([['✕', () => this.close('done')]]);
-    const st = h('p', { class: 'muted' }, `${this.stats.reps} reps · ${this.stats.punches} punches · ${this.stats.defences} defences`);
+    const st = h('p', { class: 'muted' }, `Planned · ${this.stats.reps} reps · ${this.stats.punches} punches · ${this.stats.defences} defences`);
     const sc = this.scoreCard();
     if (!l) {
       const top = [...this.used.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => L.lesson(id)).filter(Boolean);
