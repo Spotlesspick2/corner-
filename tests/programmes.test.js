@@ -6,6 +6,7 @@ import { PROGRAMMES, FINISHERS, PARTS } from '../data/programmes.js';
 import { EXERCISES } from '../data/conditioning.js';
 import { DEF_LEVELS, DEF_PACES } from '../data/defence.js';
 import { allRoundThemes } from '../data/rounds.js';
+import { lesson } from '../js/content/library.js';
 import * as P from '../js/core/programmes.js';
 import { buildPlan } from '../js/core/camp.js';
 
@@ -22,6 +23,16 @@ test('every session has two drills, a pad pool, defence, rounds and a finisher',
   for (const prog of PROGRAMMES) for (let w = 1; w <= prog.plan.length; w++) for (let k = 0; k < 3; k++) for (const guard of ['high', 'philly']) for (const level of [1, 2, 3, 4]) {
     const s = P.sessionPlan(prog, w, k, { guard, level });
     const at = `${prog.id} w${w} ${s.letter} ${guard} L${level}`;
+    assert.ok(s.level <= level, at);
+    for (const l of [...s.tech, ...s.pads.map(lesson)]) assert.ok(l.level <= s.level, at + ' ' + l.id);
+    if (level === 1) {
+      assert.equal(s.def.pace, 'slow', at);
+      assert.equal(s.def.level, 'simple', at);
+    }
+    if (level <= 2) {
+      assert.notEqual(s.def.pace, 'fast', at);
+      assert.notEqual(s.def.level, 'hard', at);
+    }
     assert.equal(s.tech.length, 2, at);
     assert.notEqual(s.tech[0].id, s.tech[1].id, at);
     for (const l of s.tech) assert.ok(l.kind === 'pads' && !l.continuous, at);
@@ -85,4 +96,13 @@ test('progress: parts, complete sessions, the next session, percent', () => {
   assert.equal(P.progressPct(r, prog), Math.round(100 / 24));
   const eyes = P.programme('eyes');
   assert.equal(P.partsOf(eyes)[1].id, 'calm');
+});
+
+test('a slow preference survives the last week, including the hardest planned defence', () => {
+  for (const prog of PROGRAMMES) {
+    const s = P.sessionPlan(prog, prog.plan.length, 2, { level: 4, pace: 'slow', mastery: () => 2 });
+    assert.equal(s.def.pace, 'slow');
+    assert.equal(s.level, 4);
+    assert.ok(s.tech.every(l => s.pads.includes(l.id)));
+  }
 });

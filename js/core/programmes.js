@@ -26,9 +26,9 @@ export function guardFor(prog, week, picked) {
 }
 const defGuard = (g) => (g === 'philly' ? 'philly' : 'high');
 
-// drill level steps up through the programme: from one below your level to one above it
+// drill level steps up through the programme: from one below your level to your selected ceiling
 export function levelFor(prog, week, userLevel = 3) {
-  const lo = Math.max(1, +userLevel - 1), hi = Math.min(4, +userLevel + 1), n = prog.plan.length;
+  const lo = Math.max(1, +userLevel - 1), hi = Math.min(4, +userLevel), n = prog.plan.length;
   return n <= 1 ? hi : Math.round(lo + ((hi - lo) * (week - 1)) / (n - 1));
 }
 // defence rounds: the week's own, else simple → mixed → hard and slow → medium → fast through the weeks
@@ -39,29 +39,48 @@ export function defFor(prog, week) {
   return { level: f < 0.34 ? 'simple' : f < 0.67 ? 'mixed' : 'hard', pace: f < 0.25 ? 'slow' : f < 0.75 ? 'medium' : 'fast' };
 }
 
-const usable = (l) => l.kind === 'pads' && !l.continuous;
-// the drills for a week: its match, your guard where the programme lets you pick, up to the week's level
+// Keep the saved pace and the beginner's defensive choices through later weeks.
+export function fitDefence(def, level, pace) {
+  if (level <= 1) return { ...def, level: 'simple', pace: 'slow' };
+  return { ...def,
+    level: level <= 2 && def.level === 'hard' ? 'mixed' : def.level,
+    pace: pace === 'slow' ? 'slow' : level <= 2 && def.pace === 'fast' ? 'medium' : def.pace,
+  };
+}
+
+const usable = l => l.kind === 'pads' && !l.continuous;
+// Keep a lone match. Fill gaps from the programme, then the same guard's basics.
+// A thin week should never quietly admit a harder drill.
 export function techPool(prog, week, guard, level) {
   const w = prog.plan[week - 1];
-  let list = L.select(w.tech).filter(usable);
-  if (list.length < 2) list = L.select(prog.all).filter(usable);
-  if (prog.guard === 'pick' || w.guard) { const g = list.filter((l) => l.guard === guard); if (g.length >= 2) list = g; }
-  const upTo = list.filter((l) => l.level <= level);
-  if (upTo.length >= 2) list = upTo;
-  const base = list.filter((l) => l.base);
-  if (base.length >= 2) list = base;
-  return L.easyFirst(list);
+  const eligible = l => usable(l) && l.level <= level;
+  const preferred = match => {
+    let list = L.select(match).filter(eligible);
+    if (prog.guard === 'pick' || w.guard) list = list.filter(l => l.guard === guard);
+    const base = list.filter(l => l.base);
+    return L.easyFirst(base.length >= 2 ? base : list);
+  };
+  const list = preferred(w.tech);
+  if (list.length < 2) {
+    for (const l of preferred(prog.all)) if (!list.includes(l)) list.push(l);
+  }
+  if (list.length < 2) {
+    for (const l of L.easyFirst(L.pool({ guard, level }))) if (!list.includes(l)) list.push(l);
+  }
+  if (list.length < 2) return L.easyFirst(L.pool({ guard: 'high', level: 1 }));
+  return list;
 }
 // the pad rounds pool: this week's drills and every earlier week's, so each week builds on the last
-export function padPool(prog, week, guard, level) {
+export function padPool(prog, week, guard, level, userLevel = level) {
   const seen = new Map();
   for (let i = week; i >= 1; i--) {
     const w = prog.plan[i - 1];
     const g = guardFor(prog, i, guard);
+    const ceiling = Math.min(level, levelFor(prog, i, userLevel));
     // this week's drills (up to 14), then the first 8 of each earlier week: the ones its sessions drilled
     let took = 0;
     const cap = i === week ? 14 : 8;
-    for (const l of [...techPool(prog, i, g, level), ...(w.pads ? L.select(w.pads).filter(usable).filter((x) => x.level <= level) : [])]) {
+    for (const l of [...techPool(prog, i, g, ceiling), ...(w.pads ? L.select(w.pads).filter(usable).filter((x) => x.level <= ceiling) : [])]) {
       if (took >= cap) break;
       if (!seen.has(l.id)) { seen.set(l.id, l); took++; }
     }
@@ -73,15 +92,21 @@ export function padPool(prog, week, guard, level) {
     const g = more.filter((l) => l.guard === guardFor(prog, week, guard));
     if (g.length >= 10) more = g;
     for (const l of L.easyFirst(more)) { if (seen.size >= 12) break; if (!seen.has(l.id)) seen.set(l.id, l); }
-    // a school with few easy drills: the easiest of the rest
-    if (seen.size < 8) for (const l of L.easyFirst(L.select(prog.all).filter(usable))) { if (seen.size >= 10) break; if (!seen.has(l.id)) seen.set(l.id, l); }
+    // Level one has just two shell lessons. Include high-guard fundamentals
+    // before asking for more advanced responses.
+    if (seen.size < 8) {
+      for (const l of L.easyFirst(L.pool({ guard: 'high', level: 1 }))) {
+        if (seen.size >= 10) break;
+        seen.set(l.id, l);
+      }
+    }
   }
   return [...seen.values()];
 }
 
 // one session: the drills, rounds and finisher for week `week`, session k (0 = A, 1 = B, 2 = C)
 // mastery(id) → 0..5 lets session C bring back a drill you rated low (spaced repetition)
-export function sessionPlan(prog, week, k, { guard = 'high', level = 3, mastery = () => 0, short = false } = {}) {
+export function sessionPlan(prog, week, k, { guard = 'high', level = 3, pace, mastery = () => 0, short = false } = {}) {
   const w = prog.plan[week - 1];
   if (!w) return null;
   const g = guardFor(prog, week, guard);
@@ -97,10 +122,12 @@ export function sessionPlan(prog, week, k, { guard = 'high', level = 3, mastery 
   }
   tech = tech.filter(Boolean).filter((l, i, a) => a.findIndex((x) => x.id === l.id) === i);
   if (tech.length < 2 && pool.length >= 2) tech = pool.slice(0, 2);
+  const adapted = tech.some(l => !L.matches(l, w.tech));
   const rounds = w.rounds[k % w.rounds.length];
   return {
     key: sessionKey(week, k), week, k, letter: SESSION_LETTERS[k], title: w.t, focus: w.focus, guard: g, level: lvl,
-    tech, pads: padPool(prog, week, guard, lvl).map((l) => l.id), def: { guard: defGuard(g), ...defFor(prog, week) },
+    tech, adapted, pads: padPool(prog, week, guard, lvl, level).map(l => l.id),
+    def: { guard: defGuard(g), ...fitDefence(defFor(prog, week), lvl, pace) },
     rounds, fin: FINISHERS[k % FINISHERS.length], short,
   };
 }

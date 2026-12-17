@@ -27,7 +27,7 @@ function sessionFor(prog, key) {
   if (!k || k.week > prog.plan.length) return null;
   const d = r.done[key] || {};
   const short = d.len ? d.len === 'short' : defaultShort(st);
-  return P.sessionPlan(prog, k.week, k.k, { guard: r.guard || 'high', level: st.level || 3, mastery: S.masteryOf, short });
+  return P.sessionPlan(prog, k.week, k.k, { guard: r.guard || 'high', level: st.level || 3, pace: st.pace, mastery: S.masteryOf, short });
 }
 // today a free day → the full session; a gym, club or rest day → the short one
 function defaultShort(st) { return P.dayKind(st.schedule, new Date().getDay()) !== 'free'; }
@@ -74,7 +74,7 @@ function partInfo(prog, plan, part) {
     case 'warm': return { detail: plan.short ? 'Short dynamic warm-up: jog, ankles, reach, Cossack, skip.' : 'Dynamic warm-up: jog, ankle rocks, diagonal reach, thread the needle, Cossack, deep squat, skipping.' };
     case 'calm': return { detail: 'Box breathing and your cue word before anything comes at you.' };
     case 'tech': return { detail: 'Watch the demo, then drill it on the pads. Rate it when it’s done.', drills: plan.tech };
-    case 'pads': return { detail: `${rr(3)}: this week’s drills and the ones before.` };
+    case 'pads': return { detail: `${rr(3)}: up to Level ${plan.level}, including fundamentals when needed.` };
     case 'def': return { detail: `${rr(2)} in the Defence Lab · ${DEF_LEVELS[plan.def.level].name.split(':')[0]} · ${DEF_PACES[plan.def.pace].name.split(' (')[0].toLowerCase()} · ${GUARDS[plan.def.guard]}.` };
     case 'rounds': { const t = roundsTheme(plan); return { detail: `${rr(3)} · ${t.title}${t.id.startsWith('reflex') ? '' : ` · ${equipOf() === 'bag' ? 'heavy bag' : 'shadowboxing'}`}.` }; }
     case 'fin': return { detail: `${plan.fin.title.replace('Finisher: ', '')}${plan.short ? ', short' : ''}. Matched to your age${st.campHome ? ', no equipment' : ''}.` };
@@ -232,6 +232,7 @@ export function viewProgSession(id, key) {
       h('small', { class: 'muted prog-kicker' }, `${prog.title} · Week ${k.week} of ${prog.plan.length}`),
       h('h1', null, `Session ${plan.letter}: ${plan.title}`),
       h('div', { class: 'info prog-focus' }, h('b', null, 'This week’s focus'), h('p', null, plan.focus)),
+      plan.adapted ? h('p', { class: 'muted small' }, `Your Level ${plan.level} technique set includes supporting drills. Practise balance and a return to guard before adding speed.`) : null,
       complete ? h('div', { class: 'info prog-done' }, h('h3', null, 'Session complete ✓'), h('p', null, 'Drink water. Write it in your diary if you keep one.'),
         nextSession ? h('a', { class: 'btn primary', href: href(prog.id, nk) }, `Next: Week ${nextSession.week} · Session ${SESSION_LETTERS[nextSession.k]}`) : h('a', { class: 'btn', href: href(prog.id) }, 'Back to the programme')) : null,
       h('div', { class: 'prog-opts' }, lenRow, equipRow),

@@ -45,19 +45,19 @@ function fill(shape, t) {
   const pst = P.state(S.progress()), prog = pst.active && P.programme(pst.active);
   const pr = prog ? P.progOf(S.progress(), prog.id) : null;
   const nk = prog ? P.nextKey(pr, prog) : null;
-  const pplan = nk ? P.sessionPlan(prog, P.parseKey(nk).week, 0, { guard: pr.guard || 'high', level: st.level || 3, mastery: S.masteryOf }) : null;
-  const lvl = +st.level || 3;
+  const pplan = nk ? P.sessionPlan(prog, P.parseKey(nk).week, 0, { guard: pr.guard || 'high', level: st.level || 3, pace: st.pace, mastery: S.masteryOf }) : null;
+  const lvl = pplan?.level || +st.level || 3;
   // drills: what needs work first, then your programme's week (or both guards at your level)
-  const nw = S.needsWork().map((id) => L.lesson(id)).filter((l) => l && l.kind === 'pads' && !l.continuous);
+  const nw = S.needsWork().map((id) => L.lesson(id)).filter((l) => l && l.kind === 'pads' && !l.continuous && l.level <= lvl);
   const focus = pplan ? P.techPool(prog, pplan.week, pplan.guard, pplan.level)
-    : L.select([{ guard: 'philly', base: true, kind: 'pads' }, { guard: 'high', base: true, kind: 'pads' }]).filter((l) => !l.continuous && l.level >= Math.max(1, lvl - 1) && l.level <= lvl + 1);
+    : L.select([{ guard: 'philly', base: true, kind: 'pads' }, { guard: 'high', base: true, kind: 'pads' }]).filter((l) => !l.continuous && l.level >= Math.max(1, lvl - 1) && l.level <= lvl);
   const padIds = pplan ? pplan.pads : pickN(L.pool({ level: lvl }).filter((l) => l.base), 30, rnd).map((l) => l.id);
   const camp = t.camp, block = camp && camp.block;
-  const def = { guard: pplan ? pplan.def.guard : 'high',
+  const def = P.fitDefence({ guard: pplan ? pplan.def.guard : 'high',
     level: block === 'learn' ? 'simple' : block === 'build' ? 'mixed' : block === 'sharpen' ? 'hard' : block === 'fight' ? 'simple' : 'mixed',
-    pace: block === 'learn' ? 'medium' : block === 'sharpen' || block === 'fight' ? 'fast' : (st.pace || 'medium') };
+    pace: block === 'learn' ? 'medium' : block === 'sharpen' || block === 'fight' ? 'fast' : (st.pace || 'medium') }, lvl, st.pace);
   const gymOrRest = t.kind !== 'free';
-  const work = gymOrRest ? 120 : (+st.roundLen || 120), rest = gymOrRest ? 30 : (+st.restLen || 60);
+  const work = gymOrRest ? Math.min(120, +st.roundLen || 120) : (+st.roundLen || 120), rest = gymOrRest ? 30 : (+st.restLen || 60);
   const theme = block === 'learn' ? 'jab' : block === 'build' ? 'volume' : block === 'sharpen' ? 'surge' : block === 'fight' ? 'fast' : ['jab', 'philly', 'highguard', 'counter', 'cuban', 'volume', 'hitmove'][t.day];
   const feet = FOOTWORK.filter((d) => d.level <= lvl && d.opp !== 'centre');
   return shape.parts.map((pt) => {
