@@ -633,8 +633,25 @@ function offlineBox() {
     box.replaceChildren(
       h('h2', null, 'Use it offline'),
       st.shell ? h('p', { class: 'small' }, 'App and drills stored on this device.')
+        : st.missing ? h('div', { class: 'info' },
+          h('p', null, `Offline copy incomplete. Missing files · ${st.missing}. Connect to the internet to repair it.`),
+          h('button', { class: 'btn small', onclick: async e => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            btn.textContent = 'Checking files…';
+            const result = await OFF.inspectShell(true);
+            if (result?.missing === 0) draw();
+            else {
+              btn.textContent = 'Retry repair';
+              btn.disabled = false;
+              toast('Repair failed. Check your connection and storage, then reopen CORNER online for updates.', 6000);
+            }
+          } }, 'Repair offline copy'))
         : h('div', { class: 'info' }, h('p', null, 'Offline setup is not confirmed. Stay online until the app finishes installing.'),
-          h('button', { class: 'btn small', onclick: draw }, 'Check again')),
+          h('button', { class: 'btn small', onclick: () => {
+            window.__cornerCheckUpdate?.();
+            draw();
+          } }, 'Check again')),
       h('p', { class: 'muted small' }, 'Choose the voices and camera files you want before training without a signal. Your browser may clear stored files when space runs low.'),
       h('div', { class: 'off-list' }, ...rows),
       bar, note,

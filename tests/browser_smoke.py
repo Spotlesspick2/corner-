@@ -21,6 +21,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(404)
         self.path = self.path[len('/corner-'):]
         self.server.requests.append(self.path)
+        if self.server.changed and self.path == '/data/foundations.js':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/javascript')
+            self.end_headers()
+            self.wfile.write(b'// newer build')
+            return
         if self.server.fail and self.path == '/icons/corner-glove-512.png':
             return self.send_error(503)
         if self.server.upgrade and self.path in ('/sw.js', '/js/core/version.js'):
@@ -566,6 +572,39 @@ def pads(page):
     print('Offline Auto Coach, small and empty pools, programme and mixed pads passed')
 
 
+def repair(page, server):
+    page.evaluate("location.hash='/settings'")
+    expect(page.locator('.offline-box')).to_contain_text('App and drills stored')
+    assert page.evaluate("""async () => {
+        const base = location.href.split('#')[0];
+        const name = (await caches.keys()).find(k => k.startsWith('corner-shell:' + base));
+        const cache = await caches.open(name);
+        return await cache.delete('./data/foundations.js') && await cache.delete('./js/track/window.js');
+    }""")
+    page.evaluate("location.hash='/'")
+    expect(page.locator('.offline-box')).to_have_count(0)
+    page.evaluate("location.hash='/settings'")
+    box = page.locator('.offline-box')
+    expect(box).to_contain_text('Missing files · 2')
+    server.changed = True
+    box.get_by_role('button', name='Repair offline copy').click()
+    retry = box.get_by_role('button', name='Retry repair')
+    expect(retry).to_be_enabled()
+    check = "import('./js/core/offline.js').then(async o => (await o.inspectShell()).missing)"
+    assert page.evaluate(check) == 2
+    server.changed = False
+    server.requests.clear()
+    retry.click()
+    expect(box).to_contain_text('App and drills stored')
+    assert page.evaluate(check) == 0
+    assert sorted(server.requests) == ['/data/foundations.js', '/js/track/window.js'], server.requests
+    page.context.set_offline(True)
+    page.reload()
+    expect(page.locator('.offline-box')).to_contain_text('App and drills stored')
+    page.context.set_offline(False)
+    print('Partial eviction, mixed-version rejection, targeted repair and offline reload passed')
+
+
 def offline(page, server):
     page.evaluate("location.hash='/timer'")
     page.get_by_role('button', name='Start', exact=True).click()
@@ -645,8 +684,36 @@ def offline(page, server):
     pads(page)
 
 
+def first_install(browser, server, url):
+    # The first deployment is missing one icon. No older shell can control this tab.
+    page = browser.new_page()
+    try:
+        server.fail = True
+        server.requests.clear()
+        page.goto(url)
+        for _ in range(100):
+            if '/icons/corner-glove-512.png' in server.requests:
+                break
+            page.wait_for_timeout(100)
+        assert '/icons/corner-glove-512.png' in server.requests
+        page.wait_for_function("navigator.serviceWorker.getRegistration().then(r => !r || !r.installing)")
+        assert not page.evaluate('!!navigator.serviceWorker.controller')
+        server.fail = False
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        page.wait_for_function('!!navigator.serviceWorker.controller', timeout=15000)
+        page.context.set_offline(True)
+        page.reload()
+        page.evaluate("location.hash='/settings'")
+        expect(page.locator('.offline-box')).to_contain_text('App and drills stored')
+        print('Failed first installation, reconnect and offline restart passed')
+    finally:
+        server.fail = False
+        page.context.close()
+
+
 def run(browser, server):
     url = f'http://127.0.0.1:{server.server_port}/corner-/'
+    first_install(browser, server, url)
     page = browser.new_page(viewport={'width': 320, 'height': 568})
     page.set_default_timeout(10000)
     errors = []
@@ -665,6 +732,7 @@ def run(browser, server):
     training(page)
     layouts(page)
     storage(page)
+    repair(page, server)
     offline(page, server)
     assert not errors, errors
     print('Training and 76 layout checks passed')
@@ -673,7 +741,7 @@ def run(browser, server):
 if __name__ == '__main__':
     ThreadingHTTPServer.request_queue_size = 128
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, sync_playwright() as pw:
-        server.fail = server.upgrade = False
+        server.changed = server.fail = server.upgrade = False
         server.requests = []
         Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=which('chromium'))

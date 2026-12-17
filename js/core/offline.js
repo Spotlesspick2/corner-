@@ -24,6 +24,25 @@ const voiceUrls = async (id) => {
 };
 const trackerUrls = (list) => list.tracker.files.map((f) => new URL(f, ROOT).href);
 
+// Ask the controlling worker. A missing or older worker cannot confirm that
+// the version running in this tab is ready for an offline restart.
+export function inspectShell(repair = false) {
+  const worker = navigator.serviceWorker?.controller;
+  if (!worker) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = result => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(result?.version === VERSION ? result : null);
+    };
+    const timer = setTimeout(() => finish(null), repair ? 30000 : 3000);
+    channel.port1.onmessage = e => finish(e.data);
+    try { worker.postMessage({ type: 'inspect-shell', version: VERSION, repair }, [channel.port2]); }
+    catch { finish(null); }
+  });
+}
+
 // what is already stored: { voices: { eli: 0..1 }, tracker: 0..1 }
 export async function status() {
   const list = await packList();
@@ -41,9 +60,8 @@ export async function status() {
     voices[id] = expected.filter(url => have.has(url)).length / Math.max(1, expected.length);
   }
   const tu = trackerUrls(list);
-  const cacheName = 'corner-shell:' + ROOT.href + ':' + VERSION;
-  const shell = !!navigator.serviceWorker?.controller && !!(await caches.match(ROOT.href, { cacheName }));
-  return { shell, voices, tracker: tu.filter((u) => have.has(u)).length / tu.length };
+  const check = await inspectShell();
+  return { shell: check?.missing === 0, missing: check?.missing, voices, tracker: tu.filter((u) => have.has(u)).length / tu.length };
 }
 
 // Ask the phone to keep the files even when space runs low (home-screen apps are usually granted it).

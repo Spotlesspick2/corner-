@@ -1,5 +1,6 @@
 // Maintenance helper (not a build step): rewrites the file list inside sw.js so the app works offline.
 // Run with: node tools/precache.mjs
+import { createHash } from 'node:crypto';
 import { readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 const root = new URL('..', import.meta.url).pathname;
@@ -28,7 +29,12 @@ for (const i of include) walk(join(root, i));
 files.sort();
 const sw = readFileSync(join(root, 'sw.js'), 'utf8');
 const list = 'const FILES = [\n  \'./\',\n' + files.map((f) => `  './${f}',`).join('\n') + '\n];';
+// Repair only bytes belonging to the installed version, even during a rollout.
+// The root and index.html are two entry URLs for the same document.
+const hashes = ['index.html', ...files].map(file =>
+  'sha256-' + createHash('sha256').update(readFileSync(join(root, file))).digest('base64'));
+const repair = 'const REPAIR_HASHES = [\n' + hashes.map(hash => `  '${hash}',`).join('\n') + '\n];';
 const ver = readFileSync(join(root, 'js/core/version.js'), 'utf8').match(/VERSION = '([^']+)'/)[1];
-const out = sw.replace(/const FILES = \[[\s\S]*?\];/, list).replace(/const VERSION = '[^']*';/, `const VERSION = '${ver}';`);
+const out = sw.replace(/const REPAIR_HASHES = \[[\s\S]*?\];/, repair).replace(/const FILES = \[[\s\S]*?\];/, list).replace(/const VERSION = '[^']*';/, `const VERSION = '${ver}';`);
 writeFileSync(join(root, 'sw.js'), out);
 console.log(`sw.js: ${ver}, ${files.length} files`);

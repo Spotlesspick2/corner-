@@ -344,7 +344,19 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => {
     // ask the phone to keep the progress and the stored voices even when space runs low
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {}); } catch (e) { /* not offered */ }
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    // A failed first install leaves no controller. Retry on reconnect without
+    // installing duplicate update listeners on an existing registration.
+    let registration, pending;
+    const register = () => {
+      if (pending || registration?.installing) return;
+      pending = true;
+      sw.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+        if (reg === registration) return;
+        registration = reg;
+        observe(reg);
+      }).catch(() => { /* still offline */ }).finally(() => { pending = false; });
+    };
+    function observe(reg) {
       const activate = () => {
         if (idleHome() && reg.waiting) reg.waiting.postMessage('activate-update');
       };
@@ -358,14 +370,19 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         });
       };
       reg.addEventListener('updatefound', watch);
-      addEventListener('hashchange', activate);
+      addEventListener('hashchange', () => { if (registration === reg) activate(); });
       watch();
       activate();
-      const check = () => reg.update().catch(() => { /* offline */ });
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
-      setInterval(check, 30 * 60 * 1000);
-      window.__cornerCheckUpdate = check;
-    }).catch(() => { /* offline support unavailable */ });
+    }
+    const check = () => {
+      if (!sw.controller || !registration) return register();
+      return registration.update().catch(() => { /* offline */ });
+    };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    addEventListener('online', () => { if (!sw.controller) register(); });
+    setInterval(check, 30 * 60 * 1000);
+    window.__cornerCheckUpdate = check;
+    register();
   });
 }
 try { if (sessionStorage.getItem('corner-updated')) { sessionStorage.removeItem('corner-updated'); setTimeout(() => toast('Updated to the latest version.'), 600); } } catch (e) { /* private mode */ }
