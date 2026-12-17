@@ -20,6 +20,8 @@
 // MediaPipe body indices: 0 nose · 1-6 eyes · 7/8 ears · 9/10 mouth · 11/12 shoulders · 13/14 elbows ·
 // 15/16 wrists · 23/24 hips · 27/28 ankles. "Left" is the boxer's own left, whichever way the picture is.
 
+import { SampleWindow, GuardWindow } from './window.js';
+
 const ARM = { l: { sh: 11, el: 13, wr: 15, hp: [17, 19, 21] }, r: { sh: 12, el: 14, wr: 16, hp: [18, 20, 22] } };
 const FACE = [0, 2, 5, 7, 8, 9, 10];
 const HIST = 2.5; // seconds of history kept
@@ -42,8 +44,6 @@ const angle = (a, b, c) => { // angle at b, degrees
   const k = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / ((len(u) * len(v)) || 1);
   return (Math.acos(clamp(k, -1, 1)) * 180) / Math.PI;
 };
-const median = (a) => { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
-const pctl = (a, q) => { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
 
 // How far a bone of length L points towards the camera when it looks d long in the picture:
 // sqrt(L² - d²), softened where the bone lies flat in the picture so a centimetre of tracker jitter
@@ -107,7 +107,10 @@ export class MoveAnalyser {
     this.guard = { frames: 0, low: 0, chinUp: 0 };
     this.lastSeen = -1;
     this.lastT = null;
-    this.bone = { l: { u: [], f: [], u2: [], f2: [] }, r: { u: [], f: [], u2: [], f2: [] } };
+    this.swHist = new SampleWindow(300);
+    const arm = () => ({ u: new SampleWindow(240), f: new SampleWindow(240),
+      u2: new SampleWindow(600), f2: new SampleWindow(600) });
+    this.bone = { l: arm(), r: arm() };
     this.sF = new Euro(0.8, 0.02); // body scale: slow, it only changes when I step
     this.eur = { l: new Euro(this.k.hc, this.k.hb, this.k.hd), r: new Euro(this.k.hc, this.k.hb, this.k.hd), head: new Euro(1.2, 2.5), el: { l: new Euro(1.2, 3), r: new Euro(1.2, 3) } };
   }
@@ -190,8 +193,8 @@ export class MoveAnalyser {
     const f = { t, sw, shMid, hipsOk, arms: {}, vis: {} };
     // my shoulder width in metres (the tracker's 3D, which is reliable across the body), kept as a median
     const swNow = Math.hypot(wl[11].x - wl[12].x, wl[11].y - wl[12].y, wl[11].z - wl[12].z);
-    if (swNow > 0.2 && swNow < 0.6) { (this.swHist || (this.swHist = [])).push(swNow); if (this.swHist.length > 300) this.swHist.shift(); }
-    if (this.swHist && this.swHist.length >= 5 && (!this.base || this.swHist.length % 15 === 0)) this.swW = median(this.swHist);
+    if (swNow > 0.2 && swNow < 0.6) this.swHist.push(swNow);
+    if (this.swHist.length >= 5 && (!this.base || this.swHist.length % 15 === 0)) this.swW = this.swHist.rank();
     // the head: all face points the tracker trusts, each corrected by where it sits on the face
     f.face = {};
     for (const i of FACE) f.face[i] = this.P(lm, i);
@@ -267,8 +270,8 @@ export class MoveAnalyser {
       const bw = this.bone[side];
       if (ok) {
         const u = d3(W(A.sh), W(A.el)), fo = d3(W(A.el), W(A.wr));
-        if (u > 0.12 && u < 0.45) { bw.u.push(u); if (bw.u.length > 240) bw.u.shift(); }
-        if (fo > 0.12 && fo < 0.45) { bw.f.push(fo); if (bw.f.length > 240) bw.f.shift(); }
+        if (u > 0.12 && u < 0.45) bw.u.push(u);
+        if (fo > 0.12 && fo < 0.45) bw.f.push(fo);
       }
       let du = 0, df = 0;
       const Lu = this.boneLen(side, 'u'), Lf = this.boneLen(side, 'f');
@@ -288,7 +291,7 @@ export class MoveAnalyser {
         ff = softDepth(Lf, df);
         Wr = [w[0], w[1], E[2] + ff];
       }
-      if (ok && v(A.wr) > 0.6 && v(A.el) > 0.6) { bw.u2.push(du); bw.f2.push(df); if (bw.u2.length > 600) bw.u2.shift(); if (bw.f2.length > 600) bw.f2.shift(); }
+      if (ok && v(A.wr) > 0.6 && v(A.el) > 0.6) { bw.u2.push(du); bw.f2.push(df); }
       const rel = sub(Wr, f.sh3), relE = sub(E, f.sh3);
       f.arms[side] = {
         ok, vis: Math.min(v(A.wr), v(A.el)),
@@ -307,9 +310,8 @@ export class MoveAnalyser {
   // A bone's length: the tracker's 3D estimate, but never shorter than the bone has looked in the picture.
   boneLen(side, k) {
     const bw = this.bone[side];
-    const def = k === 'u' ? 0.29 : 0.29;
-    const m = bw[k].length >= 8 ? median(bw[k]) : def;
-    const seen = bw[k + '2'].length >= 30 ? pctl(bw[k + '2'], 0.92) : 0;
+    const m = bw[k].length >= 8 ? bw[k].rank() : 0.29;
+    const seen = bw[k + '2'].length >= 30 ? bw[k + '2'].rank(0.92) : 0;
     // body proportions: the upper arm is about 0.8 and the forearm about 0.7 of the shoulder width (the
     // tracker's 3D arms come out short, its shoulders do not)
     const prior = this.swW ? this.swW * (k === 'u' ? 0.8 : 0.7) : 0;
@@ -425,7 +427,8 @@ export class MoveAnalyser {
     for (const i of FACE) {
       this.faceOff[i] = [avg((x) => x.faceC[0] - x.face[i][0]), avg((x) => x.faceC[1] - x.face[i][1])];
     }
-    B.rest = { l: C.map((x) => x.arms.l.W), r: C.map((x) => x.arms.r.W) };
+    B.rest = { l: new GuardWindow(90), r: new GuardWindow(90) };
+    for (const x of C) for (const s of ['l', 'r']) B.rest[s].push(x.arms[s].W);
     this.base = B;
     this.root = null;
     this.live = null;
@@ -440,7 +443,7 @@ export class MoveAnalyser {
     this.aspect = a;
     if (!this.focalSet) this.F = a >= 1 ? 0.78 * a : 0.78;
     this.frames = []; this.prevLm = null;
-    for (const s of ['l', 'r']) { this.bone[s].u2 = []; this.bone[s].f2 = []; } // bone lengths seen in the picture
+    for (const s of ['l', 'r']) { this.bone[s].u2.clear(); this.bone[s].f2.clear(); } // bone lengths seen in the picture
     this.recalibrate();
     return true;
   }
@@ -463,11 +466,11 @@ export class MoveAnalyser {
       if (recent.length < 4 || !recent.every((x) => d3(x.W, recent[0].W) < 0.06)) continue;
       const Wh = sub(fa.W, sub(sub(f.head3, f.sh3), B.headSh));
       const buf = B.rest[s];
-      buf.push(Wh); if (buf.length > 150) buf.shift();
+      buf.push(Wh);
       // the guard is the middle of where the fist has rested lately: one odd moment (a hand held out
       // in a catch, a lean) cannot drag it, but a real change of guard takes over in a few seconds
       if (buf.length >= 12) {
-        const m = [0, 1, 2].map((k) => median(buf.slice(-90).map((x) => x[k])));
+        const m = buf.median();
         B.g[s] = add(B.g[s], mul(sub(m, B.g[s]), 0.1));
       }
       B.ext[s] += (fa.ext - B.ext[s]) * 0.02;
@@ -520,11 +523,11 @@ export class MoveAnalyser {
       const W = this.eur[s].f(raw, dt, this.arm[s].state === 'out' ? this.k.hboost : this.arm[s].state === 'back' ? this.k.hboost * 0.5 : 0);
       out.hand[s] = mul(W, C);
       // where this fist rests in its guard (left/right, up/down and depth), learnt while it is quiet
-      const gl = this.gLive || (this.gLive = { l: { buf: [], g: null }, r: { buf: [], g: null } });
+      const gl = this.gLive || (this.gLive = { l: { buf: new GuardWindow(120), g: null }, r: { buf: new GuardWindow(120), g: null } });
       const G = gl[s];
       if (!G.g) G.g = W.slice();
       const quiet = this.arm[s].state === 'idle' && prev && prev.hand[s] && d3(mul(prev.hand[s], 1 / C), W) < 0.012;
-      if (quiet) { G.buf.push(W); if (G.buf.length > 120) G.buf.shift(); if (G.buf.length >= 8) G.g = [0, 1, 2].map((k) => median(G.buf.map((x) => x[k]))); }
+      if (quiet) { G.buf.push(W); if (G.buf.length >= 8) G.g = G.buf.median(); }
       // my own guard, the one the boxer's guard stands for: learnt over the first second of quiet after
       // calibrating, then kept (so a guard that drops later shows as dropping)
       if (!G.anchor && G.buf.length >= 30) G.anchor = G.g.slice();

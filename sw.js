@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g76';
+const VERSION = 'corner-g77';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -97,6 +97,7 @@ const FILES = [
   './js/track/pose.js',
   './js/track/poseworker.js',
   './js/track/puppet.js',
+  './js/track/window.js',
   './js/ui/academy.js',
   './js/ui/agenote.js',
   './js/ui/campdemo.js',
