@@ -172,9 +172,12 @@ test('pads: every punch of every drill lands on its pad, on the face of it and s
   let n = 0;
   const bad = [];
   for (const l of lessons()) {
-    for (const beats of (l.alts || []).slice(0, 2)) {
+    // Keep the original start phase and default pace too. The bounce
+    // changes where the pad is as the glove begins its final approach.
+    const cases = [[1, undefined, 0.6], [0.5, l.pace, 0.6], [0.5, 'fast', 0.35], [0.5, 'slow', 1.2]];
+    for (const beats of l.alts) for (const [start, pace, reaction] of cases) {
       const sc = createScene({ guard: l.guard || 'high' });
-      scheduleRep(sc, beats, 1, { reaction: 0.6 });
+      scheduleRep(sc, beats, start, { pace, reaction });
       for (const m of sc.marks.filter((k) => (k.kind === 'hit' || k.kind === 'sim') && k.coachHand)) {
         const p = m.kind === 'sim' ? m.mine : m.punch;
         const hk = (/^[135]/.test(p) !== !!m.switched) ? 'lHand' : 'rHand';
@@ -189,12 +192,12 @@ test('pads: every punch of every drill lands on its pad, on the face of it and s
         const a = localJoints(sc.me.poseAt(m.t - 0.03).pose)[hk], b = localJoints(ms.pose)[hk];
         const d = toWorld({ d: [b[0] - a[0], b[1] - a[1], b[2] - a[2]] }, { x: 0, z: 0, rot: ms.root.rot }).d;
         const cos = -(d[0] * nrm[0] + d[1] * nrm[1] + d[2] * nrm[2]) / (Math.hypot(...d) || 1);
-        if (gap > 11 || cos < 0.7) bad.push(`${l.id} ${p}: ${gap.toFixed(1)} cm, square ${cos.toFixed(2)}`);
+        if (!(gap <= 11 && cos >= 0.7)) bad.push(`${l.id} ${pace} ${reaction} ${p} ${gap.toFixed(1)} cm, square ${cos.toFixed(2)}`);
         n++;
       }
     }
   }
-  assert.ok(n > 1000, 'punches checked ' + n);
+  assert.ok(n > 5000, 'punches checked ' + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} punches off their pad`);
 });
 

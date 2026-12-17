@@ -116,6 +116,10 @@ export function punchPose(g, punch, target) {
     // jab: lead shoulder turns in and rises to cover the chin, a small push off the rear foot
     o = { yaw: g.yaw + 0.38, hipYaw: g.hipYaw + 0.1, lean: g.lean + 0.05, lh: tgt, lElb: 0, lRoll: 1.5, rRoll: g.rRoll + 0.1,
       head: [g.head[0] - 2, g.head[1] - 1.5, g.head[2] + 3], hip: [g.hip[0] + 1, g.hip[1] - 1, g.hip[2] + 5], lSh: 3, rf: [g.rf[0], 1.5, g.rf[2]] };
+    // From a low lead guard, bring the glove up early enough for the
+    // last part of a jab to travel into the pad rather than up its face.
+    const lift = Math.min(6, (tgt[1] - g.lh[1] - 20) * 0.45);
+    if (lift > 0 && !body) arc = { lh: [0, lift, 0] };
   } else if (k === '2') {
     // cross: rear heel up and turned out, hips then shoulders square past the front, weight onto the lead leg,
     // head moves over the lead knee and off the line, rear shoulder up to the chin

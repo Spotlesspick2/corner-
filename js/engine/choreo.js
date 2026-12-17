@@ -483,31 +483,21 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const d = Math.max(0, Math.min(46, dist - RANGE.pad + 18));
         coach.moveRoot(tImpact - 0.3, 0.3, { x: cr.x + cf[0] * d, z: cr.z + cf[1] * d, rot: cr.rot });
       }
-      // Rolling: the pad man throws it for real, at head height, and steps in to do it, so the glove sweeps
-      // through where my head was and over it as I go under (from pad range his arm can't reach).
-      if (rolling) {
-        const cr = coach.rootAt(tStart);
-        const myR = me.rootAt(tImpact);
-        const dIn = Math.max(0, Math.min(38, Math.hypot(myR.x - cr.x, myR.z - cr.z) - ROLL_RANGE + (b.punch[0] === '4' ? 10 : 0)));
-        if (dIn > 3) {
+      // For a roll or a blocked head hook the holder has to step
+      // closer. In a double hook the second cue can start before
+      // the first step ends. Measure from the actual push-off, or
+      // the return will subtract the same advance twice.
+      const hookIn = !b.short && isHook(b.punch) && !isBody(b.punch) && /^(block|shell|cover|elbow|forearm|catch|high guard)/.test(b.defence || '');
+      if (rolling || hookIn) {
+        const ts = Math.max(tStart - 0.06, tImpact - 0.4, moveEnd(coach));
+        const duration = Math.min(0.3, tImpact - 0.06 - ts);
+        const cr = coach.rootAt(ts), myR = me.rootAt(tImpact);
+        const range = rolling ? ROLL_RANGE : HOOK_RANGE;
+        const travel = Math.hypot(myR.x - cr.x, myR.z - cr.z) - range + (b.punch[0] === '4' ? 10 : 0);
+        const dIn = Math.min(rolling ? 38 : 34, travel);
+        if (dIn > 3 && duration > 0) {
           const cf = fwdOf(cr.rot);
-          const ts = Math.max(tStart - 0.06, tImpact - 0.4);
-          coach.moveRoot(ts, Math.min(0.3, tImpact - 0.06 - ts), { x: cr.x + cf[0] * dIn, z: cr.z + cf[1] * dIn, rot: cr.rot }, { lift: 5 });
-          sc.rollIn = (sc.rollIn || 0) + dIn;
-        }
-      }
-      // A head hook I block (or cover, or shell up for): he steps in and throws it for real, so the mitt comes
-      // round and taps the glove at my temple. From pad range his arm can't reach, and a hook that stops a
-      // foot in front of my face looks like nothing (and fills the first-person view with a hanging mitt).
-      const hookIn = !rolling && !b.short && isHook(b.punch) && !isBody(b.punch) && /^(block|shell|cover|elbow|forearm|catch|high guard)/.test(b.defence || '');
-      if (hookIn) {
-        const cr = coach.rootAt(tStart);
-        const myR = me.rootAt(tImpact);
-        const dIn = Math.max(0, Math.min(34, Math.hypot(myR.x - cr.x, myR.z - cr.z) - HOOK_RANGE + (b.punch[0] === '4' ? 10 : 0)));
-        if (dIn > 3) {
-          const cf = fwdOf(cr.rot);
-          const ts = Math.max(tStart - 0.06, tImpact - 0.4);
-          coach.moveRoot(ts, Math.min(0.3, tImpact - 0.06 - ts), { x: cr.x + cf[0] * dIn, z: cr.z + cf[1] * dIn, rot: cr.rot }, { lift: 5 });
+          coach.moveRoot(ts, duration, { x: cr.x + cf[0] * dIn, z: cr.z + cf[1] * dIn, rot: cr.rot }, { lift: 5 });
           sc.rollIn = (sc.rollIn || 0) + dIn;
         }
       }
@@ -604,7 +594,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
             me.moveRoot(mv0, dur, myMoveTarget(sc, d, me.rootAt(mv0), mv0), { lift: 4 });
             if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: mv0, b: mv0 + dur, t0: mv0, t1: mv0 + dur + 0.5, label: 'FEET' });
             const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
-            if (!chainedNext && !(next && next.type === 'move' && next.actor === 'me')) coachFollow(sc, mv0 + dur + 0.14, 0.42);
+            if (!chainedNext && !(next && next.type === 'move' && next.actor === 'me')) followEnd = coachFollow(sc, mv0 + dur + 0.14, 0.42);
           }
           sc.fp.push({ kind: 'def', defence: d, punch: b.punch, attackHand: ap.hand, catchHand: DEF_OPTS.catchLead ? 'l' : 'r', tImpact, t0: d0, rise, hold: 0.12, fall: 0.22 });
           if (['block', 'catch', 'elbow', 'forearm', 'shell', 'parry'].includes(d)) sound(sc, tImpact, 'hitMe', { power: d === 'parry' ? 0.35 : d === 'catch' ? 0.5 : 0.65 });
