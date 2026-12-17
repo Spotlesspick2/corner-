@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { COACHES, PARTNER, myStyle } from '../data/coaches.js';
+import { bootClearance } from './boot-clearance.mjs';
+import { DEFAULT_POSE, localJoints } from '../js/engine/rig.js';
 import { BOTS } from '../data/bots.js';
 import { BONE_LIST, buildHumanData, dropBuilt } from '../js/engine/human.js';
 import { parseBase } from '../js/engine/mhbase.js';
@@ -52,6 +54,10 @@ for (const [id, style] of roster) {
       const sum = w[i] + w[i + 1] + w[i + 2] + w[i + 3];
       if (Math.abs(sum - 1) > 0.0001) assert.fail(key + ' invalid skin weights at vertex ' + i / 4);
     }
+  }
+  const ground = bootClearance(data, localJoints(DEFAULT_POSE));
+  for (const side of ['l', 'r']) {
+    assert.ok(Math.abs(ground[side]) < 0.1, id + ' sole height ' + ground[side]);
   }
   console.log(id, triangles, 'triangles before gloves and shadows');
   dropBuilt();

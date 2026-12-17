@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { bootClearance } from '../tools/boot-clearance.mjs';
+import { createScene, scheduleRep, jointsAt } from '../js/engine/choreo.js';
 import { Track } from '../js/engine/track.js';
 import { myStyle } from '../data/coaches.js';
 import { parseBase } from '../js/engine/mhbase.js';
@@ -59,9 +61,10 @@ function checkMesh(mesh) {
   return mesh.idx.length / 3;
 }
 
+const asset = new URL('../assets/mh/human.b64.txt', import.meta.url);
+parseBase(Buffer.from(readFileSync(asset, 'utf8'), 'base64'));
+
 test('offline boxer has valid bind geometry and signed, localised eyelid weights', () => {
-  const asset = new URL('../assets/mh/human.b64.txt', import.meta.url);
-  parseBase(Buffer.from(readFileSync(asset, 'utf8'), 'base64'));
   const data = buildHumanData(myStyle());
   assert.ok(data.mh);
   for (const part of ['head', 'body', 'top', 'shorts', 'boots']) checkMesh(data[part]);
@@ -94,4 +97,23 @@ test('the default glove and both parts of the focus mitt fit the detailed geomet
   const g = checkMesh(glove), m = checkMesh(mitt.body) + checkMesh(mitt.face);
   assert.ok(g < 80000, `glove uses ${g} triangles`);
   assert.ok(m < 48000, `mitt uses ${m} triangles`);
+});
+
+test('detailed boot soles meet the mat or follow the stepping foot within a millimetre', () => {
+  const data = buildHumanData(myStyle());
+  for (const move of ['step in', 'step back', 'pivot 90', 'pivot right', 'cross']) {
+    const sc = createScene({ guard: 'high' });
+    const beat = move === 'cross' ? { type: 'hit', punch: '2' } : { type: 'move', actor: 'me', move };
+    scheduleRep(sc, [{ ...beat, step: 0 }], 1, { reaction: 0.6 });
+    const hit = sc.marks.find(m => m.kind === 'hit'), step = sc.me.roots[1];
+    for (let i = 0; i <= 10; i++) {
+      const t = hit ? hit.t + (i - 5) * 0.05 : step.t0 + step.dur * i / 10;
+      const j = jointsAt(sc.me, t);
+      const soles = bootClearance(data, j);
+      for (const side of ['l', 'r']) {
+        const expected = j[side + 'Toe'][1] - 0.5;
+        assert.ok(Math.abs(soles[side] - expected) < 0.1, `${side} ${move} at ${t} expected ${expected} got ${soles[side]}`);
+      }
+    }
+  }
 });

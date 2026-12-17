@@ -901,7 +901,7 @@ export function buildMH(style, ctx) {
     const g = new Float32Array(nV);
     for (let v = 0; v < nV; v++) g[v] = legLow(v) > 0.5 ? yTop - pos[v * 3 + 1] : -20;
     const b = buildBoots({ pos, idx: idxAll, Wt, nV, legW: legLow, TJ, yTop, base: lin(style.shoes || '#f2f2f2'), trim: lin(style.trim || '#cccccc') });
-    kit.boots = { pos: b.pos, nrm: b.nrm, idx: b.idx, col: b.col, ...skinTop4(b.Wt, b.n) };
+    kit.boots = { contact: b.contact, pos: b.pos, nrm: b.nrm, idx: b.idx, col: b.col, ...skinTop4(b.Wt, b.n) };
     covered.boots = g;
   }
   // hair with volume (buzz and bald stay painted)

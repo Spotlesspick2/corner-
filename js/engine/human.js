@@ -94,7 +94,23 @@ export function boneFrames(J, opt = {}, bindTw) {
     const kb = V.sub(sY, V.mul(tY, V.dot(sY, tY)));
     F[s + 'Thigh'] = frYZ(hp, tY, V.add(V.mul(kb, -1), V.mul(orthN(footF, tY), 0.25)));
     F[s + 'Shin'] = frYX(kn, sY, F[s + 'Thigh'].X);
-    F[s + 'Foot'] = frYZ(an, V.norm(V.sub(toe, an)), fUp || up);
+    const sole = opt.bootContact?.[s], heel = J[s + 'Heel'];
+    if (sole?.front > 0 && heel && !fUp) {
+      // Use the boot's own bind slope at rest. Roll about the front
+      // edge on a heel raise, translating toe and heel together on a step.
+      // The correction affects only the shoe bone, leaving joint targets,
+      // punch reach, the skeleton's root and explicit exercise poses intact.
+      const rise = Math.max(0, heel[1] - toe[1]);
+      const roll = Math.atan2(Math.min(rise, 6), sole.front);
+      const pitch = sole.slope + roll, horizontal = Math.cos(pitch);
+      const height = sole.height * Math.cos(roll) + sole.front * Math.sin(roll);
+      const floor = toe[1] - 0.5 + Math.max(0, rise - 6);
+      const origin = [an[0], floor + height, an[2]];
+      const dir = [footF[0] * horizontal, -Math.sin(pitch), footF[2] * horizontal];
+      F[s + 'Foot'] = frYZ(origin, dir, up);
+    } else {
+      F[s + 'Foot'] = frYZ(an, V.norm(V.sub(toe, an)), fUp || up);
+    }
   }
   F._tw = tw;
   return F;
@@ -2017,7 +2033,7 @@ if (!data.eye.mh) {
 
   // J: world joints; root: {rot}; fx: mitt state; pose: raw pose (for fist roll, eye target)
   update(J, root, fx = {}, pose = {}, opts = {}) {
-    const F = boneFrames(J, { lRoll: pose.lRoll ?? 0.35, rRoll: pose.rRoll ?? 0.35, look: opts.look }, this.bindTw);
+    const F = boneFrames(J, { lRoll: pose.lRoll ?? 0.35, rRoll: pose.rRoll ?? 0.35, look: opts.look, bootContact: this.data.boots?.contact }, this.bindTw);
     this.frames = F;
     const mir = !!opts.mirror;
     this.group.scale.x = mir ? -1 : 1;

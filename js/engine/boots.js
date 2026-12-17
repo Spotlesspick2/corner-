@@ -200,6 +200,17 @@ export function buildBoots(o) {
     if (tw > 0) for (let b = 0; b < 19; b++) W[q * 19 + b] /= tw;
   }
 
+  // The ankle height and toe slope in the fitted human vary by build.
+  // Measure the sole once while painting, in the same units as the rig.
+  const contact = {};
+  for (const side of ['l', 'r']) {
+    const an = sides[side].an, toe = TJ[side + 'Toe'];
+    contact[side] = {
+      height: an[1] - yBot,
+      slope: Math.atan2(an[1] - toe[1], Math.hypot(toe[0] - an[0], toe[2] - an[2])),
+      front: 0,
+    };
+  }
   // paint
   const base = o.base, trim = o.trim;
   const lumC = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -220,6 +231,8 @@ export function buildBoots(o) {
     const S = x >= 0 ? sides.l : sides.r;
     const lx = x - S.an[0], lz = z - S.an[2];
     const u = lx * S.ff[0] + lz * S.ff[1];                      // along the foot, from the ankle
+    const soleFit = contact[x >= 0 ? 'l' : 'r'];
+    if (y < yBot + 0.035 && u > soleFit.front) soleFit.front = u;
     const w = (lx * S.ff[1] - lz * S.ff[0]) * (x >= 0 ? 1 : -1); // across, + = outside of the foot
     const front = (nx * S.ff[0] + nz * S.ff[1]) / (Math.hypot(nx, nz) || 1);
     let c = scl(base, 1 + (Math.sin(x * 1.7 + z * 2.3) * Math.sin(y * 2.1 - x) * 0.02));
@@ -260,5 +273,5 @@ export function buildBoots(o) {
     c = scl(c, 0.86 + 0.14 * sstep(yBot, yBot + 5, y));
     col[q * 3] = c[0]; col[q * 3 + 1] = c[1]; col[q * 3 + 2] = c[2];
   }
-  return { pos: m.pos, nrm: m.nrm, idx: m.idx, col, Wt: W, n: N };
+  return { pos: m.pos, nrm: m.nrm, idx: m.idx, col, Wt: W, n: N, contact };
 }
