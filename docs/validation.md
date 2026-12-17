@@ -13,6 +13,8 @@ python3 tests/graphics_probe.py low --dpr 0.75
 python3 tests/graphics_probe.py high --dpr 1
 node tools/bench-rounds.mjs
 node tools/bench-tracking.mjs
+node tools/check-roster.mjs
+python3 tests/graphics_probe.py ultra --dpr 1
 python3 tests/graphics_probe.py high  # optional software or GPU scene comparison
 git diff --check
 ```
@@ -20,6 +22,15 @@ git diff --check
 For runtime edits, change `js/core/version.js` before running `node tools/precache.mjs`. Review generated diffs and rerun tests. Verify that the helper produces the same output a second time. There is no npm build or type-check script.
 
 ## Latest verified runtime
+
+**corner-g89 at 090cfdd7** on `codex/corner-mobile`. Development only.
+
+* All 207 Node tests passed. Chromium 156 passed the offline suite including 76 layout checks, the 3D studio camera and material checks, Performance padwork, sparring and tracking rig selection. Changed JavaScript passed syntax checks. Regenerating the 120-file precache and optional manifest produced identical hashes.
+* The separate roster audit built the player, defensive partner, five coaches and seven sparring opponents from the bundled CC0 data. All 14 passed checks for mesh bounds, finite attributes, normalised skeletal weights, expected kit and left and right eyebrow and eyelid masks. This checks data integrity. Review headgear fit, gaze and clothing intersections in motion on devices.
+* In g88 a fixed-density Balanced draw took a median 342.5 ms and Ultra took 937.5 ms on this software renderer. Ultra kept multisampling during automatic quality reductions. In g89 the top untracked Ultra step uses four samples. All lower steps and all tracked modes use zero. Unit tests cover sustained overload, interruption, 30 fps targets, recovery and disposal.
+* In a fresh offline Chromium profile at 390 × 844 and density one, the g89 Ultra probe forced a single step down and back up at the same dimensions. The WebGL target switched from four samples to zero and back to four. It released the original buffer once and held the same paused animation time. Median draw intervals were 865.5 ms at the top step and 370 ms reduced. The first measured transition included a 1,916 ms stall. This short software comparison isolates a buffer change. It cannot establish sustained phone FPS. Check for transition hitches during an actual round on older phones and tablets.
+
+## Character and gym update
 
 **corner-g88 at b16bb928** on `codex/corner-mobile`. Development only.
 

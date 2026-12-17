@@ -65,4 +65,6 @@ The offline core grew from 8,022,149 to 8,038,796 uncompressed bytes across g84â
 
 In g88 the same 120 core paths total 8,057,439 bytes, an increase of 18,643 uncompressed bytes. The runtime including optional downloads totals 150,230,923 bytes. These figures exclude regenerated model caches and graphics memory.
 
+The g89 adaptive antialiasing change takes the same core to 8,058,159 bytes and the runtime to 150,231,643 bytes. The optional roster audit runs outside the shipped app. See the [fixed-resolution tests](validation.md) for performance and transition costs.
+
 CORNER is a web app. These figures do not establish the size, signing status or review eligibility of an iOS package. Current Apple guidance could not be retrieved from this network. Before a store submission, verify the actual signed build and per-device download size against [App Store Connect](https://developer.apple.com/help/app-store-connect/reference/app-uploads/maximum-build-file-sizes/) and [review guidelines](https://developer.apple.com/app-store/review/guidelines/). Measure sustained frame pacing, tracking delay, memory and heat in full rounds on both older and current phones and tablets. Validate the motion with a qualified coach before adopting tighter performance or technique thresholds.
