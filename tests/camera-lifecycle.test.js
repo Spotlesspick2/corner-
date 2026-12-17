@@ -134,3 +134,22 @@ test('a broken bitmap transfer retries transient errors, then switches away from
   assert.equal(calls.terminated, 1);
   tracker.stop();
 });
+
+test('a stalled frame expires without another camera callback and timings are bounded', t => {
+  const { tracker, replace } = fixture(t);
+  let now = 1000;
+  replace(globalThis, 'performance', { now: () => now });
+  const hand = [{ x: 1 }];
+  assert.equal(tracker.timingStats(), null);
+  assert.ok(tracker.acceptFrame(950, hand));
+  assert.equal(tracker.last, hand);
+  now += 350;
+  assert.equal(tracker.last, null);
+  for (let ms = 1; ms <= 120; ms++) tracker.acceptFrame(now - ms, null);
+  assert.deepEqual(tracker.timingStats(), { n: 120, median: 60, p95: 114 });
+  for (let i = 0; i < 7; i++) assert.equal(tracker.acceptFrame(now - 450, hand), false);
+  assert.equal(tracker.last, null);
+  assert.equal(tracker.timingStats().p95, 450);
+  tracker.stop();
+  assert.equal(tracker.timingStats(), null);
+});

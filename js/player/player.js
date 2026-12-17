@@ -493,15 +493,15 @@ export class Player {
   liveNow() {
     const an = this.tracker && this.tracker.analyser;
     const it = this.liveIt || (this.liveIt = new LiveInterp());
-    if (!an || !an.ready || !an.live) { it.reset(); return null; }
     const now = performance.now() / 1000;
+    if (!an || !an.ready || !an.live || !an.visible(now)) { it.reset(); return null; }
     if (an.live !== it.lastBody) it.add(an.live, an.live.t ?? now, an.arrived ?? now);
     return it.at(now);
   }
   stopTracking() {
     const H = this.camDiag;
     if (H && H.n >= 3) {
-      S.setSetting('camStats', { date: S.todayStr(), fps: Math.round(H.fps / H.n), hz: H.last.hz, rate: Math.round(H.rate / H.n), ms: Math.round(H.ms / H.n), model: H.last.model, gpu: H.last.gpu, cam: H.last.cam, q: H.last.q });
+      S.setSetting('camStats', { date: S.todayStr(), delay: this.tracker?.timingStats() || H.last.delay, fps: Math.round(H.fps / H.n), hz: H.last.hz, rate: Math.round(H.rate / H.n), ms: Math.round(H.ms / H.n), model: H.last.model, gpu: H.last.gpu, cam: H.last.cam, q: H.last.q });
     }
     this.camDiag = null;
     if (this.tracker) { try { this.tracker.stop(); } catch (e) { /* */ } } this.tracker = null;
@@ -514,7 +514,7 @@ export class Player {
     if (hl) this.tracker.renderHealth(hl);
     const ts = this.tracker.stats();
     const H = this.camDiag || (this.camDiag = { n: 0, fps: 0, rate: 0, ms: 0, last: null });
-    if (hl && ts.rate > 0) { H.n++; H.fps += 1000 / hl.avg; H.rate += ts.rate; H.ms += ts.ms; H.last = { ...ts, q: hl.q, hz: Math.round(1000 / hl.base) }; }
+    if (hl && ts.rate > 0) { H.n++; H.fps += 1000 / hl.avg; H.rate += ts.rate; H.ms += ts.ms; H.last = { ...ts, delay: this.tracker.timingStats(), q: hl.q, hz: Math.round(1000 / hl.base) }; }
   }
   get fullBody() { return this.s.trackBody === 'full' || this.tvMirror; }
   // Start again from where you stand now (after a pause you may have walked off for a drink): the round
@@ -533,6 +533,9 @@ export class Player {
   gestureTick() {
     const lm = this.tracker && this.tracker.last;
     const now = performance.now() / 1000;
+    // Do not bridge a pause or a suspended page with two isolated samples.
+    if (now - this.lastGestureTick > 0.4) this.gestSince = null;
+    this.lastGestureTick = now;
     let up = false;
     if (lm) {
       const v = (i) => (lm[i].visibility ?? 1) > 0.5;

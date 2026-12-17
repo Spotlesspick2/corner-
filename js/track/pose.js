@@ -4,6 +4,9 @@
 import { MoveAnalyser } from './moves.js';
 import { lumaOf } from './framing.js';
 
+// A frozen image cannot demonstrate a held gesture. Use the timestamp
+// immediately before bitmap transfer (or main-thread inference).
+const FRESH_MS = 400;
 const BASE = new URL('../../vendor/mediapipe/', import.meta.url).href;
 let modelPromise = null;
 
@@ -76,7 +79,32 @@ export class PoseTracker {
     this.onFailure = onFailure || (() => {});
     this.running = false;
     this.analyser = null;
-    this.last = null;
+    this.landmarks = null;
+    this.timings = new Float32Array(120);
+    this.samples = 0;
+  }
+
+  get last() {
+    return this.landmarks && performance.now() - this.lastFrame < FRESH_MS ? this.landmarks : null;
+  }
+
+  // Milliseconds from submitting a frame to receiving a result. This excludes
+  // exposure, camera buffering and display. Keep timings only, no frame history.
+  acceptFrame(ts, lm) {
+    const age = performance.now() - ts;
+    if (!Number.isFinite(age) || age < 0) return false;
+    this.timings[this.samples++ % this.timings.length] = age;
+    this.lastFrame = ts;
+    this.landmarks = age < FRESH_MS ? lm || null : null;
+    return age < FRESH_MS;
+  }
+
+  timingStats() {
+    const n = Math.min(this.samples, this.timings.length);
+    if (n < 20) return null;
+    const sorted = this.timings.slice(0, n).sort();
+    const percentile = p => Math.round(sorted[Math.ceil(n * p) - 1]);
+    return { n, median: percentile(0.5), p95: percentile(0.95) };
   }
 
   // Ask for the camera and load the model. Resolves once tracking is running; throws a plain-words error.
@@ -176,7 +204,7 @@ export class PoseTracker {
     worker.terminate();
     this.worker = null;
     this.inflight = false;
-    this.last = null;
+    this.landmarks = null;
     const { signal } = this.controller;
     this.onStatus('Restarting the tracker on this device…');
     try {
@@ -222,13 +250,11 @@ export class PoseTracker {
     this.ms = this.ms ? this.ms * 0.9 + d.ms * 0.1 : d.ms;
     if (typeof d.luma === 'number') this.luma = d.luma;
     // After suspension or a long inference, skip stale landmarks and request a fresh frame.
-    if (performance.now() - d.ts >= 400) {
-      this.last = null;
+    if (!this.acceptFrame(d.ts, d.lm)) {
       this.pump();
       return;
     }
     if (d.w && d.h) this.sizeIs(d.w, d.h);
-    this.last = d.lm || null;
     if (d.lm && d.wl) { this.analyser.push(d.ts / 1000, d.lm, d.wl); this.analyser.arrived = performance.now() / 1000; }
     this.draw(d.lm);
     this.pump(); // a newer frame may already be waiting
@@ -269,12 +295,12 @@ export class PoseTracker {
         const res = this.model.detectForVideo(v, tMs);
         this.nRead = (this.nRead || 0) + 1;
         this.detectErrors = 0;
-        if (performance.now() - tMs >= 400) { this.last = null; return this.scheduleFrame(v); }
         const lm = res.landmarks && res.landmarks[0];
         const wl = res.worldLandmarks && res.worldLandmarks[0];
-        this.last = lm || null;
-        if (lm && wl) { this.analyser.push(tMs / 1000, lm, wl); this.analyser.arrived = performance.now() / 1000; }
-        this.draw(lm);
+        if (this.acceptFrame(tMs, lm)) {
+          if (lm && wl) { this.analyser.push(tMs / 1000, lm, wl); this.analyser.arrived = performance.now() / 1000; }
+          this.draw(lm);
+        }
       } catch {
         if (++this.detectErrors >= 5) return this.fail(this.controller.signal, 'Tracking stopped on this device.');
       }
@@ -373,7 +399,9 @@ export class PoseTracker {
     this.stream = null;
     if (this.box) this.box.remove();
     this.box = this.canvas = this.dot = null;
-    this.analyser = this.last = this.model = null;
+    this.analyser = this.landmarks = this.model = null;
+    this.samples = 0;
+    this.timings.fill(0);
     this.inflight = false;
     this.luma = this.lumaT = this.statT = this.ms = null;
     this.nRead = this.nDrawn = this.blackN = 0;

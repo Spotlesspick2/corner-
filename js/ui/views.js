@@ -827,8 +827,10 @@ export function viewSettings() {
   const cs = s.camStats;
   if (cs && cs.fps) {
     const tr = `tracker ${cs.rate}/s (${cs.model}, ${cs.gpu === 'page' ? 'on page' : cs.gpu ? 'GPU' : 'CPU'}, ${cs.ms} ms a frame${cs.cam ? ', camera ' + cs.cam : ''})`;
+    const delay = cs.delay;
     el.append(h('div', { class: 'field' }, h('label', null, 'Last camera session'),
-      h('small', { class: 'cam-stats' }, `${cs.date}: 3D picture ${cs.fps} fps (screen ${cs.hz} Hz, quality step ${cs.q}) · ${tr}. Under 40 fps feels laggy: Low Power Mode caps a phone at 30.`)));
+      h('small', { class: 'cam-stats' }, `${cs.date} · 3D picture ${cs.fps} fps (estimated refresh ${cs.hz} Hz, quality step ${cs.q}) · ${tr}.`,
+        delay ? ` Tracker response over ${delay.n} recent frames had a median of ${delay.median} ms. 95% returned within ${delay.p95} ms. Excludes camera and screen delay.` : '')));
   }
   // TV: the phone stands back and tracks you, its screen is mirrored to the TV, and you never touch it
   const tvB = h('button', { class: 'switch' + (s.tvMirror ? ' on' : ''), role: 'switch', 'aria-checked': String(!!s.tvMirror), 'aria-label': 'Phone tracks me, TV shows the fight',

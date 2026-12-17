@@ -108,7 +108,15 @@ def camera_choices(page):
     expect(camera).to_have_attribute('aria-pressed', 'true')
     auto.click()
     expect(mirror).to_have_attribute('aria-checked', 'false')
-    print('Camera and TV privacy choices passed')
+    page.evaluate('''async () => {
+        const store = await import('./js/core/store.js');
+        store.setSetting('camStats', {date:'2026-01-01',fps:54,hz:60,q:2,rate:25,model:'lite',gpu:true,
+           ms:12,delay:{n:120,median:17,p95:35}});
+        store.flushPending();
+    }''')
+    page.reload()
+    expect(page.locator('.cam-stats')).to_contain_text('95% returned within 35 ms')
+    print('Camera and TV privacy choices and synthetic tracker diagnostics passed')
 
 
 def storage(page):
