@@ -1,5 +1,5 @@
 // CORNER app shell: hash router, breadcrumbs, TV/remote keyboard navigation, player launch.
-import { h, icon, clear, $ } from './ui/dom.js';
+import { h, icon, clear, $, toast } from './ui/dom.js';
 import * as V from './ui/views.js';
 import { viewTimer } from './ui/timer.js';
 import { ageNotice } from './ui/agenote.js';
@@ -216,7 +216,7 @@ function route() {
     const coachCount = {};
     for (const l of pool) coachCount[l.coach] = (coachCount[l.coach] || 0) + 1;
     const coach = Object.entries(coachCount).sort((x, y) => y[1] - x[1])[0]?.[0] || 'eli';
-    openPlayer({ mode: 'free', pool, rounds: +(params.get('rounds') || 3), title, coach: (S.settings().coachSwap || {}).all || coach, doneId: params.get('done') || 'free:' + (params.toString() || 'all'), ...timing(params) }, '#/');
+    openPlayer({ mode: 'free', pool, rounds: 3, title, coach: (S.settings().coachSwap || {}).all || coach, doneId: params.get('done') || 'free:' + (params.toString() || 'all'), ...timing(params) }, '#/');
     return;
   }
   if (player) player.close('replace');
@@ -236,7 +236,14 @@ function route() {
   renderView(v);
   // the age notice for the section, like the health notice when a game loads
   const sec = a === 'm' && b ? b : ['today', 'timer'].includes(a) ? a : null;
-  if (sec) { const m = L.module(sec); if (m && !m.phase) ageNotice(sec, m.title); }
+  if (sec) {
+    const m = L.module(sec);
+    if (m && !m.phase) ageNotice(sec, m.title, {
+      // The view was built before the notice. Refresh age-dependent plans and round lengths.
+      onAgeChange: () => renderView(a === 'timer' ? viewTimer() : a === 'today' ? V.viewToday()
+        : c ? V.viewUnit(b, c) : V.viewModule(b)),
+    });
+  }
 }
 
 addEventListener('hashchange', route);

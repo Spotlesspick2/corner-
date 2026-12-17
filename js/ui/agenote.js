@@ -23,26 +23,37 @@ export function adviceFor(moduleId, age) {
   return [...out, ...(g ? ADVICE_GROUP[g] : []), ...ADVICE_ALL];
 }
 
-export function ageNotice(moduleId, title, { force = false } = {}) {
+export function ageNotice(moduleId, title, { force = false, onAgeChange } = {}) {
   const st = S.settings();
   if (!force && (st.ageNotes === false || (st.ageNotesOff || {})[moduleId] || seen(moduleId))) return null;
   if (document.querySelector('.age-note')) return null;
-  const card = h('div', { class: 'an-card', role: 'document' });
-  const root = h('div', { class: 'age-note', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Before you train: ${title}` }, card);
-  const gone = () => { root.remove(); removeEventListener('keydown', onKey, true); removeEventListener('hashchange', gone); };
+  const card = h('div', { class: 'an-card', tabindex: '-1', autofocus: true });
+  const root = h('dialog', { class: 'age-note', 'aria-modal': 'true', 'aria-label': `Before you train: ${title}` }, card);
+  const gone = () => {
+    root.close();
+    root.remove();
+    removeEventListener('hashchange', gone, true);
+  };
   const close = () => { mark(moduleId); gone(); };
-  const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') { e.stopPropagation(); if (e.key === 'Escape' || !card.querySelector('input:focus')) close(); } };
-  addEventListener('keydown', onKey, true);
-  // leaving the section (Back) takes its notice with it, unread: it shows again next time
-  addEventListener('hashchange', gone);
+  root.oncancel = (e) => { e.preventDefault(); close(); };
+  // Native input and button actions stay inside the modal, including Space on the checkbox.
+  root.onkeydown = (e) => e.stopPropagation();
+  addEventListener('hashchange', gone, true);
   const draw = () => {
     const age = S.settings().age, band = ageBand(age);
-    const off = h('input', { type: 'checkbox' });
+    const off = h('input', { type: 'checkbox', checked: !!S.settings().ageNotesOff?.[moduleId] });
     off.onchange = () => { const o = { ...(S.settings().ageNotesOff || {}) }; if (off.checked) o[moduleId] = true; else delete o[moduleId]; S.setSetting('ageNotesOff', o); };
     const ok = h('button', { class: 'btn primary big', onclick: close }, 'OK, let’s train');
     const ask = band ? null : (() => {
       const n = h('input', { type: 'number', inputmode: 'numeric', min: '4', max: '100', placeholder: 'Age', 'aria-label': 'Your age' });
-      const set = () => { if (S.applyAge(n.value)) draw(); else n.focus(); };
+      n.required = true;
+      const set = () => {
+        if (!n.reportValidity() || !S.applyAge(n.value)) return;
+        onAgeChange?.();
+        draw();
+        card.scrollTop = 0;
+        card.focus();
+      };
       n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(); } });
       return h('div', { class: 'an-ask' }, h('b', null, 'How old are you?'), h('small', null, 'Training, pads and sparring are matched to your age. You can change it in Settings.'), h('div', { class: 'cw-add' }, n, h('button', { class: 'btn small gold', onclick: set }, 'Set age')));
     })();
@@ -54,9 +65,9 @@ export function ageNotice(moduleId, title, { force = false } = {}) {
       h('ul', { class: 'an-list' }, adviceFor(moduleId, band ? age : '').map((x) => h('li', null, x))),
       h('label', { class: 'tick small' }, off, h('span', { class: 'tick-box', 'aria-hidden': 'true' }), h('span', null, 'Don’t show this again for this section')),
       h('div', { class: 'an-go' }, ok)].filter(Boolean));
-    setTimeout(() => (card.querySelector('input[type=number]') || ok).focus(), 30);
   };
   draw();
   document.body.append(root);
+  root.showModal();
   return root;
 }
