@@ -9,7 +9,7 @@ import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } fro
 import { holdAwake } from '../core/wake.js';
 import { speak, stopSpeech } from '../core/voice.js';
 import { roundCursor } from '../core/rounds.js';
-import { footPlan, footSummary, keyAt, poseAt, rot } from '../core/feet.js';
+import { footPlan, footSummary, keyAt, poseAt, rot, upperPose } from '../core/feet.js';
 import { COACHES } from '../../data/coaches.js';
 import { FOOTWORK, FOOT_CATS } from '../../data/footwork.js';
 
@@ -128,34 +128,15 @@ export class FloorView {
     ctx.restore();
   }
   drawMe(ctx, X, Y, s, P, dpr) {
-    const m = P.sw ? -1 : 1, c = P.c;
-    let head = [0, 2], lg = [-9 * m, 18], rg = [10 * m, 12];
-    const A = P.act;
-    if (A && !A.punch) {
-      const v = Math.sin(Math.PI * Math.min(1, A.u));
-      if (A.tok === 'slip left') head = [-12 * v, 2];
-      else if (A.tok === 'slip right') head = [12 * v, 2];
-      else if (A.tok === 'pull') head = [0, 2 - 14 * v];
-      else if (A.tok === 'roll') head = [(-14 + 28 * A.u) * m, 2 - 8 * v];
-      else if (/catch|block|parry|shell/.test(A.tok)) { lg = [-6 * m, 15]; rg = [6 * m, 13]; }
-      else if (/feint/.test(A.tok)) { lg = [-9 * m, 18 + 12 * v]; }
-    }
-    if (A && A.punch) {
-      const ps = A.tok.split('-'), n = ps.length, i = Math.min(n - 1, Math.floor(A.u * n)), f = A.u * n - i, v = Math.sin(Math.PI * f);
-      const num = +ps[i][0], leadHand = num % 2 === 1;
-      const hand = leadHand ? lg : rg, side = leadHand ? -m : m;
-      if (num <= 2) { hand[0] += -side * 6 * v; hand[1] += 46 * v; }
-      else if (num <= 4) { hand[0] += -side * 26 * v; hand[1] += 26 * v; }
-      else { hand[0] += -side * 4 * v; hand[1] += 14 * v; }
-    }
+    const c = P.c;
+    const { head, lead, rear, shoulders } = upperPose(P.sw, P.act);
     ctx.save(); ctx.translate(X(c[0]), Y(c[1])); ctx.rotate(-P.h); ctx.scale(s, -s);
-    // shoulders bladed about 35°: lead shoulder forward
-    ctx.save(); ctx.rotate(-0.5 * m);
+    ctx.save(); ctx.rotate(shoulders);
     ctx.fillStyle = 'rgba(235,231,223,.06)'; ctx.strokeStyle = 'rgba(235,231,223,.28)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.ellipse(0, 0, 23, 10, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
     ctx.fillStyle = 'rgba(235,231,223,.10)'; ctx.strokeStyle = 'rgba(235,231,223,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(head[0], head[1], 9, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = 'rgba(195,58,68,.55)';
-    for (const g of [lg, rg]) { ctx.beginPath(); ctx.arc(g[0], g[1], 5.5, 0, 7); ctx.fill(); }
+    for (const g of [lead, rear]) { ctx.beginPath(); ctx.arc(g[0], g[1], 5.5, 0, 7); ctx.fill(); }
     ctx.restore();
   }
   drawMini(ctx, W, H, dpr, P) {

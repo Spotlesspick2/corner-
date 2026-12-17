@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOOTWORK, FOOT_CATS } from '../data/footwork.js';
-import { feetIn, footSummary, parseSeq, tokKind, footPlan, poseAt, moveTrail, feetOf, flipTok, FOOT_MOVES, spaceLimit } from '../js/core/feet.js';
+import { upperPose, UPPER, feetIn, footSummary, parseSeq, tokKind, footPlan, poseAt, moveTrail, feetOf, flipTok, FOOT_MOVES, spaceLimit } from '../js/core/feet.js';
 
 const ang = (v) => Math.atan2(v[1], v[0]);
 const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -100,4 +100,29 @@ test('mixed practice counts completed repetitions and rounds once, including sto
   const full = footSummary(plan, plan.tl.total + 1);
   assert.equal(full.rounds, 3);
   assert.equal(full.mins, plan.tl.total / 60);
+});
+
+test('overhead rolls, catches and punches enter and leave guard continuously in both stances', () => {
+  for (const sw of [false, true]) {
+    const guard = upperPose(sw, null);
+    for (const tok of [...UPPER, '1', '2', '3', '4', '5', '6', '1-2-3']) {
+      for (const u of [0.00001, 0.99999]) {
+        const pose = upperPose(sw, { tok, u, punch: !UPPER.includes(tok) });
+        for (const key of ['head', 'lead', 'rear']) {
+          for (const i of [0, 1]) assert.ok(Math.abs(pose[key][i] - guard[key][i]) < 0.001, tok);
+        }
+        assert.ok(Math.abs(guard.shoulders - pose.shoulders) < 0.001);
+      }
+    }
+    const at = (tok, u) => upperPose(sw, { tok, u, punch: !UPPER.includes(tok) });
+    assert.deepEqual(at('catch', 0.5).lead, guard.lead);
+    assert.ok(Math.abs(at('catch', 0.5).rear[0]) < Math.abs(guard.rear[0]));
+    assert.ok(at('roll', 0.25).head[0] * at('roll', 0.75).head[0] < 0);
+    assert.ok(Math.abs(at('3', 0.23).lead[0]) > Math.abs(guard.lead[0]));
+    assert.deepEqual(at('1', 0.42).rear, guard.rear);
+    assert.deepEqual(at('2', 0.42).lead, guard.lead);
+    assert.ok(at('1', 0.42).lead[1] > at('1', 0.84).lead[1]);
+    assert.ok(at('2', 0.4).shoulders * guard.shoulders < 0);
+    assert.deepEqual(at('1-2', 0.5), guard);
+  }
 });

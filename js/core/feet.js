@@ -363,3 +363,58 @@ export function poseAt(plan, t) {
 export function moveTrail(plan) {
   return plan.segs.filter((s) => !s.still).map((s) => ({ t: s.t0, tok: s.tok, d: sub([s.st1.x, s.st1.y], [s.st0.x, s.st0.y]), at: [s.st1.x, s.st1.y] }));
 }
+
+// Overhead demonstration in the boxer's own frame. Keep head and gloves
+// continuous at both ends of each action and mirror after a stance switch.
+export function upperPose(sw, action) {
+  const m = sw ? -1 : 1;
+  const lead = [-9 * m, 18], rear = [10 * m, 12], head = [0, 2];
+  const pose = { head, lead, rear, shoulders: -0.5 * m };
+  if (!action || action.u <= 0 || action.u >= 1) return pose;
+  const { tok, u } = action;
+  if (action.punch) {
+    const punches = tok.split('-'), beat = u * punches.length;
+    const i = Math.floor(beat), f = beat - i;
+    const n = Number(punches[i][0]), front = n % 2 === 1;
+    const hand = front ? lead : rear, side = front ? -m : m;
+    // Quick delivery followed by a slightly longer return. Angles and hand
+    // paths are illustrative, not a measurement of the person training.
+    const turn = f < 0.4 ? ease(f / 0.4) : ease((1 - f) / 0.6);
+    const reach = f < 0.42 ? ease((f - 0.05) / 0.37) : ease((1 - f) / 0.58);
+    pose.shoulders += side * (n === 1 ? 0.22 : n === 2 ? 0.92 : 0.55) * turn;
+    if (n <= 2) {
+      hand[0] *= 1 - 0.68 * reach;
+      hand[1] = lerp(hand[1], 64, reach);
+    } else if (n <= 4) {
+      // The hook arcs outside the guard before it turns across the line.
+      const arc = f < 0.42 ? Math.sin(Math.PI * reach) : 0;
+      hand[0] = lerp(hand[0], -2 * side, reach) + 15 * side * arc;
+      hand[1] = lerp(hand[1], 41, reach) + 5 * arc;
+    } else {
+      hand[0] *= 1 - 0.7 * reach;
+      hand[1] = lerp(hand[1], 33, reach);
+    }
+  } else {
+    const v = Math.sin(Math.PI * u) ** 2;
+    if (tok === 'slip left' || tok === 'slip right') head[0] = (tok === 'slip left' ? -12 : 12) * v;
+    else if (tok === 'pull') head[1] -= 14 * v;
+    else if (tok === 'roll') {
+      head[0] = -14 * m * Math.sin(2 * Math.PI * u) * Math.sin(Math.PI * u);
+      head[1] -= 8 * v;
+    } else if (tok === 'catch' || tok === 'parry') {
+      rear[0] -= (tok === 'catch' ? 7 : 11) * m * v;
+      rear[1] += 7 * v;
+    } else if (tok === 'block' || tok === 'shell') {
+      lead[1] -= 7 * v;
+      rear[1] -= 3 * v;
+      pose.shoulders -= (tok === 'shell' ? 0.3 : 0.08) * m * v;
+    } else if (tok === 'shoulder feint') pose.shoulders -= 0.24 * m * v;
+    else if (tok.startsWith('feint ')) (tok === 'feint 2' ? rear : lead)[1] += 12 * v;
+    // Move the guard with the head on slips, rolls and pulls.
+    for (const hand of [lead, rear]) {
+      hand[0] += head[0];
+      hand[1] += head[1] - 2;
+    }
+  }
+  return pose;
+}
