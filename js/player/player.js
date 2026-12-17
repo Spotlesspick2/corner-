@@ -91,7 +91,13 @@ export class Player {
     addEventListener('keydown', this.onKey);
     this.onVis = () => { if (!document.hidden) this.wake(); };
     document.addEventListener('visibilitychange', this.onVis);
-    this.onResize = () => this.view && this.view.resize();
+    this.onResize = () => {
+      // Resizing erases the canvas. Repaint a paused scene once, without
+      // stepping the clock, scheduling calls or restarting the render loop.
+      if (!this.view || this.finished) return;
+      if (this.paused && this.sc) this.render();
+      else this.view.resize();
+    };
     addEventListener('resize', this.onResize);
     this.wake();
     if (this.audioMode) startKeepAlive();

@@ -652,6 +652,84 @@ def player_results(page):
     print('Offline pause, replay, player cleanup and skipped lesson and sparring results passed')
 
 
+def studio(page):
+    page.evaluate("""async () => {
+        const s = await import('./js/core/store.js');
+        s.setSetting('lowPower', true);
+        s.setSetting('voiceOn', false);
+        location.hash = '/form/tq-1';
+    }""")
+    root = page.locator('.studio')
+    expect(root).to_be_visible()
+    page.wait_for_function("window.__corner.player.st > 0")
+    root.get_by_role('button', name='Pause', exact=True).press('Space')
+    idle = 'window.__corner.player.paused && window.__corner.player.raf === null'
+    page.wait_for_function(idle)
+    page.evaluate("""() => {
+        const p = window.__corner.player;
+        if (p.view.use3d) throw Error('Expected low power');
+        const render = p.render.bind(p);
+        window.draws = 0;
+        p.render = (...args) => { window.draws++; return render(...args); };
+    }""")
+    page.wait_for_timeout(300)
+    assert page.evaluate('window.draws') == 0
+    root.get_by_role('button', name='Step ▶').press('Space')
+    expect(root.locator('.st-hold')).to_be_visible()
+    page.wait_for_function('window.draws > 0')
+    page.wait_for_function(idle)
+    page.set_viewport_size({'width': 844, 'height': 390})
+    page.wait_for_function('window.__corner.player.view.w === 844')
+    page.wait_for_function(idle)
+    slider = root.get_by_role('slider', name='Timeline')
+    slider.press('Home')
+    expect(root.locator('.st-hold')).to_be_hidden()
+    page.wait_for_function('window.__corner.player.st === 0')
+    page.wait_for_function(idle)
+    slider.press('End')
+    root.get_by_role('button', name='Play', exact=True).click()
+    page.wait_for_function('window.__corner.player.st > 0 && !window.__corner.player.paused')
+    page.evaluate("""() => {
+        const p = window.__corner.player;
+        p.st = p.end - 0.001;
+    }""")
+    expect(root.locator('.st-end')).to_be_visible()
+    page.wait_for_function(idle)
+    root.get_by_role('button', name='Loop at ½ speed').click()
+    assert page.evaluate("""() => {
+        const p = window.__corner.player;
+        return p.loop && !p.guided && !p.freeze && !p.paused && p.speed === 0.5;
+    }""")
+    page.set_viewport_size({'width': 390, 'height': 844})
+    root.get_by_role('button', name='Step by step', exact=True).click()
+    page.wait_for_function('window.__corner.player.held && window.__corner.player.guided')
+    page.wait_for_function(idle)
+    assert page.evaluate("!window.__corner.player.loop && window.__corner.player.held.kind === 'stance'")
+    root.get_by_role('button', name='Play', exact=True).click()
+    page.wait_for_function('!window.__corner.player.paused && window.__corner.player.st > 0.51')
+    page.keyboard.press('Escape')
+    expect(root).to_have_count(0)
+    page.evaluate("""async () => {
+        const s = await import('./js/core/store.js');
+        s.setSetting('display', 'phone');
+        s.setSetting('trackMode', 'auto');
+        location.hash = '/play/tq-1';
+    }""")
+    player = page.locator('.player')
+    player.get_by_role('button', name='Pause', exact=True).click()
+    frozen = page.evaluate('window.__corner.player.st')
+    page.set_viewport_size({'width': 844, 'height': 390})
+    page.wait_for_function("window.__corner.player.view.w === 844")
+    assert page.evaluate("""t => {
+        const p = window.__corner.player, v = p.view;
+        const pixels = v.ctx2.getImageData(0, 0, v.w, v.h).data;
+        return p.st === t && p.raf === null && pixels.some(byte => byte > 0);
+    }""", frozen)
+    page.keyboard.press('Escape')
+    expect(player).to_have_count(0)
+    print('Offline Perfect Form idle rendering, step, scrub, loop, guided replay and paused pads rotation passed')
+
+
 def repair(page, server):
     page.evaluate("location.hash='/settings'")
     expect(page.locator('.offline-box')).to_contain_text('App and drills stored')
@@ -763,6 +841,7 @@ def offline(page, server):
     basics(page)
     pads(page)
     player_results(page)
+    studio(page)
 
 
 def first_install(browser, server, url):

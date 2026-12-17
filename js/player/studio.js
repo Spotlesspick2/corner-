@@ -55,7 +55,8 @@ export class FormStudio {
     this.freeze = false; this.guided = true; this.phase = 'full';
     this.camKey = 'auto'; this.drag = { a: 0, hgt: 0, zoom: 1 };
     this.arrows = true; this.labels = true; this.loop = false; this.coachMode = 'auto'; // auto | show | hide
-    this.cam = null;
+    this.cam = this.raf = null;
+    this.holdId = 0;
   }
 
   fix(t) { return this.mirror ? mirrorText(t) : t; }
@@ -88,7 +89,7 @@ export class FormStudio {
     const stage = h('div', { class: 'st-stage' }, this.stageEl, top, this.phaseEl, this.capEl, this.endEl);
     // controls
     this.scrub = h('input', { type: 'range', min: 0, max: 100, step: 0.01, value: 0, 'aria-label': 'Timeline' });
-    this.scrub.addEventListener('input', () => { this.manual(); this.paused = true; this.st = +this.scrub.value; this.held = null; this.updateBtns(); });
+    this.scrub.addEventListener('input', () => { this.manual(); this.paused = true; this.st = +this.scrub.value; this.held = null; this.hideHold(); this.updateBtns(); });
     this.ticksEl = h('div', { class: 'st-ticks' });
     this.playBtn = h('button', { class: 'btn st-play', onclick: () => this.togglePlay() }, '❚❚');
     const prev = h('button', { class: 'btn', onclick: () => this.jump(-1), title: 'Previous step (←)' }, '◀ Step');
@@ -96,18 +97,19 @@ export class FormStudio {
     this.speedEls = SPEEDS.map(([v, lab]) => h('button', { class: 'chip', onclick: () => { this.manual(); this.setSpeed(v); } }, lab));
     this.camEls = CAM_KEYS.map((k) => h('button', { class: 'chip', onclick: () => this.setCam(k) }, CAMS[k].label));
     const tog = (label, key, fn) => {
-      const b = h('button', { class: 'chip tog', onclick: () => { this[key] = !this[key]; b.classList.toggle('on', this[key]); if (fn) fn(); } }, label);
+      const b = h('button', { class: 'chip tog', onclick: () => { this[key] = !this[key]; b.classList.toggle('on', this[key]); if (fn) fn(); this.requestFrame(); } }, label);
       b.classList.toggle('on', !!this[key]);
       return b;
     };
     this.freezeBtn = tog('Freeze at each step', 'freeze', () => this.manual());
+    this.loopBtn = tog('Loop', 'loop');
     this.coachBtn = h('button', { class: 'chip', onclick: () => this.cycleCoach() }, 'Opponent: auto');
     const bar = h('div', { class: 'st-bar' },
       h('div', { class: 'st-scrub' }, this.ticksEl, this.scrub),
       h('div', { class: 'st-row' }, prev, this.playBtn, next, h('span', { class: 'st-group', role: 'group', 'aria-label': 'Speed' }, ...this.speedEls),
         h('button', { class: 'btn', onclick: () => this.stepByStep() }, 'Step by step')),
       h('div', { class: 'st-row' }, h('span', { class: 'st-lab' }, 'Camera'), h('span', { class: 'st-group' }, ...this.camEls)),
-      h('div', { class: 'st-row' }, this.freezeBtn, tog('Body labels', 'labels'), tog('Arrows', 'arrows'), tog('Loop', 'loop'), this.coachBtn));
+      h('div', { class: 'st-row' }, this.freezeBtn, tog('Body labels', 'labels'), tog('Arrows', 'arrows'), this.loopBtn, this.coachBtn));
     // side panel: the steps, and "demo any combo"
     this.altRow = h('div', { class: 'st-alts' });
     this.stepsEl = h('ol', { class: 'st-steps' });
@@ -138,7 +140,12 @@ export class FormStudio {
     this.setupDrag();
     this.onKey = (e) => this.key(e);
     addEventListener('keydown', this.onKey);
-    this.onResize = () => this.view && this.view.resize();
+    this.onResize = () => this.requestFrame();
+    this.onVisibility = () => {
+      this.lastMs = performance.now();
+      if (!document.hidden) this.requestFrame();
+    };
+    document.addEventListener('visibilitychange', this.onVisibility);
     addEventListener('resize', this.onResize);
     if (this.alts.length > 1) {
       this.altRow.append(h('span', { class: 'muted small' }, 'Version: '), ...this.alts.map((_, i) => h('button', { class: 'chip' + (i === 0 ? ' on' : ''), onclick: (e) => {
@@ -149,18 +156,17 @@ export class FormStudio {
     this.setSpeed(1);
     this.setCam('auto');
     this.restart('full');
-    this.lastMs = performance.now();
-    this.raf = requestAnimationFrame(() => this.frame());
   }
 
   close(reason) {
     if (this.closed) return;
     this.closed = true;
     cancelAnimationFrame(this.raf);
-    clearTimeout(this.resumeTimer);
+    this.cancelResume();
     stopSpeech();
     removeEventListener('keydown', this.onKey);
     removeEventListener('resize', this.onResize);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.view) this.view.dispose();
     this.root.remove();
     document.body.style.overflow = '';
@@ -168,24 +174,29 @@ export class FormStudio {
   }
 
   say(text, extra = {}) {
-    if (!this.s.voiceOn) { if (extra.onend) setTimeout(extra.onend, 400); return false; }
+    if (!this.s.voiceOn) return false;
     return speak(this.fix(text), { priority: 'info', coach: this.coach, ...extra });
   }
 
   // ---------- flow ----------
   restart(phase) {
-    clearTimeout(this.resumeTimer);
+    this.cancelResume();
     stopSpeech();
     this.phase = phase;
     this.st = 0; this.lastT = -1; this.held = null; this.paused = false;
     this.endEl.classList.add('hidden');
     this.hideHold();
+    this.guided = phase !== 'free';
+    this.freeze = phase === 'steps';
+    this.loop = phase === 'free';
+    this.loopBtn.classList.toggle('on', this.loop);
+    this.markActive(-1, false);
     if (phase === 'full') {
-      this.guided = true; this.freeze = false; this.setSpeed(1);
+      this.setSpeed(1);
       this.phaseEl.textContent = 'Full speed';
       this.say(`${this.name}. Perfect form. Full speed first, then step by step.`);
     } else if (phase === 'steps') {
-      this.guided = true; this.freeze = true; this.setSpeed(SLOW);
+      this.setSpeed(SLOW);
       this.phaseEl.textContent = 'Slow motion · step by step';
     } else {
       this.phaseEl.textContent = '';
@@ -194,35 +205,54 @@ export class FormStudio {
     this.updateBtns();
   }
   stepByStep() { this.camKey = this.camKey || 'auto'; this.restart('steps'); }
-  manual() { this.guided = false; clearTimeout(this.resumeTimer); if (this.phase !== 'free') { this.phase = 'free'; this.phaseEl.textContent = ''; } }
+  cancelResume() {
+    this.holdId++;
+    clearTimeout(this.resumeTimer);
+  }
+  manual() {
+    this.cancelResume();
+    this.guided = false;
+    this.phase = 'free';
+    this.phaseEl.textContent = '';
+    this.endEl.classList.add('hidden');
+    stopSpeech();
+  }
 
   setSpeed(v) {
     this.speed = v;
+    this.requestFrame();
     this.speedEls.forEach((b, i) => b.classList.toggle('on', SPEEDS[i][0] === v));
     if (v !== 1 && v !== 0.5 && v !== 0.25) this.speedEls.forEach((b) => b.classList.remove('on'));
   }
   setCam(k) {
     this.camKey = k;
+    this.requestFrame();
     this.drag = { a: 0, hgt: 0, zoom: 1 };
     this.camEls.forEach((b, i) => b.classList.toggle('on', CAM_KEYS[i] === k));
   }
   cycleCoach() {
+    this.requestFrame();
     this.coachMode = this.coachMode === 'auto' ? 'show' : this.coachMode === 'show' ? 'hide' : 'auto';
     this.coachBtn.textContent = 'Opponent: ' + { auto: 'auto', show: 'solid', hide: 'hidden' }[this.coachMode];
   }
   togglePlay() {
-    if (this.endEl && !this.endEl.classList.contains('hidden')) { this.restart(this.phase === 'full' ? 'steps' : 'steps'); return; }
-    clearTimeout(this.resumeTimer);
+    if (this.endEl && !this.endEl.classList.contains('hidden')) { this.restart('steps'); return; }
+    this.cancelResume();
+    stopSpeech();
     if (this.held) { this.held = null; this.hideHold(); this.paused = false; this.st += 0.001; }
     else this.paused = !this.paused;
     if (!this.paused && this.st >= this.end) this.st = 0;
     this.updateBtns();
   }
-  updateBtns() { if (this.playBtn) this.playBtn.textContent = this.paused ? '▶ Play' : '❚❚'; }
+  updateBtns() {
+    this.playBtn.textContent = this.paused ? '▶ Play' : '❚❚';
+    this.playBtn.setAttribute('aria-label', this.paused ? 'Play' : 'Pause');
+    this.lastMs = performance.now();
+    this.requestFrame();
+  }
 
   jump(dir) {
     this.manual();
-    clearTimeout(this.resumeTimer);
     const cur = this.held ? this.held.t : this.st;
     let target;
     if (dir > 0) target = this.steps.find((s) => s.t > cur + 0.01);
@@ -246,12 +276,25 @@ export class FormStudio {
     if (auto) {
       const words = stepSpeech(step, 2).split(' ').length;
       const fallback = Math.max(3200, words * 360 + 900);
-      let done = false;
-      const resume = () => { if (done || this.closed || this.held !== step) return; done = true; this.held = null; this.hideHold(); this.paused = false; this.st += 0.001; this.updateBtns(); };
+      // A late speech callback must not clear the next step's timer or resume a manual freeze.
+      const id = ++this.holdId;
+      const current = () => !this.closed && this.guided && this.held === step && this.holdId === id;
+      const resume = () => {
+        if (!current()) return;
+        this.held = null;
+        this.hideHold();
+        this.paused = false;
+        this.st += 0.001;
+        this.updateBtns();
+      };
       this.resumeTimer = setTimeout(resume, fallback + 2500);
       const t0 = performance.now();
       const minHold = Math.max(2600, words * 300);
-      const spoke = this.say(stepSpeech(step, 2), { onend: () => { clearTimeout(this.resumeTimer); this.resumeTimer = setTimeout(resume, Math.max(650, minHold - (performance.now() - t0))); } });
+      const spoke = this.say(stepSpeech(step, 2), { onend: () => {
+        if (!current()) return;
+        clearTimeout(this.resumeTimer);
+        this.resumeTimer = setTimeout(resume, Math.max(650, minHold - (performance.now() - t0)));
+      } });
       if (!spoke) { clearTimeout(this.resumeTimer); this.resumeTimer = setTimeout(resume, fallback); }
     } else {
       stopSpeech();
@@ -269,7 +312,7 @@ export class FormStudio {
       h('div', { class: 'row' },
         h('button', { class: 'btn gold', onclick: () => this.restart('steps') }, 'Step by step again'),
         h('button', { class: 'btn', onclick: () => this.restart('full') }, 'Full speed'),
-        h('button', { class: 'btn', onclick: () => { this.restart('free'); this.loop = true; this.setSpeed(0.5); } }, 'Loop at ½ speed'),
+        h('button', { class: 'btn', onclick: () => { this.restart('free'); this.setSpeed(0.5); } }, 'Loop at ½ speed'),
         this.lesson ? h('a', { class: 'btn play', href: '#/play/' + this.lesson.id }, 'Drill it now') : null)));
     this.endEl.classList.remove('hidden');
     const b = this.endEl.querySelector('.btn.gold'); if (b) setTimeout(() => b.focus(), 30);
@@ -305,6 +348,7 @@ export class FormStudio {
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' && e.key !== 'Escape') return;
     if (e.key === 'Escape') { e.preventDefault(); this.close('exit'); return; }
+    if (e.key === ' ' && (tag === 'BUTTON' || tag === 'A')) return;
     if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); this.jump(1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); this.jump(-1); }
@@ -323,27 +367,45 @@ export class FormStudio {
       if (Math.abs(dx) + Math.abs(dy) < 4) return;
       if (this.camKey === 'auto') { this.camKey = this.lastAutoKey || 'front34'; this.camEls.forEach((b, i) => b.classList.toggle('on', CAM_KEYS[i] === this.camKey)); }
       this.drag.a = p.a - dx * 0.008 * (this.mirror ? -1 : 1);
+      this.requestFrame();
       this.drag.hgt = Math.max(-100, Math.min(260, p.hgt - dy * 0.7));
     });
     const up = () => { p = null; };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', (e) => { e.preventDefault(); this.drag.zoom = Math.max(0.55, Math.min(1.8, this.drag.zoom * (e.deltaY > 0 ? 1.08 : 0.93))); }, { passive: false });
-    el.addEventListener('dblclick', () => { this.drag = { a: 0, hgt: 0, zoom: 1 }; });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); this.requestFrame(); this.drag.zoom = Math.max(0.55, Math.min(1.8, this.drag.zoom * (e.deltaY > 0 ? 1.08 : 0.93))); }, { passive: false });
+    el.addEventListener('dblclick', () => { this.requestFrame(); this.drag = { a: 0, hgt: 0, zoom: 1 }; });
   }
 
   // ---------- loop ----------
+  requestFrame() {
+    if (this.closed || this.raf !== null) return;
+    if (this.lastMs === null) this.lastMs = performance.now();
+    this.raf = requestAnimationFrame(() => this.frame());
+  }
   frame() {
+    this.raf = null;
     if (this.closed) return;
     const ms = performance.now();
-    const dt = Math.min(0.1, (ms - this.lastMs) / 1000);
+    // Limit demonstration steps so a slow device still shows the movement.
+    // The camera can catch up independently during a frozen pose.
+    const elapsed = (ms - this.lastMs) / 1000;
+    const dt = Math.min(0.1, elapsed);
     this.lastMs = ms;
+    // A cold character build can take longer than a jab. Keep the demonstration
+    // clock, impact sounds and freeze-frames together until the figures are ready.
+    const v = this.view;
+    const meStyle = myStyle(this.s);
+    if (v.use3d && !v.gate(v.stage.stylesFor({ coachStyle: this.coach.style, meStyle }))) {
+      this.requestFrame();
+      return;
+    }
     this.realT = (this.realT || 0) + dt;
     if (!this.paused) {
       const prev = this.st;
       let next = this.st + dt * this.speed;
       // freeze-frames
       if (this.freeze) {
-        const s = this.steps.find((x) => x.t > prev + 1e-4 && x.t <= next + 1e-4 && (x.kind !== 'stance' || prev < 0.3));
+        const s = this.steps.find((x) => x.t > prev + 1e-4 && x.t <= next + 1e-4);
         if (s) { next = s.t; this.st = next; this.playSounds(prev, next); this.hold(s, this.guided); }
       }
       if (!this.paused) {
@@ -359,11 +421,12 @@ export class FormStudio {
     if (!this.held) {
       let ai = -1;
       for (let i = 0; i < this.steps.length; i++) if (this.steps[i].t <= this.st + 0.05) ai = i;
-      if (ai >= 0) this.markActive(ai, false);
+      this.markActive(ai, false);
     }
     if (document.activeElement !== this.scrub) this.scrub.value = String(this.st);
-    this.render(dt);
-    this.raf = requestAnimationFrame(() => this.frame());
+    const movingCamera = this.render(this.paused ? elapsed : dt, meStyle);
+    if (!this.paused || movingCamera) this.requestFrame();
+    else if (this.raf === null) this.lastMs = null;
   }
   playSounds(a, b) {
     if (this.speed < 0.3 && this.held) return;
@@ -396,11 +459,9 @@ export class FormStudio {
     return this.steps.find((s) => s.t >= this.st && s.t - this.st < 0.9);
   }
 
-  render(dt) {
+  render(dt, meStyle) {
     const v = this.view;
-    if (!v || !this.sc) return;
-    const meStyle = myStyle(this.s);
-    if (v.use3d && !v.gate(v.stage.stylesFor({ coachStyle: this.coach.style, meStyle }))) return;
+    let moving = false;
     v.resize();
     v.clear2();
     const sc = this.sc, t = this.st;
@@ -416,6 +477,12 @@ export class FormStudio {
       c.angle += wrapAngle(tgt.angle - c.angle) * k;
       for (const f of ['height', 'dist', 'lookY', 'focus', 'fitW', 'fitH', 'coach']) c[f] += (tgt[f] - c[f]) * k;
       c.baseRot += wrapAngle(myRot - c.baseRot) * (1 - Math.exp(-dt * 2.5));
+      // Orbit deliberately keeps circling a frozen pose. Other views need
+      // frames only until the camera has eased into its new position.
+      moving = this.camKey === 'orbit' || Math.abs(wrapAngle(tgt.angle - c.angle)) > 0.001 ||
+        Math.abs(wrapAngle(myRot - c.baseRot)) > 0.001 ||
+        ['height', 'dist', 'lookY', 'fitW', 'fitH'].some(f => Math.abs(tgt[f] - c[f]) > 0.1) ||
+        Math.abs(tgt.focus - c.focus) > 0.001 || Math.abs(tgt.coach - c.coach) > 0.001;
       const r = v.stage.renderCam(sc, t, { ...c, mirror: this.mirror, coachStyle: this.coach.style, meStyle, coachOpacity: c.coach });
       if (this.arrows && this.speed < 1 && !this.held) drawArrows(ctx, r.projector, sc, t, {});
       if (showLabels) drawMarkers(ctx, r.projector, r.meJ, r.coachJ, step, v.w, v.h, (x) => this.fix(x), c.coach > 0.3);
@@ -425,6 +492,7 @@ export class FormStudio {
     // caption
     const capText = step ? `${this.fix(step.title)}` : '';
     if (capText !== this.lastCap) { this.capEl.textContent = capText; this.lastCap = capText; }
+    return moving;
   }
 }
 

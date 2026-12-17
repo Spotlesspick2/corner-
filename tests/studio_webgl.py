@@ -1,0 +1,66 @@
+"""Optional WebGL camera checks in a disposable Chromium profile. Requires Python Playwright."""
+from shutil import which
+from threading import Thread
+from time import monotonic
+from http.server import ThreadingHTTPServer
+from playwright.sync_api import sync_playwright
+from browser_smoke import Handler
+
+
+def check(page, url):
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(url + '?debug#/settings')
+    page.wait_for_function('!!navigator.serviceWorker.controller')
+    page.context.set_offline(True)
+    # Hold the character gate even on a fast machine, then use the real renderer.
+    page.evaluate("""async () => {
+        const s = await import('./js/core/store.js');
+        s.setSetting('lowPower', false);
+        s.setSetting('voiceOn', false);
+        const { View } = await import('./js/player/view.js');
+        const gate = View.prototype.gate;
+        window.blocked = true;
+        View.prototype.gate = function(...args) {
+            window.gateChecks = (window.gateChecks || 0) + 1;
+            return gate.apply(this, args) && !window.blocked;
+        };
+        location.hash = '/form/tq-1';
+    }""")
+    page.wait_for_function('window.__corner.player?.view')
+    assert page.evaluate('window.__corner.player.view.use3d'), 'WebGL unavailable'
+    page.wait_for_function('window.gateChecks >= 3')
+    assert page.evaluate('window.__corner.player.st') == 0
+    page.evaluate('window.blocked = false')
+    page.wait_for_function('window.__corner.player.st > 0')
+    page.evaluate('window.__corner.player.togglePlay()')
+    idle = 'window.__corner.player.raf === null'
+    page.wait_for_function(idle)
+    frozen = page.evaluate('window.__corner.player.st')
+    start = monotonic()
+    page.evaluate("window.__corner.player.setCam('top')")
+    page.wait_for_function(idle + ' && window.__corner.player.cam.height > 349')
+    print('Time to settle in Feet view (s)', round(monotonic() - start, 2))
+    page.evaluate("window.__corner.player.setCam('orbit')")
+    page.wait_for_function('window.__corner.player.cam.height < 280')
+    assert page.evaluate('window.__corner.player.paused && window.__corner.player.raf !== null')
+    page.evaluate("window.__corner.player.setCam('behind')")
+    page.wait_for_function(idle + ' && Math.abs(window.__corner.player.cam.height - 172) < 0.1')
+    assert frozen == page.evaluate('window.__corner.player.st')
+    assert not errors, errors
+    print('Offline 3D model wait, paused camera, orbit and settling passed')
+
+
+if __name__ == '__main__':
+    ThreadingHTTPServer.request_queue_size = 128
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, sync_playwright() as pw:
+        server.changed = server.fail = server.upgrade = False
+        server.requests = []
+        Thread(target=server.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(executable_path=which('chromium'))
+        try:
+            check(browser.new_page(viewport={'width': 390, 'height': 844}),
+                  f'http://127.0.0.1:{server.server_port}/corner-/')
+        finally:
+            browser.close()
+            server.shutdown()
