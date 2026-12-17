@@ -80,6 +80,8 @@ export class FormStudio {
     this.root = root;
     this.stageEl = h('div', { class: 'st-canvas' });
     this.capEl = h('div', { class: 'st-cap' });
+    this.markerKey = h('div', { class: 'st-key hidden' });
+    this.compact = matchMedia('(max-width: 900px)');
     this.phaseEl = h('div', { class: 'st-phase' });
     this.holdEl = h('div', { class: 'st-hold hidden' });
     this.endEl = h('div', { class: 'st-end hidden' });
@@ -92,8 +94,8 @@ export class FormStudio {
     this.scrub.addEventListener('input', () => { this.manual(); this.paused = true; this.st = +this.scrub.value; this.held = null; this.hideHold(); this.updateBtns(); });
     this.ticksEl = h('div', { class: 'st-ticks' });
     this.playBtn = h('button', { class: 'btn st-play', onclick: () => this.togglePlay() }, '❚❚');
-    const prev = h('button', { class: 'btn', onclick: () => this.jump(-1), title: 'Previous step (←)' }, '◀ Step');
-    const next = h('button', { class: 'btn', onclick: () => this.jump(1), title: 'Next step (→)' }, 'Step ▶');
+    const prev = h('button', { class: 'btn', onclick: () => this.jump(-1), title: 'Previous step (←)', 'aria-label': 'Previous step' }, 'Previous');
+    const next = h('button', { class: 'btn', onclick: () => this.jump(1), title: 'Next step (→)', 'aria-label': 'Next step' }, 'Next');
     this.speedEls = SPEEDS.map(([v, lab]) => h('button', { class: 'chip', onclick: () => { this.manual(); this.setSpeed(v); } }, lab));
     this.camEls = CAM_KEYS.map((k) => h('button', { class: 'chip', onclick: () => this.setCam(k) }, CAMS[k].label));
     const tog = (label, key, fn) => {
@@ -106,7 +108,9 @@ export class FormStudio {
     this.coachBtn = h('button', { class: 'chip', onclick: () => this.cycleCoach() }, 'Opponent: auto');
     const bar = h('div', { class: 'st-bar' },
       h('div', { class: 'st-scrub' }, this.ticksEl, this.scrub),
-      h('div', { class: 'st-row' }, prev, this.playBtn, next, h('span', { class: 'st-group', role: 'group', 'aria-label': 'Speed' }, ...this.speedEls),
+      h('div', { class: 'st-row st-transport' }, prev, this.playBtn, next),
+      this.markerKey,
+      h('div', { class: 'st-row' }, h('span', { class: 'st-group', role: 'group', 'aria-label': 'Speed' }, ...this.speedEls),
         h('button', { class: 'btn', onclick: () => this.stepByStep() }, 'Step by step')),
       h('div', { class: 'st-row' }, h('span', { class: 'st-lab' }, 'Camera'), h('span', { class: 'st-group' }, ...this.camEls)),
       h('div', { class: 'st-row' }, this.freezeBtn, tog('Body labels', 'labels'), tog('Arrows', 'arrows'), this.loopBtn, this.coachBtn));
@@ -132,10 +136,10 @@ export class FormStudio {
       this.lesson ? h('div', { class: 'row', style: { marginTop: '12px' } },
         h('a', { class: 'btn play', href: '#/play/' + this.lesson.id }, 'Drill it now (first person)'),
         h('a', { class: 'btn', href: '#/l/' + this.lesson.id }, 'Drill page')) : null);
-    root.append(h('div', { class: 'st-main' }, stage, this.holdEl, bar), side);
+    root.append(h('div', { class: 'st-main' }, stage, bar, this.holdEl), side);
     document.body.append(root);
     document.body.style.overflow = 'hidden';
-    this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, env: 'gym' });
+    this.view = new View(this.stageEl, { lowPower: !!this.s.lowPower, graphics: this.s.graphics, env: 'gym' });
     if (!this.view.use3d) this.camEls.forEach((b) => { b.disabled = true; });
     this.setupDrag();
     this.onKey = (e) => this.key(e);
@@ -245,7 +249,7 @@ export class FormStudio {
     this.updateBtns();
   }
   updateBtns() {
-    this.playBtn.textContent = this.paused ? '▶ Play' : '❚❚';
+    this.playBtn.textContent = this.paused ? 'Play' : 'Pause';
     this.playBtn.setAttribute('aria-label', this.paused ? 'Play' : 'Pause');
     this.lastMs = performance.now();
     this.requestFrame();
@@ -449,6 +453,15 @@ export class FormStudio {
     }
     const c = { ...CAMS[key] };
     if (key === 'orbit') c.angle = -Math.PI / 2 + this.realT * 0.45;
+    // The rear foot is closer to the lens than the body centre. Leave room
+    // for the heel and the lower markers, especially on a wide phone.
+    if (key === 'behind') {
+      c.lookY = 94;
+      c.fitH = 302;
+    } else if (key !== 'top') {
+      c.lookY = Math.min(c.lookY, 96);
+      c.fitH = Math.max(c.fitH, 250);
+    }
     c.angle += this.drag.a;
     c.height = Math.max(20, c.height + this.drag.hgt);
     c.dist *= this.drag.zoom; c.fitW *= this.drag.zoom; c.fitH *= this.drag.zoom;
@@ -468,6 +481,7 @@ export class FormStudio {
     const step = this.currentStep();
     const showLabels = this.labels && step && (this.held || this.speed < 1);
     const ctx = v.ctx2;
+    let legend = [];
     if (v.use3d) {
       const tgt = this.camTarget();
       const myRot = sc.me.rootAt(t).rot;
@@ -485,22 +499,30 @@ export class FormStudio {
         Math.abs(tgt.focus - c.focus) > 0.001 || Math.abs(tgt.coach - c.coach) > 0.001;
       const r = v.stage.renderCam(sc, t, { ...c, mirror: this.mirror, coachStyle: this.coach.style, meStyle, coachOpacity: c.coach });
       if (this.arrows && this.speed < 1 && !this.held) drawArrows(ctx, r.projector, sc, t, {});
-      if (showLabels) drawMarkers(ctx, r.projector, r.meJ, r.coachJ, step, v.w, v.h, (x) => this.fix(x), c.coach > 0.3);
+      if (showLabels) legend = drawMarkers(ctx, r.projector, r.meJ, r.coachJ, step, v.w, v.h,
+        x => this.fix(x), c.coach > 0.3, this.compact.matches);
     } else {
       v.side(sc, t, { coachStyle: this.coach.style, meStyle, mirror: this.mirror, arrows: this.arrows && this.speed < 1 });
     }
-    // caption
-    const capText = step ? `${this.fix(step.title)}` : '';
+    // Keep the playback controls in place as the set of visible joints changes.
+    const key = legend.map(x => x.col + x.text).join('|');
+    if (this.lastKey !== key) {
+      this.lastKey = key;
+      this.markerKey.classList.toggle('hidden', !key);
+      this.markerKey.replaceChildren(...legend.map(({ text, col }, i) =>
+        h('div', null, h('span', { style: { background: col } }, String(i + 1)), text)));
+    }
+    const capText = step ? this.fix(step.title) : '';
     if (capText !== this.lastCap) { this.capEl.textContent = capText; this.lastCap = capText; }
     return moving;
   }
 }
 
 // Labels pinned to the body: a dot on the joint, a line out to a label on the left or right.
-export function drawMarkers(ctx, proj, J, CJ, step, W, H, fix, showAttack) {
+export function drawMarkers(ctx, proj, J, CJ, step, W, H, fix, showAttack, compact = false) {
   const items = [];
   const hip = proj.project(J.hip);
-  if (!hip) return;
+  if (!hip) return [];
   for (const [j, text] of step.markers || []) {
     const p = J[j] && proj.project(J[j]);
     if (p) items.push({ p, text: fix(text), col: '#ffd34a' });
@@ -509,6 +531,7 @@ export function drawMarkers(ctx, proj, J, CJ, step, W, H, fix, showAttack) {
     const p = proj.project(CJ[step.attack.hand]);
     if (p) items.push({ p, text: fix(step.attack.text), col: '#ff6b6b' });
   }
+  if (compact) return numberedMarkers(ctx, items, W, H);
   const fs = Math.round(Math.max(12, Math.min(17, W / 70)));
   ctx.save();
   ctx.font = `700 ${fs}px system-ui, sans-serif`;
@@ -545,6 +568,48 @@ export function drawMarkers(ctx, proj, J, CJ, step, W, H, fix, showAttack) {
     ctx.fillText(it.text, b.x + pad, b.y + b.h / 2 + 1);
   }
   ctx.restore();
+  return [];
+}
+
+// Number the projected joints on small displays. Both hands can share a
+// cue. Move the badge away from nearby joints and keep the dot at the joint.
+function numberedMarkers(ctx, items, w, hgt) {
+  const legend = [], badges = [];
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  for (const { p, text, col } of items) {
+    if (p.x < 0 || p.x > w || p.y < 0 || p.y > hgt) continue;
+    let n = legend.findIndex(entry => entry.text === text && entry.col === col);
+    if (n < 0) n = legend.push({ text, col }) - 1;
+    let best, cost = Infinity;
+    for (const radius of [30, 49, 68]) {
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        const x = Math.min(w - 14, Math.max(14, p.x + radius * Math.cos(angle)));
+        const y = Math.min(hgt - 14, Math.max(14, p.y + radius * Math.sin(angle)));
+        const overlaps = badges.filter(b => Math.hypot(x - b.x, y - b.y) < 26).length;
+        const near = items.filter(j => Math.hypot(x - j.p.x, y - j.p.y) < 20).length;
+        const penalty = overlaps * 500 + near * 150 + radius - Math.abs(x - w / 2) * 0.1 + (y < 70 ? 60 : 0);
+        if (penalty < cost) { cost = penalty; best = { x, y, p, col, n }; }
+      }
+    }
+    badges.push(best);
+  }
+  for (const { p, x, y, col } of badges) {
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(x, y);
+    ctx.lineWidth = 4; ctx.strokeStyle = '#080b11'; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
+  }
+  for (const { p, x, y, col, n } of badges) {
+    ctx.fillStyle = col; ctx.strokeStyle = '#080b11';
+    for (const [cx, cy, radius] of [[p.x, p.y, 4], [x, y, 11]]) {
+      ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = '#080b11'; ctx.fillText(String(n + 1), x, y + 0.5);
+  }
+  ctx.restore();
+  return legend;
 }
 function roundRect(c, x, y, w, h, r) {
   c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();

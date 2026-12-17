@@ -1,11 +1,12 @@
 // Rendering for the player: 3D stage (WebGL) with a 2D overlay for mitt numbers, demo arrows and
 // floor arrows. Falls back to the flat 2D renderer for low-power mode or when WebGL is missing.
+import { GRAPHICS, graphicsMode, qualitySteps } from '../core/graphics.js';
 import { Stage3D, webglAvailable } from '../engine/render3d.js';
 import { renderFP, renderSide, drawArrows, drawFloorArrows, drawLegend } from '../engine/render.js';
 import { jointsAt } from '../engine/choreo.js';
 
 export class View {
-  constructor(root, { lowPower = false, env = 'gym' } = {}) {
+  constructor(root, { lowPower = false, graphics = 'auto', tracking = false, env = 'gym' } = {}) {
     this.root = root;
     this.c3 = document.createElement('canvas');
     this.c2 = document.createElement('canvas');
@@ -15,7 +16,26 @@ export class View {
     this.use3d = false;
     this.lowPower = lowPower;
     if (!lowPower && webglAvailable()) {
-      try { this.stage = new Stage3D(this.c3, { lowPower }); this.stage.setEnv(env); this.use3d = true; } catch (e) { console.warn('3D unavailable, using 2D', e); }
+      try {
+        this.graphics = graphicsMode(graphics, navigator);
+        const profile = GRAPHICS[this.graphics];
+        // Live tracking uses the detailed rig for head position and glove
+        // contact. Keep that rig even at the lowest resolution.
+        const stage = this.stage = new Stage3D(this.c3, { lowPower: this.graphics === 'low' && !tracking });
+        stage.ladder = qualitySteps(this.graphics, stage.maxDpr);
+        stage.renderer.shadowMap.enabled = !!profile.shadow;
+        for (const light of [stage.spot, stage.key]) {
+          light.castShadow = !!profile.shadow;
+          if (profile.shadow) light.shadow.mapSize.set(profile.shadow, profile.shadow);
+        }
+        stage.setEnv(env);
+        stage.setQuality(0);
+        this.use3d = true;
+      } catch (e) {
+        console.warn('3D unavailable, using 2D', e);
+        this.stage?.dispose();
+        this.stage = null;
+      }
     }
     if (!this.use3d) this.c3.style.display = 'none';
     this.w = 1; this.h = 1; this.dpr = 1;

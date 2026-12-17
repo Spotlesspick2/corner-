@@ -1,5 +1,6 @@
 // SCREENS. Each view returns { title, crumbs, el }. Routes live in app.js.
 import { h, icon, toast, fmtTime } from './dom.js';
+import { GRAPHICS, graphicsMode } from '../core/graphics.js';
 import { steadyPads } from '../core/pads.js';
 import { viewMind, calmCharts, trendChart } from './mind.js';
 import { spaceSetting } from './stationary.js';
@@ -958,7 +959,22 @@ export function viewSettings() {
   el.append(h('h2', null, 'Screen'));
   el.append(select('display', 'Phone or TV', [['phone', 'Phone'], ['mirror', 'TV (phone mirrored to the TV)'], ['tv', 'TV browser (app open on the TV or a laptop)'], ['auto', 'Automatic'], ['audio', 'Audio only (screen off / pocket)']]));
   el.append(h('p', { class: 'muted small' }, 'TV: menus stay exactly like the phone. As soon as you start a drill, sparring or any session the screen switches to a TV layout: big calls and clock, the buttons fade when you are not touching the phone (tap anywhere to bring them back). Turn the phone sideways to fill the TV (rotation lock off in Control Centre).'));
-  el.append(toggle('lowPower', 'Low-power graphics', 'Flat 2D figures, fewer effects: smoother on older phones'));
+  const flat = toggle('lowPower', 'Low-power graphics', 'Use flat 2D figures instead of 3D. Your 3D setting is saved.');
+  const automatic = graphicsMode('auto', navigator);
+  const quality = select('graphics', '3D graphics', [['auto', 'Auto · ' + GRAPHICS[automatic].name],
+    ...Object.entries(GRAPHICS).map(([id, profile]) => [id, profile.name])]);
+  const choice = quality.querySelector('select');
+  const detail = h('small', { role: 'status' });
+  quality.querySelector('label').append(detail);
+  const describe = () => {
+    choice.disabled = !!s.lowPower;
+    detail.textContent = s.lowPower ? 'Turn off low-power graphics to use 3D.' :
+      GRAPHICS[graphicsMode(choice.value, navigator)].detail + ' Resolution adapts during training.';
+  };
+  flat.querySelector('button').addEventListener('click', describe);
+  choice.addEventListener('change', describe);
+  describe();
+  el.append(flat, quality);
   el.append(myBoxer(s, set));
   el.append(h('h2', null, 'Technique'));
   el.append(select('catchHand', 'Catch and parry the jab with', [['auto', 'Auto: by my guard (long: lead, Philly: rear, high: either)'], ['lead', 'My lead hand'], ['rear', 'My rear hand']]));

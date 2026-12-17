@@ -128,9 +128,9 @@ const between = (mesh, a, b) => {
 };
 
 export class CampDemo {
-  constructor(root, { lowPower = false } = {}) {
+  constructor(root, { lowPower = false, graphics } = {}) {
     this.root = root;
-    this.view = new View(root, { lowPower, env: 'camp' });
+    this.view = new View(root, { lowPower, graphics, env: 'camp' });
     this.ok = this.view.use3d;
     this.ex = null; this.side = null; this.t0 = performance.now();
     this.raf = 0; this.running = false; this.fps = 30; this.lastDraw = 0;

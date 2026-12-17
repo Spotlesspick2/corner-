@@ -47,6 +47,15 @@ def check(page, url):
     page.evaluate("window.__corner.player.setCam('behind')")
     page.wait_for_function(idle + ' && Math.abs(window.__corner.player.cam.height - 172) < 0.1')
     assert frozen == page.evaluate('window.__corner.player.st')
+    # Check the small-screen legend at the starting stance. The rear heel
+    # must remain in the frame and both hands share one coaching tip.
+    page.evaluate('window.__corner.player.jump(-1)')
+    page.wait_for_function(idle + ' && window.__corner.player.held?.kind === "stance"')
+    tips = page.locator('.st-key > div').all_inner_texts()
+    assert any('Rear heel' in t for t in tips), tips
+    assert sum('Glove on the cheekbone' in t for t in tips) == 1, tips
+    page.get_by_role('button', name='Body labels').click()
+    page.wait_for_function(idle + ' && document.querySelector(".st-key").classList.contains("hidden")')
     assert not errors, errors
     print('Offline 3D model wait, paused camera, orbit and settling passed')
 

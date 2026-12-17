@@ -930,3 +930,15 @@ dialog.camp-run .cr-top { overflow-wrap: anywhere; }
 .basics .practice-card { margin-bottom: 16px; }
 .basics .study-feedback:empty { display: none; }
 .basics .btn { white-space: normal; padding-block: 10px; }
+
+/* Perfect Form on phones and small tablets. */
+.st-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(166px, 100%), 1fr)); gap: 8px 12px; padding: 6px 0; }
+.st-key > div { display: flex; align-items: center; gap: 7px; font-size: 14px; line-height: 1.25; font-weight: 650; }
+.st-key span { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #080b11; }
+@media (max-width: 900px) {
+  .st-stage { height: clamp(260px, 54svh, 570px); }
+  .st-transport { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .st-transport .btn { min-height: 44px; min-width: 0; padding-inline: 4px; }
+  .st-main:has(.st-key:not(.hidden)) .st-cap { display: none; }
+  .st-transport .st-play { color: var(--gold); border-color: var(--gold); }
+}

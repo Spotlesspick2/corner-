@@ -100,6 +100,16 @@ def layouts(page):
 
 
 def camera_choices(page):
+    quality = page.get_by_label('3D graphics', exact=True)
+    low_power = page.get_by_role('switch', name='Low-power graphics')
+    expect(quality).to_have_value('auto')
+    quality.select_option('medium')
+    low_power.click()
+    expect(quality).to_be_disabled()
+    low_power.click()
+    expect(quality).to_be_enabled()
+    expect(quality).to_have_value('medium')
+    quality.select_option('auto')
     auto = page.get_by_role('button', name='Automatic', exact=True)
     camera = page.get_by_role('button', name='Camera tracking', exact=True)
     mirror = page.get_by_role('switch', name='Phone tracks me, TV shows the fight')
@@ -685,7 +695,7 @@ def studio(page):
     }""")
     page.wait_for_timeout(300)
     assert page.evaluate('window.draws') == 0
-    root.get_by_role('button', name='Step ▶').press('Space')
+    root.get_by_role('button', name='Next step', exact=True).press('Space')
     expect(root.locator('.st-hold')).to_be_visible()
     page.wait_for_function('window.draws > 0')
     page.wait_for_function(idle)
