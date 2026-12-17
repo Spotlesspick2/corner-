@@ -34,6 +34,10 @@ Pad, lesson and sparring results use the session clock with skipped time removed
 
 Shadowboxing, bagwork, stationary practice, footwork and conditioning use modal controls and ordered cue cursors. Finish or Back clears scheduled speech, listeners and wake locks. Pause stops rendering in the footwork and conditioning runners. Conditioning records elapsed exercise intervals separately from the timeline position. Jump estimates use the existing 60% segment rule and exclude entirely skipped work. The pulse input distinguishes a 15-second count from a monitor reading in bpm. A pause during counting requires a fresh count.
 
+### Perfect Form playback
+
+The studio holds scene time and impact sounds until the character models are ready. Guided practice stops first at Stance & guard. Each guided hold has its own timer so a late voice callback cannot override manual controls. The paused camera eases independently of the demonstration clock. Static views stop requesting frames after settling. Orbit keeps moving by design. Controls, rotation and dragging request fresh frames. Low-power devices use the existing 2D view.
+
 ### Mobile training and recovery
 
 * `js/core/pads.js` shares pace decisions between menus and training. Auto Coach uses only eligible drills and shows the first available level for an empty style. A focused pad lesson can be selected directly at any level. Automatic mixes respect the saved ceiling. The saved Slow preference and Levels 1 and 2 keep a steady pad pace, skip the push at 30 seconds and offer three standalone Auto Coach or Defence Lab rounds. Advanced settings keep the existing 30-round maximum. Explicit programme lengths and manual speed controls still apply. Standalone Defence Lab allows an explicit attack speed.

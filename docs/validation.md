@@ -7,6 +7,7 @@ Use Node 24 and npm from the repository root. No build or runtime dependency ins
 ```sh
 npm test
 python3 tests/browser_smoke.py
+python3 tests/studio_webgl.py  # optional, requires WebGL
 node tools/bench-rounds.mjs
 node tools/bench-tracking.mjs
 git diff --check
@@ -15,6 +16,15 @@ git diff --check
 For runtime edits, change `js/core/version.js` before running `node tools/precache.mjs`. Review generated diffs and rerun tests. Verify that the helper produces the same output a second time. There is no npm build or type-check script.
 
 ## Latest verified runtime
+
+**corner-g82 at 71b64b99** on `codex/corner-mobile`. No production deployment.
+
+- Node 24 passed 186 tests with zero failures or skips. The offline manifest and service worker regenerated with identical hashes. Changed JavaScript files passed syntax checks.
+- Chromium 156 passed the full browser suite including the 76 layout checks and offline synthetic camera inference on the worker. At 390 × 844, the paused low-power studio rendered zero additional frames during a 300 ms sample. The test also covers a keyboard step, scrubbing, replay, rotation and the first guided stance. A separate pad check found visible canvas pixels with no clock advance after rotation to 844 × 390.
+- Offline WebGL held the clock at zero during forced model loading. An early camera test exceeded 30 seconds with the animation time cap applied to a paused camera. After separating camera timing, Feet settled in 2.69 seconds on the focused run and 3.09 seconds on the final run. Orbit kept moving and Behind stopped at its target without advancing the boxer. These are cloud Chromium observations, not phone performance targets.
+- Next hardware checks include cold model loading, temperature, frame pacing, camera accuracy and wake behaviour on physical phones and tablets. Coaching review and coordination with the VR work remain open.
+
+## Player and preview verification
 
 **corner-g81 through bdae4d96** on `codex/corner-mobile`. No production deployment.
 
