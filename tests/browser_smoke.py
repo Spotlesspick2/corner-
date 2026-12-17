@@ -80,7 +80,7 @@ def layouts(page):
     for width, height in [(320, 568), (390, 844), (768, 1024), (1024, 768)]:
         page.set_viewport_size({'width': width, 'height': height})
         for route in ['/', '/settings', '/progress', '/timer', '/today', '/search',
-                      '/m/gym', '/m/footwork', '/m/technique', '/m/rounds', '/m/bots', '/iq', '/stationary', '/passport']:
+                      '/m/gym', '/m/footwork', '/m/technique', '/m/rounds', '/m/bots', '/iq', '/iq/read', '/stationary', '/passport']:
             page.evaluate("""r => new Promise(resolve => {
                 addEventListener('hashchange', () => requestAnimationFrame(() => resolve(true)), {once:true});
                 location.hash=r;
@@ -243,6 +243,46 @@ def academy(page):
     print('Offline IQ, Passport, limited space, short round and full-space return passed')
 
 
+def reaction(page):
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.evaluate("location.hash='/iq'")
+    page.get_by_role('link', name='Reaction practice · Catch or hold?').click()
+    panel = page.locator('.reads')
+    expect(panel).to_contain_text('Watch the red gloves')
+    page.emulate_media(reduced_motion='reduce')
+    panel.get_by_role('button', name='Begin six reads').click()
+    panel.get_by_role('button', name='Catch', exact=True).click()
+    expect(panel.locator('h2')).to_have_text('Too early')
+    panel.get_by_role('button', name='Next read').click()
+    page.evaluate("""() => {
+        Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    expect(panel.locator('h2')).to_have_text('Paused')
+    panel.get_by_role('button', name='Repeat read').click()
+    for i in range(5):
+        if i == 1:
+            page.emulate_media(reduced_motion='no-preference')
+            page.set_viewport_size({'width': 568, 'height': 320})
+        if i == 2:
+            page.set_viewport_size({'width': 768, 'height': 1024})
+        expect(panel.locator('h2')).not_to_have_text('Wait for the movement…')
+        caption = panel.locator('h2').inner_text()
+        answer = 'Hold guard' if any(x in caption for x in ('stops short','stays home','falls well short')) else 'Catch'
+        panel.get_by_role('button', name=answer, exact=True).press('Enter')
+        expect(panel.locator('h2')).to_have_text('Good read')
+        panel.get_by_role('button', name='See results' if i == 4 else 'Next read').click()
+    expect(panel.locator('h2')).to_have_text('5 of 6 correct')
+    panel.get_by_role('button', name='Another set').click()
+    page.evaluate("location.hash='/passport'")
+    expect(page.locator('.academy')).to_contain_text('5 of 6 correct · 1 early')
+    page.reload()
+    expect(page.locator('.academy')).to_contain_text('5 of 6 correct · 1 early')
+    print('Offline decision accuracy, early choices, suspension, keyboard and persistence passed')
+
+
 def footwork(page):
     page.set_viewport_size({'width': 320, 'height': 568})
     page.evaluate("location.hash='/m/footwork'")
@@ -370,6 +410,7 @@ def offline(page, server):
     print('Failed update, safe activation, cache isolation and offline restart passed')
     academy(page)
     footwork(page)
+    reaction(page)
 
 
 def run(browser, server):
@@ -394,7 +435,7 @@ def run(browser, server):
     storage(page)
     offline(page, server)
     assert not errors, errors
-    print('Training and 56 layout checks passed')
+    print('Training and 60 layout checks passed')
 
 
 if __name__ == '__main__':

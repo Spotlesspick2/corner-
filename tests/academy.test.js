@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SCENARIOS } from '../data/iq.js';
 import { STATIONS, stationaryPlan, needsSpace } from '../js/core/stationary.js';
-import { answer, passport, studySet } from '../js/core/academy.js';
+import { answer, passport, studySet, READS, readSet, judgeRead } from '../js/core/academy.js';
 import { keyOf, fnv } from '../js/core/voice.js';
 import { mirrorText } from '../js/core/notation.js';
 import { COACHES } from '../data/coaches.js';
@@ -98,4 +98,22 @@ test('camera summaries require reliable, current two-hand coverage in every roun
   short.counts[0] = 10;
   for (let t = 0; t < 30; t += 0.25) short.observe(t, t + 0.25, true);
   assert.deepEqual(short.summary(), { rounds: [10], total: 10, ppm: 20 });
+});
+
+test('reaction sets vary the order, balance catch and hold, and never reward guesses before the cue', () => {
+  const cards = readSet(19);
+  assert.deepEqual(cards, readSet(19));
+  assert.notDeepEqual(cards, readSet(20));
+  assert.equal(new Set(cards.map(c => c.id)).size, 6);
+  assert.equal(cards.filter(c => c.catch).length, 3);
+  assert.equal(READS[0].id, 'jab');
+  for (const card of cards) {
+    for (const choice of ['catch','hold']) {
+      const guessed = judgeRead(card, choice, false);
+      assert.ok(guessed.early && !guessed.correct);
+      const decision = judgeRead(card, choice, true);
+      assert.equal(decision.correct, card.catch === (choice === 'catch'));
+      assert.equal(decision.reason, card.why);
+    }
+  }
 });

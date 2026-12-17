@@ -17,7 +17,7 @@ export function viewIQ() {
   const panel = h('div', { class: 'practice-card study' });
   const record = h('p', { class: 'muted small' });
   el.append(h('h1', null, 'Boxing IQ'), h('p', { class: 'lead' }, 'Read three situations. Choose the best response for each one. Take your time, no movement needed.'),
-    panel, record, link('passport', 'Boxer Passport'));
+    link('iq/read', 'Reaction practice · Catch or hold?'), panel, record, link('passport', 'Boxer Passport'));
   let cards, pos, correct;
   const showRecord = () => {
     const { seen, review } = passport(p);
@@ -97,7 +97,10 @@ export function viewPassport() {
     h('p', null, stats.activeDays + ' active days · ' + stats.rounds + ' rounds · ' + stats.minutes + ' minutes logged'),
     h('h2', null, 'Next practice'),
     h('p', null, stats.review.length ? 'Boxing IQ to revisit · ' + stats.review.map(c => c.topic).join(', ') : stats.seen + ' of ' + SCENARIOS.length + ' Boxing IQ situations studied.'),
-    next, h('h2', null, 'Recent training'),
+    next, link('iq/read', 'Practise · Catch or hold?'),
+    p.lastReads ? h('p', { class: 'muted small' }, 'Last reaction set · ' + p.lastReads.correct + ' of ' + p.lastReads.total +
+      ' correct · ' + p.lastReads.early + ' early choices') : null,
+    h('h2', null, 'Recent training'),
     h('p', { class: 'muted small' }, 'App log only. No verified competition or skill record.'),
     stats.recent.length ? h('ol', { class: 'session-log' }, stats.recent.map(x => h('li', null,
       h('time', { datetime: x.date }, x.date), h('b', null, x.title || x.id)))) : h('p', null, 'Your training will appear here after your first session.'),

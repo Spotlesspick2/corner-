@@ -250,6 +250,9 @@ export function restoreBackup(code) {
     if (record(value) && !record(progress[key])) invalid();
   }
   if (typeof settings.limitedSpace !== 'boolean' || !record(settings.profile)) invalid();
+  const reads = progress.lastReads;
+  if (reads != null && (!record(reads) || ![reads.correct, reads.early, reads.total].every(Number.isSafeInteger) ||
+      reads.correct < 0 || reads.early < 0 || reads.total < 1 || reads.correct + reads.early > reads.total)) invalid();
   if (!Object.values(progress.iq).every(item => record(item) && typeof item.correct === 'boolean' &&
       Number.isSafeInteger(item.attempts) && item.attempts > 0 && Number.isFinite(item.at))) invalid();
   if (!progress.log.every(item => record(item) && typeof item.date === 'string' &&
