@@ -1,10 +1,11 @@
 // SHADOW & BAG ROUNDS: the coach calls themed rounds out loud, built from the drill library, with the bell,
 // the 10-second clapper, countdowns and a surge in the last 30 seconds of every round. Made to be heard
 // (the phone can sit on the floor or the screen can be off); the screen shows the call big.
-import { h, fmtTime } from './dom.js';
+import { h, fmtTime, toast } from './dom.js';
 import * as S from '../core/store.js';
 import * as L from '../content/library.js';
 import { buildTimeline, stateAt, events } from '../core/timer.js';
+import { handsVisible, roundCounts, roundCursor } from '../core/rounds.js';
 import { makeRng, freshSeed } from '../core/rng.js';
 import { play, now as audioNow, unlockAudio, startKeepAlive, stopKeepAlive } from '../core/audio.js';
 import { holdAwake } from '../core/wake.js';
@@ -65,7 +66,7 @@ export function roundsPlan(themeId, equip = 'shadow', cfg = {}, seed = freshSeed
       const sc = createScene({ guard: l.guard });
       const end = scheduleRep(sc, beats, 0, { pace: surge ? 'fast' : l.pace, reaction: 0.6, arrows: false });
       const said = sc.speech.filter((s) => s.kind === 'combo' || s.kind === 'call');
-      if (!said.length || end > 9 || t + end > seg.t1 - 1) { n++; if (t + end > seg.t1 - 1) t += 1.5; continue; }
+      if (!said.length || end > 9 || t + end > seg.t1 - 1) { n++; t += 1.5; continue; }
       for (const s of said) calls.push({ t: t + Math.max(0, s.t - said[0].t), text: s.text, kind: s.kind, drill: l.name });
       t += Math.max(1.2, end - said[0].t) + gap;
       n++;
@@ -91,136 +92,184 @@ export function runRounds(plan, { equip = 'shadow', onDone } = {}) {
   const s = S.settings();
   const mirror = !!s.southpaw;
   const coach = COACHES[(s.coachSwap || {}).all] || COACHES[plan.theme.coach] || COACHES.eli;
-  const say = (text, priority = 'call') => speak(mirror ? mirrorText(text) : text, { priority, coach });
-  const callEl = h('div', { class: 'rr-call' });
+  const say = (text, priority = 'call', kind) => speak(mirror ? mirrorText(text) : text, { priority, coach, kind });
+  const callEl = h('div', { class: 'rr-call', role: 'status' });
   const drillEl = h('div', { class: 'rr-drill muted' });
   const clockEl = h('div', { class: 'rr-clock' });
   const stateEl = h('div', { class: 'rr-state' });
-  const outEl = h('div', { class: 'rr-out', 'aria-live': 'polite' });
+  const outEl = h('div', { class: 'rr-out' });
   const pauseBtn = h('button', { class: 'btn primary' }, 'Pause');
   const stopBtn = h('button', { class: 'btn' }, 'Stop');
-  const root = h('div', { class: 'rounds-run', role: 'dialog', 'aria-label': plan.theme.title },
-    h('div', { class: 'rr-top' }, h('b', null, plan.theme.title), h('span', { class: 'muted' }, plan.theme.pool ? (EQUIPMENT[equip] || EQUIPMENT.shadow).name : 'Reflex bag')),
+  const previousFocus = document.activeElement;
+  const root = h('dialog', { class: 'rounds-run', 'aria-label': plan.theme.title },
+    h('div', { class: 'rr-top' }, h('b', null, plan.theme.title), h('span', { class: 'muted' }, plan.stationary ? 'Stationary' : plan.theme.pool ? (EQUIPMENT[equip] || EQUIPMENT.shadow).name : 'Reflex bag')),
     h('div', { class: 'rr-face' }, clockEl, stateEl), callEl, drillEl, outEl, h('div', { class: 'rr-bar' }, pauseBtn, stopBtn));
   document.body.append(root);
+  root.showModal();
   const tl = plan.tl;
-  let t = 0, last = performance.now(), lastEv = -1, paused = false, done = false, raf = 0, iv = 0, lock = null, shown = null;
-  // CAMERA TRACKING: count the punches you throw each round, and tell you how your output holds up
-  const counting = s.trackMode === 'camera';
-  const out = { rounds: [], cur: 0, tracker: null, seg: null };
+  let t = 0, last = performance.now(), paused = false, done = false, raf = 0, iv = 0, lock = null;
+  let current = null, shown = null;
+  const sound = roundCursor(plan.ev), voice = roundCursor(plan.calls), display = roundCursor(plan.calls);
+  const pending = new Set();
+  const later = (delay, fn) => {
+    const id = setTimeout(() => {
+      pending.delete(id);
+      if (!paused && !done) fn();
+    }, delay);
+    pending.add(id);
+  };
+  const silence = () => {
+    pending.forEach(clearTimeout);
+    pending.clear();
+    stopSpeech();
+  };
+  const update = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+  const counting = !plan.stationary && s.trackMode === 'camera';
+  const record = roundCounts(tl);
+  const out = { rounds: record.counts, tracker: null };
+  const visible = () => handsVisible(out.tracker?.analyser, performance.now() / 1000);
   if (counting) (async () => {
     try {
       const { PoseTracker } = await import('../track/pose.js');
       if (done) return;
-      out.tracker = new PoseTracker({ southpaw: mirror, capture: s.trackBody === 'full' ? 'full' : 'upper', onStatus: (m) => { if (!outReady()) outEl.textContent = m; } });
+      out.tracker = new PoseTracker({ southpaw: mirror, capture: s.trackBody === 'full' ? 'full' : 'upper',
+        onStatus: m => { if (!done && !visible()) update(outEl, m); } });
       await out.tracker.start(root);
-      if (done) { out.tracker.stop(); return; }
+      if (done) return;
       out.tracker.analyser.onStrike = () => {
-        const st = stateAt(tl, t);
-        if (done || paused || !st.seg || st.seg.type !== 'work') return;
-        out.rounds[st.seg.round - 1] = (out.rounds[st.seg.round - 1] || 0) + 1;
+        if (done || paused || !visible()) return;
+        const seg = stateAt(tl, t).seg;
+        if (seg?.type === 'work') out.rounds[seg.round - 1]++;
       };
-    } catch (e) { outEl.textContent = (e && e.message) || 'The camera could not start: no punch count this time.'; out.tracker = null; }
-  })();
-  const outReady = () => !!(out.tracker && out.tracker.analyser && out.tracker.analyser.ready);
-  function showOutput(st) {
-    if (!counting || !out.tracker) return;
-    const an = out.tracker.analyser;
-    if (!an) return;
-    const nowW = performance.now() / 1000;
-    if (!an.ready || !an.visible(nowW)) {
-      const fr = framing(an.visible(nowW) ? out.tracker.last : null, { mode: s.trackBody === 'full' ? 'full' : 'upper', luma: out.tracker.brightness() });
-      outEl.textContent = fr.code === 'ok' ? 'Camera: hold your guard still for a second' : 'Camera: ' + fr.msg;
-      return;
+    } catch (error) {
+      if (!done) update(outEl, error.message || 'Camera unavailable. Continue without a count.');
+      out.tracker = null;
     }
-    if (st.seg.type === 'work') {
-      const n = out.rounds[st.seg.round - 1] || 0, secs = st.seg.t1 - st.seg.t0 - st.remaining;
-      outEl.textContent = `${n} punches${secs > 10 ? ` · ${Math.round((n * 60) / secs)} a minute` : ''}`;
-    } else if (st.seg.type === 'rest' && st.seg.round > 1) {
-      const r = st.seg.round - 2, n = out.rounds[r] || 0;
-      outEl.textContent = `Round ${r + 1}: ${n} punches${r > 0 ? ` (round ${r}: ${out.rounds[r - 1] || 0})` : ''}`;
-    } else outEl.textContent = 'Camera tracking ✓ · counting your punches';
+  })();
+  function showOutput(st) {
+    const an = out.tracker?.analyser;
+    if (!an) return;
+    if (!visible()) {
+      const fr = framing(an.visible(performance.now() / 1000) ? out.tracker.last : null,
+        { mode: s.trackBody === 'full' ? 'full' : 'upper', luma: out.tracker.brightness() });
+      update(outEl, fr.code === 'ok' ? 'Camera: hold both gloves in view and reset your guard' : 'Camera: ' + fr.msg);
+    } else if (st.seg.type === 'work') {
+      update(outEl, 'Detected punches · ' + out.rounds[st.seg.round - 1]);
+    } else if (st.seg.type === 'rest') {
+      const i = st.seg.round - 2;
+      update(outEl, record.canCompare(i) ? 'Round ' + (i + 1) + ' · ' + out.rounds[i] + ' detected' : 'Incomplete tracking · comparison unavailable');
+    } else update(outEl, 'Camera ready');
   }
-  // the bell at the end of a round: how the output compares with the last round
-  function roundOutput(round) {
-    if (!counting || !outReady()) return;
-    const n = out.rounds[round - 1] || 0, prev = round > 1 ? out.rounds[round - 2] || 0 : null;
-    if (!n) return;
-    setTimeout(() => !done && say(OUTPUT_CALLS[outputTrend(prev, n)], 'cue'), 3800);
+  function playEvent(e) {
+    const delay = Math.max(0, (e.t - t) * 1000);
+    const when = audioNow() + delay / 1000;
+    if (e.name === 'bell') {
+      play('bell', { rings: e.rings }, when);
+      if (e.kind === 'start') {
+        const final = !plan.stationary && e.round === tl.rounds && tl.rounds > 1;
+        later(delay + 900, () => say(final ? 'Last round. ' + TIME_CALLS.last : 'Round ' + e.round + '.', 'info'));
+      } else if (e.round < tl.rounds) {
+        later(delay + 1300, () => say('Time. Rest. Long slow breath.', 'info'));
+        if (counting) later(delay + 3800, () => {
+          const i = e.round - 1;
+          if (record.canCompare(i) && out.rounds[i]) say(OUTPUT_CALLS[outputTrend(out.rounds[i-1], out.rounds[i])], 'cue');
+        });
+      }
+    } else if (e.name === 'clapper' || e.name === 'countdown') play(e.name, {}, when);
+    else if (e.name === 'call') later(delay, () => say(e.text === 'tenRest' ? 'Ten seconds. Get ready.' : TIME_CALLS[e.text], 'cue'));
   }
   function frame() {
-    const ms = performance.now();
-    const dt = Math.min(document.hidden ? 1.5 : 0.25, (ms - last) / 1000);
+    if (done || paused) return;
+    const ms = performance.now(), from = t;
+    t += (ms - last) / 1000;
     last = ms;
-    if (!paused) t += dt;
-    const look = document.hidden ? 1.6 : 0.12;
-    if (!paused) {
-      for (const e of plan.ev) {
-        if (e.t <= lastEv || e.t > t + look) continue;
-        const when = audioNow() + Math.max(0, e.t - t), ms2 = Math.max(0, (e.t - t) * 1000);
-        if (e.name === 'bell') {
-          play('bell', { rings: e.rings }, when);
-          if (e.kind === 'start') setTimeout(() => !done && say(e.round === tl.rounds && tl.rounds > 1 ? `Last round. ${TIME_CALLS.last}` : `Round ${e.round}.`, 'info'), ms2 + 900);
-          if (e.kind === 'end') setTimeout(() => !done && say(e.round === tl.rounds ? 'Time! Workout done. Drink some water.' : 'Time. Rest. Long slow breath.', 'info'), ms2 + 1300);
-          if (e.kind === 'end' && e.round < tl.rounds) setTimeout(() => roundOutput(e.round), ms2);
-        } else if (e.name === 'clapper') { play('clapper', {}, when); }
-        else if (e.name === 'countdown') play('countdown', {}, when);
-        else if (e.name === 'call') setTimeout(() => !done && say(e.text === 'tenRest' ? 'Ten seconds. Get ready.' : TIME_CALLS[e.text], 'cue'), ms2);
-      }
-      for (const c of plan.calls) if (c.t > lastEv && c.t <= t + look) setTimeout(() => { if (!done && !paused) say(c.text, c.kind === 'line' ? 'cue' : 'call'); }, Math.max(0, (c.t - t) * 1000));
-      lastEv = t + look;
-    }
+    if (counting) record.observe(from, t, visible());
+    const until = t + (document.hidden ? 1.6 : 0.12);
+    sound.advance(t, until, playEvent);
+    voice.advance(t, until, c => later(Math.max(0, (c.t - t) * 1000),
+      () => say(c.text, c.kind === 'line' ? 'cue' : 'call', c.kind)));
+    display.advance(t, t, c => { current = c; });
     const st = stateAt(tl, t);
     if (st.done) { finish(true); return; }
-    clockEl.textContent = fmtTime(st.remaining);
+    update(clockEl, fmtTime(st.remaining));
     showOutput(st);
-    stateEl.textContent = st.seg.type === 'work' ? `ROUND ${st.seg.round} / ${tl.rounds}` : st.seg.type === 'rest' ? `REST · NEXT ROUND ${st.seg.round}` : 'GET READY';
+    update(stateEl, st.seg.type === 'work' ? `ROUND ${st.seg.round} / ${tl.rounds}` : st.seg.type === 'rest' ? `REST · NEXT ROUND ${st.seg.round}` : 'GET READY');
     root.classList.toggle('rest', st.seg.type !== 'work');
-    root.classList.toggle('warn', st.seg.type === 'work' && st.remaining <= 30);
-    // the call on screen: the latest one in the last few seconds
-    let cur = null;
-    for (const c of plan.calls) { if (c.t > t) break; if (t - c.t < 3.2) cur = c; }
-    if (st.seg.type !== 'work') cur = null;
-    if (cur !== shown) {
-      shown = cur;
-      const txt = cur ? (mirror ? mirrorText(cur.text) : cur.text) : '';
-      callEl.textContent = cur ? (cur.kind === 'combo' ? showCall(txt) : txt) : '';
-      callEl.className = 'rr-call ' + (cur ? 'k-' + cur.kind + ' pop' : '');
-      drillEl.textContent = cur && cur.drill ? cur.drill : '';
+    root.classList.toggle('warn', st.seg.type === 'work' && st.remaining <= tl.warn);
+    if (current && (st.seg.type !== 'work' || t - current.t >= 3.2)) current = null;
+    if (current !== shown) {
+      shown = current;
+      const txt = current ? (mirror ? mirrorText(current.text) : current.text) : '';
+      callEl.textContent = current?.kind === 'combo' ? showCall(txt) : txt;
+      callEl.className = 'rr-call ' + (current ? 'k-' + current.kind + ' pop' : '');
+      drillEl.textContent = current?.drill || '';
     }
     if (!document.hidden) raf = requestAnimationFrame(frame);
+  }
+  function release() {
+    cancelAnimationFrame(raf);
+    clearInterval(iv);
+    stopKeepAlive();
+    lock?.release();
+    lock = null;
+    silence();
   }
   function finish(ok) {
     if (done) return;
     done = true;
-    cancelAnimationFrame(raf); clearInterval(iv); stopKeepAlive();
-    try { if (lock) lock.release(); } catch (e) { /* */ }
-    if (!ok) stopSpeech();
-    const mins = Math.min(t, tl.total) / 60;
-    if (mins >= 1) S.markDone('rounds:' + plan.theme.id, { kind: 'rounds', mins, rounds: Math.max(1, stateAt(tl, Math.min(t, tl.total - 0.01)).round), title: plan.theme.title });
-    if (out.tracker) { out.tracker.stop(); }
-    const counted = out.rounds.map((n) => n || 0);
-    if (counting && counted.some(Boolean)) {
-      // the work time you actually did (a round stopped early counts for what you did of it)
-      const workSecs = tl.segs.filter((g) => g.type === 'work').reduce((a, g) => a + Math.max(0, Math.min(g.t1, t) - g.t0), 0);
-      const ppm = Math.round((counted.reduce((a, b) => a + b, 0) * 60) / Math.max(60, workSecs));
-      S.addOutput({ theme: plan.theme.id, equip, rounds: counted, ppm });
-      outEl.textContent = `${counted.reduce((a, b) => a + b, 0)} punches · rounds ${counted.join(', ')} · ${ppm} a minute`;
+    release();
+    document.removeEventListener('visibilitychange', onVisibility);
+    removeEventListener('hashchange', onNav);
+    out.tracker?.stop();
+    const completed = tl.segs.filter(seg => seg.type === 'work' && seg.t1 <= t).length;
+    if (ok || completed) S.markDone('rounds:' + plan.theme.id, {
+      kind: 'rounds', mins: Math.min(t, tl.total) / 60,
+      rounds: completed, title: plan.theme.title + (ok ? '' : ' · partial'),
+    });
+    if (ok) {
+      const summary = counting && record.summary();
+      if (summary) {
+        S.addOutput({ theme: plan.theme.id, equip, rounds: summary.rounds, ppm: summary.ppm });
+        toast(summary.total + ' punches detected · about ' + summary.ppm + ' per minute', 5000);
+      } else if (counting) toast('Workout complete. No reliable session rate to save.', 5000);
+      else if (!onDone) toast('Workout complete. Rest and cool down.');
     }
-    setTimeout(() => root.remove(), ok ? 1500 : 0);
     running = null;
+    root.close();
+    root.remove();
+    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     if (onDone) onDone(ok);
   }
-  pauseBtn.onclick = () => { paused = !paused; pauseBtn.textContent = paused ? 'Resume' : 'Pause'; root.classList.toggle('paused', paused); if (paused) stopSpeech(); else lastEv = t; };
+  function resume() {
+    last = performance.now();
+    startKeepAlive();
+    lock = holdAwake();
+    iv = setInterval(() => { if (document.hidden) frame(); }, 250);
+    frame();
+  }
+  pauseBtn.onclick = () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    root.classList.toggle('paused', paused);
+    if (paused) {
+      release();
+      voice.seek(t);
+      stateEl.textContent = 'PAUSED';
+    } else resume();
+  };
   stopBtn.onclick = () => finish(false);
-  iv = setInterval(() => { if (document.hidden) frame(); }, 250);
-  startKeepAlive();
-  lock = holdAwake();
-  raf = requestAnimationFrame(frame);
-  addEventListener('visibilitychange', () => { if (!document.hidden && !done) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } });
-  running = { stop: () => finish(false), out };
-  // Back (or any move to another page) ends the session, as it ends the pad player
-  { const me = running; const onNav = () => { removeEventListener('hashchange', onNav); if (running === me) me.stop(); }; addEventListener('hashchange', onNav); }
+  const onNav = () => finish(false);
+  const onVisibility = () => {
+    cancelAnimationFrame(raf);
+    if (!document.hidden && !done && !paused) frame();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  addEventListener('hashchange', onNav);
+  root.oncancel = e => { e.preventDefault(); finish(false); };
+  root.onkeydown = e => e.stopPropagation();
+  running = { stop: onNav, out };
+  resume();
   return running;
 }
 

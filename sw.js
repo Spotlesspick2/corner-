@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g61';
+const VERSION = 'corner-g62';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -32,6 +32,7 @@ const FILES = [
   './data/footwork.js',
   './data/gloves.js',
   './data/gym.js',
+  './data/iq.js',
   './data/mind.js',
   './data/programmes.js',
   './data/rounds.js',
@@ -46,6 +47,7 @@ const FILES = [
   './js/content/combo.js',
   './js/content/form.js',
   './js/content/library.js',
+  './js/core/academy.js',
   './js/core/audio.js',
   './js/core/camp.js',
   './js/core/cues.js',
@@ -55,6 +57,8 @@ const FILES = [
   './js/core/offline.js',
   './js/core/programmes.js',
   './js/core/rng.js',
+  './js/core/rounds.js',
+  './js/core/stationary.js',
   './js/core/store.js',
   './js/core/timer.js',
   './js/core/today.js',
@@ -92,6 +96,7 @@ const FILES = [
   './js/track/pose.js',
   './js/track/poseworker.js',
   './js/track/puppet.js',
+  './js/ui/academy.js',
   './js/ui/agenote.js',
   './js/ui/campdemo.js',
   './js/ui/conditioning.js',
@@ -103,6 +108,7 @@ const FILES = [
   './js/ui/parts.js',
   './js/ui/programmes.js',
   './js/ui/rounds.js',
+  './js/ui/stationary.js',
   './js/ui/timer.js',
   './js/ui/today.js',
   './js/ui/views.js',

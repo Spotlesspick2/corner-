@@ -1,6 +1,9 @@
 // CORNER app shell: hash router, breadcrumbs, TV/remote keyboard navigation, player launch.
 import { h, icon, clear, $, toast } from './ui/dom.js';
 import * as V from './ui/views.js';
+import { needsSpace } from './core/stationary.js';
+import { viewIQ, viewPassport } from './ui/academy.js';
+import { viewStationary } from './ui/stationary.js';
 import { viewTimer } from './ui/timer.js';
 import { ageNotice } from './ui/agenote.js';
 import * as L from './content/library.js';
@@ -149,6 +152,12 @@ function route() {
   // leaving Settings silences a voice test that is still talking
   if (prevPage === 'settings' && a !== 'settings') stopSpeech();
   prevPage = a || '';
+  if (S.settings().limitedSpace && (!a || needsSpace(parts))) {
+    if (player) player.close('replace');
+    lastViewRoute = location.hash || '#/';
+    renderView(viewStationary({ blocked: !!a, home: !a }));
+    return;
+  }
   // player routes sit on top of the current view
   if (a === 'play' || a === 'learn' || a === 'demo') {
     const l = L.lesson(b);
@@ -237,6 +246,9 @@ function route() {
   else if (a === 'm' && b) v = V.viewModule(b);
   else if (a === 'l' && b) v = V.viewLesson(b);
   else if (a === 'search') v = V.viewSearch(params);
+  else if (a === 'stationary') v = viewStationary({ focus: params.get('focus') });
+  else if (a === 'iq') v = viewIQ();
+  else if (a === 'passport') v = viewPassport();
   else if (a === 'settings') v = V.viewSettings();
   else if (a === 'timer') v = viewTimer();
   else if (a === 'progress') v = V.viewProgress();

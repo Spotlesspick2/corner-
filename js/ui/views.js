@@ -1,6 +1,7 @@
 // SCREENS. Each view returns { title, crumbs, el }. Routes live in app.js.
 import { h, icon, toast, fmtTime } from './dom.js';
 import { viewMind, calmCharts, trendChart } from './mind.js';
+import { spaceSetting } from './stationary.js';
 import { viewRounds } from './rounds.js';
 import { viewFootwork } from './footwork.js';
 import { viewCamp, viewCampSession } from './conditioning.js';
@@ -308,7 +309,7 @@ export function viewHome() {
   if (!standalone && !later && innerWidth < 1100) {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const how = ios ? 'Tap Share (the square with the arrow) and then Add to Home Screen.' : 'Use your browser menu: Install app, or Add to Home screen.';
-    const b = h('div', { class: 'banner install' }, h('div', { class: 'txt' }, h('b', null, 'Put CORNER on your Home Screen'), h('div', { class: 'small' }, `It opens full screen and works offline, and your phone keeps your progress safe: in the browser it can be cleared after a week away. ${how}`)),
+    const b = h('div', { class: 'banner install' }, h('div', { class: 'txt' }, h('b', null, 'Put CORNER on your Home Screen'), h('div', { class: 'small' }, `Open full screen and check offline storage in Settings. Keep a separate backup of your progress. ${how}`)),
       installPrompt ? h('button', { class: 'btn gold small', onclick: async () => { installPrompt.prompt(); try { await installPrompt.userChoice; } catch (e) { /* */ } installPrompt = null; b.remove(); } }, 'Install') : null,
       h('button', { class: 'btn small', 'aria-label': 'Hide this', onclick: () => { S.setSetting('installLater', S.todayStr()); b.remove(); } }, 'Later'));
     el.append(b);
@@ -335,7 +336,12 @@ export function viewHome() {
 
   el.append(h('h2', null, 'Quick start'));
   const quick = h('div', { class: 'quick' });
-  for (const qs of QUICK_START) {
+  for (const qs of [
+    { go: 'stationary', title: 'Stationary rounds', sub: 'Limited space · no steps' },
+    { go: 'iq', title: 'Boxing IQ', sub: 'Read the situation' },
+    { go: 'passport', title: 'Boxer Passport', sub: 'Your private training record' },
+    ...QUICK_START,
+  ]) {
     let ok = true;
     if (qs.needs && !L.select(qs.needs).length) ok = false;
     if (qs.needsModule && L.module(qs.needsModule)?.phase) ok = false;
@@ -680,7 +686,7 @@ export function viewProgress() {
   while (days.has(S.todayStr(dt))) { streak++; dt.setDate(dt.getDate() - 1); }
   const mins = p.log.reduce((a, x) => a + (x.mins || 0), 0);
   const rounds = p.log.reduce((a, x) => a + (x.rounds || 0), 0);
-  el.append(h('h1', null, 'Progress & mastery'), h('div', { class: 'stats' },
+  el.append(h('h1', null, 'Progress & mastery'), h('a', { class: 'btn small', href: '#/passport' }, 'Boxer Passport'), h('div', { class: 'stats' },
     [[p.log.length, 'Sessions'], [rounds, 'Rounds'], [Math.round(mins), 'Minutes'], [streak, 'Day streak'], [Object.keys(p.mastery).length, 'Drills rated'], [S.needsWork().length, 'Needs work']]
       .map(([n, t]) => h('div', { class: 'stat' }, h('b', null, String(n)), h('span', null, t)))));
   const bar = (label, list) => {
@@ -699,7 +705,7 @@ export function viewProgress() {
   if (outs.length) {
     const last = outs.slice(-20), top = Math.max(40, ...last.map((e) => e.ppm));
     const yMax = Math.ceil(top / 20) * 20;
-    el.append(h('h2', null, 'Output: punches a minute'), h('p', { class: 'muted small' }, 'Shadow & Bag rounds with Camera tracking on. Keep it up as the rounds go on: a big drop in the last round means the gas tank, not the skill.'),
+    el.append(h('h2', null, 'Output: punches a minute'), h('p', { class: 'muted small' }, 'Camera estimates for Shadow & Bag rounds. Pace, drill type, light and missed movements can change the count. Sessions with gaps in tracking may be left out.'),
       trendChart({ pts: last.map((e) => ({ x: e.date.slice(5), y: e.ppm, tip: `${e.date}: ${e.ppm} a minute · rounds ${e.rounds.join(', ')}${e.equip ? ' · ' + e.equip : ''}` })), yMin: 0, yMax, ticks: [0, yMax / 2, yMax], fmt: (v) => String(v), label: 'Punches a minute in each session' }));
   }
   // sparring bots completed at each tier
@@ -750,7 +756,7 @@ export function viewSettings() {
     sl.onchange = () => set(k, isNaN(+sl.value) || sl.value === '' ? sl.value : +sl.value);
     return h('div', { class: 'field' }, h('label', null, label, sub ? h('small', null, sub) : null), sl);
   };
-  el.append(h('h1', null, 'Settings'));
+  el.append(h('h1', null, 'Settings'), spaceSetting());
   // a long page on a phone: jump straight to a section (some are filled in later, so look them up on tap)
   const jump = (name) => { const t = [...el.querySelectorAll('h2')].find((x) => x.textContent.trim() === name); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   el.append(h('nav', { class: 'chips jump', 'aria-label': 'Settings sections' },

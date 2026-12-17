@@ -80,7 +80,7 @@ def layouts(page):
     for width, height in [(320, 568), (390, 844), (768, 1024), (1024, 768)]:
         page.set_viewport_size({'width': width, 'height': height})
         for route in ['/', '/settings', '/progress', '/timer', '/today', '/search',
-                      '/m/gym', '/m/technique', '/m/rounds', '/m/bots']:
+                      '/m/gym', '/m/technique', '/m/rounds', '/m/bots', '/iq', '/stationary', '/passport']:
             page.evaluate("""r => new Promise(resolve => {
                 addEventListener('hashchange', () => requestAnimationFrame(() => resolve(true)), {once:true});
                 location.hash=r;
@@ -168,6 +168,68 @@ def synthetic_camera(page):
     print('Offline synthetic camera inference and cleanup passed on', result)
 
 
+def academy(page):
+    page.set_viewport_size({'width': 320, 'height': 568})
+    page.evaluate("location.hash='/iq'")
+    choices = page.locator('.study-choices button')
+    for i in range(3):
+        choices.first.click()
+        expect(page.locator('.study-feedback')).to_be_visible()
+        expect(choices.first).to_be_disabled()
+        expect(page.locator('.study-choices .preferred')).to_have_count(1)
+        page.locator('.study-feedback button').click()
+    expect(page.locator('.study')).to_contain_text('of 3 correct')
+    page.get_by_role('link', name='Boxer Passport').click()
+    page.get_by_label('Current focus').select_option('catch')
+    page.reload()
+    expect(page.get_by_label('Current focus')).to_have_value('catch')
+    page.get_by_role('link', name='Practise · Catch and reply').click()
+    expect(page.locator('.practice-card').first).to_contain_text('Your focus')
+    page.locator('label.tick').click()
+    page.evaluate("location.hash='/m/footwork'")
+    expect(page.locator('.stationary .banner').first).to_contain_text('Limited space is on')
+    page.reload()
+    expect(page.locator('.stationary')).to_be_visible()
+    page.evaluate("location.hash='/free?rounds=1'")
+    expect(page.locator('.stationary .banner').first).to_contain_text('Limited space is on')
+    page.get_by_role('button', name='Start Jab and recover').click()
+    dialog = page.get_by_role('dialog')
+    expect(dialog).to_contain_text('GET READY')
+    dialog.get_by_role('button', name='Pause').click()
+    expect(dialog).to_contain_text('PAUSED')
+    dialog.get_by_role('button', name='Resume').click()
+    # Simulate slow frames and the final bell without waiting through a workout.
+    page.evaluate("""() => {
+        const now = performance.now.bind(performance);
+        window.jump = 14000;
+        performance.now = () => now() + window.jump;
+    }""")
+    expect(dialog.locator('.rr-call')).to_have_text('1')
+    for width, height in [(320, 568), (568, 320), (768, 1024)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        assert page.evaluate("""() => {
+            const rect = s => document.querySelector(s).getBoundingClientRect();
+            return rect('.rr-bar').bottom <= innerHeight &&
+                rect('.rr-call').bottom <= rect('.rr-bar').top &&
+                rect('.rr-top').bottom <= rect('.rr-face').top;
+        }"""), (width, height)
+    page.evaluate("window.jump = 41000")
+    expect(dialog).to_have_count(0)
+    expect(page.locator('.stationary [role=status]').last).to_contain_text('complete')
+    page.evaluate("delete performance.now")
+    page.get_by_role('link', name='Boxer Passport').click()
+    expect(page.locator('.session-log')).to_contain_text('Jab and recover')
+    page.evaluate("location.hash='/settings'")
+    page.get_by_text('Limited space', exact=True).click()
+    page.evaluate("location.hash='/m/rounds'")
+    page.locator('.style-pick').first.click()
+    expect(dialog).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    assert page.evaluate("import('./js/core/wake.js').then(w=>w.awakeHolders())") == 0
+    print('Offline IQ, Passport, limited space, short round and full-space return passed')
+
+
 def offline(page, server):
     page.evaluate("location.hash='/timer'")
     page.get_by_role('button', name='Start', exact=True).click()
@@ -237,6 +299,7 @@ def offline(page, server):
     page.get_by_role('button', name='Start', exact=True).click()
     expect(page.locator('.timer-face .s')).to_have_text('GET READY')
     print('Failed update, safe activation, cache isolation and offline restart passed')
+    academy(page)
 
 
 def run(browser, server):
@@ -261,7 +324,7 @@ def run(browser, server):
     storage(page)
     offline(page, server)
     assert not errors, errors
-    print('Training and 40 layout checks passed')
+    print('Training and 52 layout checks passed')
 
 
 if __name__ == '__main__':
