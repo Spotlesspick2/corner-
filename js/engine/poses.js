@@ -107,9 +107,6 @@ const BODY_HOOK_ARC = [13, -12, -3];
 export function punchPose(g, punch, target) {
   const body = isBody(punch);
   const k = punch[0];
-  // the hand that is not punching tightens up: rear glove to the chin, lead glove back to the cheek
-  const rearGuard = add3(g.rh, [1, -1, 3]);
-  const leadGuard = [Math.min(g.lh[0], 4), Math.max(g.lh[1], 148), Math.min(g.lh[2], 33)];
   const def = {
     '1': [3, 147, 79], '2': [-1, 146, 77], '3': [-4, 149, 52], '4': [4, 149, 52], '5': [2, 140, 50], '6': [-2, 140, 52],
   }[k];
@@ -117,35 +114,35 @@ export function punchPose(g, punch, target) {
   let o, arc = null;
   if (k === '1') {
     // jab: lead shoulder turns in and rises to cover the chin, a small push off the rear foot
-    o = { yaw: g.yaw + 0.38, hipYaw: g.hipYaw + 0.1, lean: g.lean + 0.05, lh: tgt, lElb: 0, rh: rearGuard, lRoll: 1.5, rRoll: g.rRoll + 0.1,
+    o = { yaw: g.yaw + 0.38, hipYaw: g.hipYaw + 0.1, lean: g.lean + 0.05, lh: tgt, lElb: 0, lRoll: 1.5, rRoll: g.rRoll + 0.1,
       head: [g.head[0] - 2, g.head[1] - 1.5, g.head[2] + 3], hip: [g.hip[0] + 1, g.hip[1] - 1, g.hip[2] + 5], lSh: 3, rf: [g.rf[0], 1.5, g.rf[2]] };
   } else if (k === '2') {
     // cross: rear heel up and turned out, hips then shoulders square past the front, weight onto the lead leg,
     // head moves over the lead knee and off the line, rear shoulder up to the chin
     // (measured: trunk turns ~70 degrees through a cross, the centre of mass moves ~12 cm forward, 61/39 on the lead leg)
-    o = { yaw: -0.45, hipYaw: -0.08, lean: g.lean + 0.1, rh: tgt, rElb: 0, lh: leadGuard, rRoll: 1.5, lRoll: 0.4,
+    o = { yaw: -0.45, hipYaw: -0.08, lean: g.lean + 0.1, rh: tgt, rElb: 0, rRoll: 1.5, lRoll: 0.4,
       head: [g.head[0] + 6, g.head[1] - 3, g.head[2] + 8], hip: [g.hip[0] + 3, g.hip[1] - 1.5, g.hip[2] + 10],
       rf: [g.rf[0] + 1, 4.5, g.rf[2] + 1], rfa: 0.3, lSh: 0, rSh: 3 };
   } else if (k === '3') {
     // lead hook: lead heel turns out and the hips then shoulders whip round to the right (the lead shoulder
     // drives through and ends in front, covering the chin), elbow up level with the fist, fist vertical
-    o = { yaw: g.yaw + 0.45, hipYaw: g.hipYaw + 0.4, lean: g.lean + 0.03, lh: tgt, lElb: 1, rh: rearGuard, lRoll: 0.2,
+    o = { yaw: g.yaw + 0.45, hipYaw: g.hipYaw + 0.4, lean: g.lean + 0.03, lh: tgt, lElb: 1, lRoll: 0.2,
       head: [g.head[0] - 3, g.head[1] - 3, g.head[2] + 3], lfa: -0.45, lf: [g.lf[0], 1.2, g.lf[2]], lSh: 4,
       hip: [g.hip[0] - 3, g.hip[1] - 1, g.hip[2] + 1] };
     arc = { lh: [11, 1, -3] };
   } else if (k === '4') {
     // rear hook: rear heel up and turned, hips then shoulders turn to the left so the rear shoulder drives through
-    o = { yaw: -0.35, hipYaw: 0.0, lean: g.lean + 0.05, rh: tgt, rElb: 1, lh: leadGuard, rRoll: 0.25, lRoll: 0.4,
+    o = { yaw: -0.35, hipYaw: 0.0, lean: g.lean + 0.05, rh: tgt, rElb: 1, rRoll: 0.25, lRoll: 0.4,
       head: [g.head[0] + 5, g.head[1] - 3, g.head[2] + 5], hip: [g.hip[0] + 3, g.hip[1] - 1.5, g.hip[2] + 5],
       rf: [g.rf[0], 4, g.rf[2]], rfa: 0.3, rSh: 4 };
     arc = { rh: [-11, 1, -3] };
   } else if (k === '5') {
     // lead uppercut: sit down over the lead leg, then drive up through the legs; palm toward yourself
-    o = { yaw: g.yaw + 0.18, hipYaw: g.hipYaw + 0.12, lean: g.lean + 0.02, lh: tgt, lElb: 0, rh: rearGuard, lRoll: -1.1,
+    o = { yaw: g.yaw + 0.18, hipYaw: g.hipYaw + 0.12, lean: g.lean + 0.02, lh: tgt, lElb: 0, lRoll: -1.1,
       head: [g.head[0] - 2, g.head[1] - 3, g.head[2] + 4], hip: [g.hip[0], g.hip[1] - 1, g.hip[2] + 2] };
     arc = { lh: [2, -24, -6], hip: [2, -7, 0], head: [2, -5, 0] };
   } else {
-    o = { yaw: -0.2, hipYaw: 0.05, lean: g.lean + 0.04, rh: tgt, rElb: 0, lh: leadGuard, rRoll: -1.1, lRoll: 0.4,
+    o = { yaw: -0.2, hipYaw: 0.05, lean: g.lean + 0.04, rh: tgt, rElb: 0, rRoll: -1.1, lRoll: 0.4,
       head: [g.head[0] + 5, g.head[1] - 4, g.head[2] + 5], rf: [g.rf[0], 3, g.rf[2]], rfa: 0.4 };
     arc = { rh: [-2, -24, -6], hip: [-2, -7, 0], head: [-2, -5, 0] };
   }
@@ -159,6 +156,12 @@ export function punchPose(g, punch, target) {
     if (k === '3') arc = { lh: BODY_HOOK_ARC };
     if (k === '4') arc = { rh: [-BODY_HOOK_ARC[0], BODY_HOOK_ARC[1], BODY_HOOK_ARC[2]] };
   }
+  // Locate the cheek *after* the turn, lean and level change. A fixed
+  // guard target can end up behind the skull on a cross or over the
+  // temple on a body shot. Only the free hand follows this anchor.
+  const rearFree = k === '1' || k === '3' || k === '5';
+  const head = localJoints({ ...g, ...o }).head;
+  o[rearFree ? 'rh' : 'lh'] = add3(head, [rearFree ? -13 : 13, -9, 10]);
   return { pose: o, arc };
 }
 

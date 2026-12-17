@@ -265,3 +265,24 @@ test('the loaded knee reverses without a vertical velocity spike', () => {
   assert.ok(slope < 1);
   assert.ok(me.bounceAt(0) < me.bounceAt(0.1));
 });
+
+test('the free wrist protects the moving cheek on both sides and at both levels', async () => {
+  const { guardPose, punchPose } = await import('../js/engine/poses.js');
+  const { localJoints } = await import('../js/engine/rig.js');
+  const { mirrorPose } = await import('../js/engine/choreo.js');
+  for (const guard of ['high', 'philly', 'long', 'cuban', 'peekaboo']) {
+    const g = guardPose(guard);
+    for (const digit of '123456') for (const suffix of ['', 'b']) {
+      const p = { ...g, ...punchPose(g, digit + suffix).pose };
+      for (const mirrored of [false, true]) {
+        const j = localJoints(mirrored ? mirrorPose(p) : p);
+        const right = /[135]/.test(digit) !== mirrored;
+        const wrist = right ? j.rHand : j.lHand;
+        const [x, y, z] = wrist.map((v, i) => v - j.head[i]);
+        const label = [guard, digit + suffix, mirrored, x, y, z].join(' ');
+        assert.ok(x * (right ? -1 : 1) > 10 && Math.abs(x) < 16, label);
+        assert.ok(y > -13 && y < -6 && z > 5 && z < 15, label);
+      }
+    }
+  }
+});
