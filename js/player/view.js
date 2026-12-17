@@ -26,9 +26,8 @@ export class View {
         // contact. Keep that rig even at the lowest resolution.
         const stage = this.stage = new Stage3D(this.c3, { lowPower: this.graphics === 'low' && !tracking });
         stage.budget = profile;
-        stage.ladder = qualitySteps(this.graphics, stage.maxDpr).map(level =>
+        stage.ladder = qualitySteps(this.graphics, stage.maxDpr, tracking).map(level =>
           ({ ...level, dpr: level.dpr * profile.scale }));
-        if (stage.post) stage.post.samples = this.graphics === 'ultra' && !tracking ? 4 : 0;
         stage.renderer.shadowMap.enabled = !!profile.shadow;
         for (const light of [stage.spot, stage.key]) {
           light.castShadow = !!profile.shadow;

@@ -40,6 +40,7 @@ def probe(page, url, mode, dpr=None, frames=7):
             // A different automatic rung invalidates a before/after comparison.
             // Keep the same shadow cadence and warm up the resized targets.
             stage.still = true;
+            stage.setQuality(0);
             stage.setDpr(dpr);
             p.render(0.016, style);
             r.getContext().finish();
@@ -64,12 +65,49 @@ def probe(page, url, mode, dpr=None, frames=7):
         }
         return {times, calls, dpr: stage.dpr, triangles: r.info.render.triangles,
             textures: r.info.memory.textures, passes: passes / frames,
+            samples: post?.rtScene.samples ?? 0,
             targets: post ? 1 + [post.lv, post.dof, post.dofQ].flat(3).filter(Boolean).length : 0};
     }""", dict(dpr=dpr, frames=frames))
     assert not errors, errors
     if dpr is not None:
         assert stats['dpr'] == dpr, stats
     print(mode, stats, 'median interval after first draw (ms)', median(stats['times'][1:]))
+    if mode == 'ultra' and dpr is not None:
+        assert stats['samples'] == 4, stats
+        # Force a single step at a fixed resolution, including on 1x screens.
+        # The GPU buffer must change, the scene and tracking clock must not.
+        result = page.evaluate("""async ({dpr, frames}) => {
+            const p = window.__corner.player, s = p.view.stage, post = s.post;
+            const style = (await import('./data/coaches.js')).myStyle(p.s);
+            const time = p.st, original = post.rtScene;
+            let releases = 0;
+            original.addEventListener('dispose', () => releases++);
+            const setStep = q => {
+                s.setQuality(q);
+                s.setDpr(dpr);
+                p.render(0.016, style);
+                s.renderer.getContext().finish();
+                return post.rtScene.samples;
+            };
+            const reduced = setStep(1);
+            const times = [];
+            let before = performance.now();
+            for (let i = 0; i < frames; i++) {
+                await new Promise(requestAnimationFrame);
+                p.render(0.016, style);
+                s.renderer.getContext().finish();
+                const now = performance.now();
+                times.push(Math.round(now - before));
+                before = now;
+            }
+            const restored = setStep(0);
+            return {times, reduced, restored, releases, paused: p.st === time};
+        }""", dict(dpr=dpr, frames=frames))
+        assert not errors, errors
+        assert result['paused'] and result['releases'] == 1, result
+        assert (result['reduced'], result['restored']) == (0, 4), result
+        print('Ultra step down and recovery', result,
+              'median reduced interval (ms)', median(result['times'][1:]))
 
 
 if __name__ == '__main__':

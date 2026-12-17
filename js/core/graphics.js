@@ -16,13 +16,17 @@ export function graphicsMode(choice, device = {}) {
   return 'high';
 }
 
-export function qualitySteps(mode, pixelRatio) {
+export function qualitySteps(mode, pixelRatio, tracking = false) {
   const profile = GRAPHICS[mode];
   const cap = Math.min(profile.dpr, pixelRatio);
   const steps = [];
   const add = (dpr, sh, lite) => {
     const last = steps.at(-1);
-    if (!last || last.dpr !== dpr || last.sh !== sh || last.lite !== lite) steps.push({ dpr, sh, lite });
+    if (!last || last.dpr !== dpr || last.sh !== sh || last.lite !== lite) {
+      // Use four coverage samples per pixel only at full untracked Ultra.
+      const samples = !last && mode === 'ultra' && !tracking ? 4 : 0;
+      steps.push({ dpr, sh, lite, samples });
+    }
   };
   if (!profile.lite) {
     add(cap, 1, false);

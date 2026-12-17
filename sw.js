@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g88';
+const VERSION = 'corner-g89';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -178,7 +178,7 @@ const REPAIR_HASHES = [
   'sha256-w+OhCGmaVDI80v8+49WT+JQ2gGYc49En2zPUtJ1amrY=',
   'sha256-M2biId3jSxPPlDyoxmj2QDk3I/JI8PvmEKB/rserakY=',
   'sha256-y/q6J4Me7FOnZ1yfuW3DZLeUPukxq2toPPbST50G2qc=',
-  'sha256-gG9v6EcAoGU24+hBXbcSp9YfZ+SZKuvUHTZBGujrnGo=',
+  'sha256-HBhvQ3k2Yqtlrfh/ySEPC25/n+fYMM8v4ZG2e2U/h6A=',
   'sha256-j9d3fJw1fOW0sucuqFnt9CxNAiaseFpVyZAWrMsWdNE=',
   'sha256-JQD4MPNsYoQnkS4Nrq0wtFvUbyEl2HOCCacYWYzMA+o=',
   'sha256-frvvXXBvxUYwPtJmi7I6ueYYrPkWhY/GrrWhuWNNIok=',
@@ -191,7 +191,7 @@ const REPAIR_HASHES = [
   'sha256-1vHLqZ+9Wga+cWJItaD02OCaFZkGGArR2gZVv2+4t54=',
   'sha256-T2lY9lsioQZVEjoiwYUZ97xLe0wrufJGh/s5MkkdgcY=',
   'sha256-6C5j2VWwfo1LRKNkaUthsXZUhbhH41Sz1ntroeogee0=',
-  'sha256-xhOgQNpMyhG5iq1peBmnrigKpc7dUl6zrDaJbvRWHj8=',
+  'sha256-ekwRPqCtyL3udwHfjt1WLbm1Oo8THLefmPzmJWgEF6k=',
   'sha256-dzmZbwIw2QASNbhI7bSVaKE2hQxZIWYFDXj9/oqXwG4=',
   'sha256-88cXyUjA9OYEl0XA92Kq51HyodSkKwGma54k4gdq+KY=',
   'sha256-aFhxZe+fWj4oWfzriGTkEM6FEy7obsYIRwLmIz5vIdM=',
@@ -208,9 +208,9 @@ const REPAIR_HASHES = [
   'sha256-5poarG/5RHrwHBTOppLcDYaC8fVxcbopI7YpFXMVwcM=',
   'sha256-2h0CoEOqKw17X3xPSEZbDyNiEcplXQKLee8IOa5GmH8=',
   'sha256-9HT0EXGGmGL6LT6farlOWp9gT7IbIqHIamiKd3vhrqc=',
-  'sha256-UwsOHdkxH4Xh7teBG3HW2arEUHd8ymjQQ3b3n8ikGnc=',
+  'sha256-n4xekF3DDuLlVSzVlNhEfunSIc2BALv/m9+Rdl1cqtw=',
   'sha256-pbOD73iy9Ii1T65GK07TbRrqC1bjh0istYdNSx8P4Ak=',
-  'sha256-+v9EaJEsZkIEQ4isvy75YtYrTiTnyJgp2GkNoFwtFcs=',
+  'sha256-j2hxfQ5OrTivPPnfq/gkygk7pGG6G4rHoO0hRP5lN4A=',
   'sha256-V4snBGNB7DLokMxBkezOTYPIz2mgVfAxgsUGLEvy9lE=',
   'sha256-v5xuffDWzzKpOtUeARiAtgdxhIhKOO+EDeye2N6OH5M=',
   'sha256-NgO3eLqj8Ar62YJ7KHlnQQWr5coNGiL5I+PIpfgIN5E=',
@@ -218,7 +218,7 @@ const REPAIR_HASHES = [
   'sha256-7Riw+1n53R8gGpkwUy30fMEF0H5ckigdl80d1MXmw3U=',
   'sha256-vyYKSjj53jg5vC9w/znSB4/7zgzFVqVgT4NumaE6y0I=',
   'sha256-YfYx6pufvv/EWMqcnVmqmVf4uznZLg0e/dAKvChvzvI=',
-  'sha256-UIhhaHf/EjlO+6T86yCJa9FD9Os+mKJaVSlGM2Zz6tk=',
+  'sha256-xCRCg+Wza22sdTQgPfZyZYjuR0yaxbFp+WIVbcW3r70=',
   'sha256-x12twkmsUE8+yaFU7sdOS2RNfzHHx3zrjQLIAKdtw/M=',
   'sha256-4555gBipUF3UXqHsgixQaCVfbUVChcQ7p/GWwkEniDY=',
   'sha256-PPuRJOYUvgpbynxfsoQDdJHrVodTxChEqIH3cHpszOA=',

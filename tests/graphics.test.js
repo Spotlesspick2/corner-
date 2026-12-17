@@ -97,3 +97,77 @@ test('gym activity batches both partners and stops when frame budget drops', () 
   assert.equal(mesh.visible, false);
   assert.equal(bags[0].pivot.rotation.z, 0);
 });
+
+import { Stage3D } from '../js/engine/render3d.js';
+
+test('only full untracked Ultra has multisampling, even when density is unchanged', () => {
+  for (const mode of Object.keys(GRAPHICS)) {
+    for (const ratio of [0.75, 1, 1.5, 2]) {
+      for (const tracking of [true, false]) {
+        const steps = qualitySteps(mode, ratio, tracking);
+        assert.equal(steps[0].samples, mode === 'ultra' && !tracking ? 4 : 0);
+        assert.ok(steps.slice(1).every(s => s.samples === 0));
+      }
+    }
+  }
+});
+
+test('Ultra sheds edge smoothing under sustained pressure, then recovers after healthy windows', () => {
+  const stage = Object.create(Stage3D.prototype);
+  stage.ft = { last: 0, acc: 0, n: 0, good: 0, need: 3, base: 1e9, lastUp: -1e9 };
+  stage.ladder = qualitySteps('ultra', 1);
+  stage.post = {};
+  stage.budget = { fps: 60 };
+  stage.setDpr = d => { stage.dpr = d; };
+  stage.setQuality(0);
+  let t = 100;
+  stage._pace(t);
+  const step = (count, dt) => { for (let i = 0; i < count; i++) stage._pace(t += dt); };
+  step(5, 45);
+  step(1, 3000); // suspended, reset the consecutive draw count
+  step(5, 45);
+  assert.equal(stage.post.samples, 4);
+  step(1, 45);
+  assert.equal(stage.post.samples, 0);
+  const q = stage.q;
+  assert.ok(q > 0);
+  step(89, 16);
+  assert.equal(stage.q, q);
+  step(1, 16);
+  assert.equal(stage.q, q - 1);
+  step((q - 1) * 90, 16);
+  assert.equal(stage.post.samples, 4);
+  stage.budget.fps = 30;
+  step(6, 45);
+  assert.equal(stage.post.samples, 4);
+});
+
+test('a sample count change disposes the old target even at a fixed resolution', () => {
+  const previous = globalThis.WebGL2RenderingContext;
+  class MockGL {}
+  globalThis.WebGL2RenderingContext = MockGL;
+  const gl = new MockGL();
+  const post = new Post({ getContext: () => gl });
+  try {
+    post.samples = 4;
+    post._alloc(390, 844);
+    const target = post.rtScene;
+    let disposed = 0;
+    target.addEventListener('dispose', () => disposed++);
+    post._alloc(390, 844);
+    assert.equal(target, post.rtScene);
+    assert.equal(target.samples, 4);
+    post.samples = 0;
+    post._alloc(390, 844);
+    assert.equal(disposed, 1);
+    assert.equal(post.rtScene.samples, 0);
+    assert.notEqual(target, post.rtScene);
+    post.samples = 4;
+    post._alloc(390, 844);
+    assert.equal(post.rtScene.samples, 4);
+  } finally {
+    post.dispose();
+    if (previous === undefined) delete globalThis.WebGL2RenderingContext;
+    else globalThis.WebGL2RenderingContext = previous;
+  }
+});

@@ -107,12 +107,14 @@ export class Post {
   _alloc(w, h) {
     const bloom = this.s.bloom > 0 ? (this.lite ? 2 : 3) : 0;
     const blur = this.s.dof > 0 && !this.lite;
-    if (w === this.w && h === this.h && this.lv?.length === bloom && !!this.dof === blur) return;
+    const gl = this.r.getContext();
+    const ms = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) ? (this.samples ?? 4) : 0;
+    // At density one the first step down can keep exactly the same size.
+    if (w === this.w && h === this.h && this.rtScene?.samples === ms &&
+        this.lv?.length === bloom && !!this.dof === blur) return;
     this.dispose(true);
     this.w = w; this.h = h;
     const hf = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-    const gl = this.r.getContext();
-    const ms = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) ? (this.samples ?? 4) : 0;
     this.rtScene = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: ms, depthBuffer: true });
     if (blur) this.rtScene.depthTexture = new THREE.DepthTexture(w, h);
     const sz = (d) => [Math.max(1, Math.round(w / d)), Math.max(1, Math.round(h / d))];

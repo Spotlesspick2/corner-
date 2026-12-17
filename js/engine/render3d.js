@@ -897,13 +897,21 @@ export class Stage3D {
 
   // frame pacing: compare the average frame interval with the best the display has shown
   // (60, 120, or 30 Hz in low-power mode) and trade resolution for frame rate
-  _pace() {
-    const now = performance.now(), F = this.ft;
+  _pace(now = performance.now()) {
+    const F = this.ft;
     // (very slow frames count too, or a phone drawing under 5 a second would never step down; a pause or a
     // hidden page does not)
-    if (F.last) { const dt = now - F.last; if (dt < 1000) { F.acc += Math.min(dt, 250); F.n++; } }
+    const dt = F.last ? now - F.last : 0;
+    if (dt > 0 && dt < 1000) { F.acc += Math.min(dt, 250); F.n++; }
+    // React sooner when Ultra is sustaining less than half the requested
+    // cadence. Require consecutive slow draws so a single load stall cannot
+    // trigger a change. Recovery still needs several full healthy windows.
+    const threshold = this.budget?.fps === 30 ? 2000 / 30 : 2000 / 60;
+    F.overload = this.post?.samples && dt > threshold && dt < 1000
+      ? (F.overload || 0) + 1 : 0;
     F.last = now;
-    if (F.n < 30) return;
+    if (F.n < 30 && F.overload < 6) return;
+    F.overload = 0;
     const avg = F.acc / F.n; F.acc = 0; F.n = 0;
     F.base = Math.max(7, Math.min(F.base, avg));
     // the frame time to hold: the best this display has shown, and never worse than about 55 frames a second
@@ -934,7 +942,10 @@ export class Stage3D {
     const L = this.ladder[q];
     this.setDpr(L.dpr);
     this.shEvery = this.low ? 1 : L.sh;
-    if (this.post) this.post.lite = L.lite;
+    if (this.post) {
+      this.post.lite = L.lite;
+      this.post.samples = L.samples ?? 0;
+    }
   }
   setDpr(d) {
     if (d === this.dpr) return;
