@@ -270,11 +270,18 @@ function lightBoot(trainer) {
   g.computeVertexNormals();
   return g;
 }
+const FOREARM_RADIUS = 5.21;
 // One coloured mesh per glove, built once per pair. The same local
 // axes and kit dimensions as the detailed hand, without meshing an SDF.
 function lightGlove(style) {
   const kit = GLOVE_MODELS[gloveModelOf(style)];
-  const [w, h, d] = kit.fist, [cw, cd] = kit.cuffR;
+  // Allow for the wider forearm near the opening and the flat edges
+  // between vertices, even when the wrist turns relative to the arm.
+  const sides = 14;
+  const radius = FOREARM_RADIUS * (style.build || 1) / Math.cos(Math.PI / sides);
+  const [w, h, d] = kit.fist;
+  const [cw, cd] = kit.cuffR.map(r => Math.max(r, 0.83 * radius));
+  const rim = Math.max(cw, 0.95 * radius);
   const leather = new THREE.Color(style.gloves), trim = new THREE.Color(kit.binding || '#eeeef1');
   const palm = kit.palm ? new THREE.Color(kit.palm) : leather.clone().multiplyScalar(0.55);
   const cuff = kit.cuffColor ? new THREE.Color(kit.cuffColor) : leather;
@@ -296,10 +303,10 @@ function lightGlove(style) {
     }
   }
   const end = kit.cuffEnd, band = kit.laceWrap || -4;
-  panels(14, [
+  panels(sides, [
     [end, 3, 3, 0, 0, cuff, 0.2],
-    [end, cw, cd, 0, 0, cuff, 0.7],
-    [end + 0.45, cw, cd, 0, 0, cuff, 1],
+    [end, rim, rim, 0, 0, cuff, 0.7],
+    [end + 0.45, rim, rim, 0, 0, cuff, 1],
     [band - 1.6, cw, cd, 0, 0, cuff, 0.88],
     [band - 1.45, cw + 0.1, cd + 0.1, 0, 0, trim, 1],
     [band, cw + 0.1, cd + 0.1, 0, 0, trim, 1],
@@ -613,7 +620,7 @@ export class Person3D {
       const el = J[s + 'El'];
       P[s + 'Elbow'].position.set(el[0], el[1], el[2]);
       P[s + 'Elbow'].scale.setScalar(4.24 * b);
-      setBone(P[s + 'Fore'], el, J[s + 'Hand'], 5.21 * b);
+      setBone(P[s + 'Fore'], el, J[s + 'Hand'], FOREARM_RADIUS * b);
       if (P[s + 'Sleeve']) setBone(P[s + 'Sleeve'], sh, lerp3(sh, el, 0.5), 6.4 * b);
       // legs
       const hp = J[s + 'Hip'], kn = J[s + 'Kn'], an = J[s + 'Ank'];

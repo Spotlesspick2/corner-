@@ -356,6 +356,9 @@ export class Track {
     const left = striking ? pose.lfa - base.lfa : 0;
     const right = striking ? pose.rfa - base.rfa : 0;
     if (root.stepU >= 0) {
+      // Only the scheduled stride loads the knees. A view-only follower
+      // offset shares the original hip and must keep its target height.
+      if (plan.dip) pose.hip[1] -= plan.dip * (4 * root.stepU * (1 - root.stepU)) ** 2;
       this._plantFeet(pose, t, root, mv, plan);
       pose.lfa += left;
       pose.rfa += right;
@@ -422,8 +425,15 @@ export class Track {
       first = dl <= dr ? 'lf' : 'rf';
     } else if (Math.abs(travel[1]) >= Math.abs(travel[0]) * 0.7) first = travel[1] >= 0 ? leadKey : rearKey;
     else first = travel[0] >= 0 ? 'lf' : 'rf';
-    const win = pivot ? { [first]: [0, 1], other: [0.12, 1] } : { [first]: [0, 0.62], other: [0.36, 1] };
-    this.lastPlan = { b0, b1, from, to, dRot, anchor, pivot, switching, first, win };
+    // Step and follow: put the first forefoot down before the second
+    // leaves. A quick stance exchange keeps its brief overlap.
+    const win = pivot ? { [first]: [0, 1], other: [0.12, 1] }
+      : switching ? { [first]: [0, 0.62], other: [0.36, 1] }
+      : { [first]: [0, 0.5], other: [0.5, 1] };
+    // Bend through the knees as a long stride opens the stance. At
+    // the widest point the rear ankle must still be within leg reach.
+    const dip = pivot || switching ? 0 : Math.min(3, Math.max(0, Math.hypot(...travel) - 16) * 0.1875);
+    this.lastPlan = { b0, b1, from, to, dRot, anchor, pivot, switching, first, win, dip };
     return this.lastPlan;
   }
 
@@ -434,7 +444,7 @@ export class Track {
     const u = root.stepU;
     const { b0, b1, from, to, dRot, anchor, pivot, first, win } = plan || this._stepPlan(mv);
     const radius = BONES.toeReach * BONES.ballFraction;
-    const lift = Math.min(4.5, (mv.lift ?? 7) * 0.6);
+    const lift = Math.min(6, (mv.lift ?? 7) * 0.84);
     for (const f of ['lf', 'rf']) {
       const w = win[f] || win.other;
       const uf = clamp01((u - w[0]) / (w[1] - w[0]));
@@ -458,9 +468,12 @@ export class Track {
       const pl = toL(root, pw);
       // Zero vertical velocity at takeoff and landing, including when
       // scrubbing across either edge of the stepping window.
-      const arc = uf > 0 && uf < 1 ? Math.sin(Math.PI * uf) ** 2 : 0;
-      const up = moved > 3 && !(pivot && f === first) ? arc * lift : 0;
-      const heel = anchor?.foot === f ? 1.25 * arc : 0;
+      // A broad arc keeps daylight under the sole for more of the
+      // stride. Small range corrections stay low. Lead with the heel
+      // at release and touch the ball down before settling the heel.
+      const arc = (4 * uf * (1 - uf)) ** 2;
+      const up = moved > 3 && !(pivot && f === first) ? arc * lift * Math.min(1, moved / 20) : 0;
+      const heel = anchor?.foot === f ? 1.25 * arc : up * (1.2 - 0.6 * uf) * (1 - arc);
       const cur = pose[f] || b0[f];
       const liftKey = f === 'lf' ? 'lLift' : 'rLift';
       if (pose[liftKey] && !plan?.switching) {

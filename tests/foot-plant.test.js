@@ -48,13 +48,13 @@ test('travelling steps lift the correct shoe first and settle without a vertical
   for (const [move, first] of [['step in', 'l'], ['step back', 'r'], ['step left', 'l'], ['step right', 'r']]) {
     const { track, time } = footwork(move);
     const next = first === 'l' ? 'r' : 'l';
-    for (const [u, moving, planted] of [[0.31, first, next], [0.68, next, first]]) {
+    for (const [u, moving, planted] of [[0.25, first, next], [0.75, next, first]]) {
       const j = jointsAt(track, time(u));
       assert.equal(j[planted + 'Toe'][1], 0.5);
       assert.ok(j[moving + 'Toe'][1] > 3);
       assert.equal(j[moving + 'Heel'][1], j[moving + 'Toe'][1]);
     }
-    for (const [side, start, end] of [[first, 0, 0.62], [next, 0.36, 1]]) {
+    for (const [side, start, end] of [[first, 0, 0.5], [next, 0.5, 1]]) {
       for (const u of [start + 0.001, end - 0.001]) {
         assert.ok(jointsAt(track, time(u))[side + 'Toe'][1] < 0.501);
       }
@@ -64,6 +64,43 @@ test('travelling steps lift the correct shoe first and settle without a vertical
     assert.ok(mirrored[next + 'Toe'][1] > 2.4);
     assert.equal(mirrored[first + 'Toe'][1], 0.4);
   }
+});
+
+test('step and follow keeps one forefoot down and lifts the heel through release and landing', () => {
+  for (const guard of ['high', 'philly', 'peekaboo', 'long', 'cuban']) {
+    for (const switched of [false, true]) for (const move of ['step in', 'step back', 'step left', 'step right']) {
+      const { track, time } = footwork(move, guard, switched);
+      const highest = { l: 0, r: 0 }, clear = { l: 0, r: 0 };
+      for (let i = 0; i <= 100; i++) {
+        const j = jointsAt(track, time(i / 100));
+        assert.equal(Math.min(j.lToe[1], j.rToe[1]), 0.5, move);
+        for (const side of ['l', 'r']) {
+          const gap = j[side + 'Toe'][1] - 0.5;
+          highest[side] = Math.max(highest[side], gap);
+          if (gap > 2) clear[side]++;
+          if (i % 50 === 12 || i % 50 === 38) {
+            if (gap > 0.5) assert.ok(j[side + 'Heel'][1] > j[side + 'Toe'][1] + 0.5);
+          }
+        }
+      }
+      for (const side of ['l', 'r']) {
+        assert.ok(highest[side] > 5 && highest[side] <= 6, move + ' ' + highest[side]);
+        assert.ok(clear[side] >= 30, move);
+      }
+    }
+  }
+});
+
+test('view-only following moves the feet without mutating the shared hip or pad height', () => {
+  const { coach } = createScene();
+  const { pose, root } = coach.poseAt(1);
+  const original = structuredClone(pose);
+  const view = { ...pose, lf: pose.lf.slice(), rf: pose.rf.slice() };
+  const to = { ...root, x: root.x + 32 };
+  coach._plantFeet(view, 1, { ...root, x: root.x + 8, stepU: 0.25 },
+    { from: root, to, dur: 0.4, t0: 0.9, lift: 5 });
+  assert.deepEqual(pose, original);
+  assert.ok(view.lLift > 0 || view.rLift > 0);
 });
 
 test('Performance sole clears the floor on a step and rolls onto its front during a pivot', () => {
@@ -200,6 +237,8 @@ test('stance switches pass through a compact guard and replay the same in revers
 test('footsteps match the landing windows and the planted pivot shoe only scuffs', () => {
   for (const move of ['step in', 'step back', 'pivot 90', 'switch step']) {
     const sc = createScene({ guard: 'high' });
+    // Isolate the boxer. The holder can now follow during the switch back.
+    sc.coach.onMove = null;
     scheduleRep(sc, [{ type: 'move', actor: 'me', move, step: 0 }], 1);
     for (const m of sc.me.roots.slice(1)) {
       const sounds = sc.sounds.filter(s => s.name === 'step' && s.t > m.t0 && s.t <= m.t0 + m.dur + 1e-6);

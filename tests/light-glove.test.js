@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { BONES } from '../js/engine/rig.js';
 import { createScene, jointsAt, scheduleRep } from '../js/engine/choreo.js';
 import { boneFrames, GLOVE_MODELS } from '../js/engine/human.js';
 import { Person3D, Stage3D } from '../js/engine/render3d.js';
@@ -56,3 +57,25 @@ function setup(guard, punch) {
   scheduleRep(sc, [{ type: 'hit', punch, step: 0 }], 1);
   return sc;
 }
+
+
+test('the rotating cuff opening clears the forearm for every kit and build', () => {
+  for (const [gloveModel, kit] of Object.entries(GLOVE_MODELS)) for (const build of [0.9, 1, 1.12]) {
+    const actor = new Person3D({ ...myStyle({ gloveModel }), build }, { lowPower: true });
+    const arm = actor.p.lFore.geometry.attributes.position;
+    const rim = actor.hands.l.group.children[0].geometry.attributes.position;
+    const u = 1 + kit.cuffEnd / BONES.foreArm;
+    const row = i => Math.hypot(arm.getX(i), arm.getZ(i));
+    let radius = 0;
+    for (let i = 1; i < arm.count; i++) {
+      const a = arm.getY(i - 1), b = arm.getY(i);
+      if (a < u && b >= u) radius = row(i - 1) + (row(i) - row(i - 1)) * (u - a) / (b - a);
+    }
+    assert.ok(radius > 0);
+    const sc = setup('high', '1');
+    const sample = sc.me.poseAt(0);
+    actor.update(jointsAt(sc.me, 0), sample.root, {}, sample.pose, 0, sample);
+    const edge = Math.hypot(rim.getX(14) + rim.getX(15), rim.getZ(14) + rim.getZ(15)) / 2;
+    assert.ok(edge > radius * actor.p.lFore.scale.x, gloveModel + ' ' + build);
+  }
+});
