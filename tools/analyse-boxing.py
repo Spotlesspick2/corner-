@@ -29,7 +29,14 @@ def analyse_trial(data):
         raise ValueError('insufficient baseline or missing peak')
     angular = [math.hypot(*row[:3]) for row in rows]
     gyro_peak = max(range(peak - 15, peak + 16), key=angular.__getitem__)
-    return [span(force, peak, base, p) for p in (0.1, 0.2, 0.5)] + [(gyro_peak - peak) * 10]
+    # Three-bin averages around contact, normalized to each trial's
+    # local angular peak. Keep the same exclusions as the force study.
+    if not angular[gyro_peak]:
+        raise ValueError('missing angular signal')
+    windows = [stats.mean(angular[k - 1:k + 2]) / angular[gyro_peak]
+               for k in range(peak - 12, peak + 13, 3)]
+    widths = [span(force, peak, base, p) for p in (0.1, 0.2, 0.5)]
+    return widths + [(gyro_peak - peak) * 10] + windows
 
 
 def summary(values):
@@ -53,7 +60,10 @@ def panels(path):
     print('Excluded trials', rejected)
     for punch, people in sorted(groups.items()):
         medians = [[stats.median(col) for col in zip(*trials)] for trials in people.values()]
-        print(punch, len(people), sum(map(len, people.values())), [summary(col) for col in zip(*medians)])
+        columns = list(zip(*medians))
+        print(punch, len(people), sum(map(len, people.values())), [summary(col) for col in columns[:4]])
+        print('Angular speed (% of local peak), -120 to +120 ms by 30 ms',
+              [round(100 * stats.median(col), 1) for col in columns[4:]])
 
 
 def bouts(path):

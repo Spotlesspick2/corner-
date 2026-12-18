@@ -38,16 +38,16 @@ function rotAbout(f, ang) {
 }
 const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
-// Both rigs turn from palm inward to palm down. Near a vertical guard,
-// the chest supplies the missing reference for the wrist angle.
-export function gloveBack(fY, side, forward, sgn, roll = 0.35) {
-  const med = orthN(V.mul(side, -sgn), fY);
-  let down = V.sub([0, -1, 0], V.mul(fY, -fY[1]));
-  const dl = V.len(down);
-  if (dl < 0.6) down = V.add(down, V.mul(orthN(V.mul(forward, -1), fY), (0.6 - dl) * 1.6));
-  down = orthN(down, fY);
-  const palm = V.norm(V.add(V.mul(med, Math.cos(roll)), V.mul(down, Math.sin(roll))));
-  return V.mul(palm, -1);
+// Carry the glove from a forward punch onto the current forearm by
+// the shortest rotation. Projecting "down" onto an upright wrist can
+// flip its sign as the hand crosses the elbow. This basis keeps the
+// thumb and back at right angles, even in a vertical guard.
+export function gloveBack(fY, side, forward, sgn, roll = 0.35, up = V.cross(forward, side)) {
+  const back = V.add(V.mul(side, sgn * Math.cos(roll)), V.mul(up, Math.sin(roll)));
+  const d = 1 + V.dot(forward, fY);
+  // An exercise can point straight backwards, with no unique turn.
+  if (d < 1e-5) return orthN(back, fY);
+  return V.sub(back, V.mul(V.add(forward, fY), V.dot(back, fY) / d));
 }
 
 // opt: {lRoll, rRoll (fist turn, radians: 0 = thumb up, PI/2 = palm down), look: world point}
@@ -83,7 +83,7 @@ export function boneFrames(J, opt = {}, bindTw) {
     const hinge = frYX(el, fY, F[s + 'Upper'].X);
     // Explicit hand axes take precedence for exercise poses.
     F[s + 'Hand'] = J[s + 'HandY'] ? frYZ(hd, J[s + 'HandY'], J[s + 'HandZ'])
-      : frYZ(hd, fY, gloveBack(fY, F.chest.X, F.chest.Z, sgn, opt[s + 'Roll']));
+      : frYZ(hd, fY, gloveBack(fY, F.chest.X, F.chest.Z, sgn, opt[s + 'Roll'], spineY));
     // forearm carries half the twist between the elbow hinge and the hand
     const hz2 = F[s + 'Hand'].Z;
     const phi = Math.atan2(V.dot(V.cross(hinge.Z, hz2), fY), V.dot(hinge.Z, hz2));

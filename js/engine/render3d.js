@@ -721,7 +721,7 @@ export class Person3D {
         else { fm.color.set('#ffffff'); if (fm.emissive) { fm.emissive.set('#000000'); fm.emissiveIntensity = 0; } h.body.material.color.set(this.style.mittColor || '#1d1d1f'); }
       } else if (this.style.gloves) {
         const axis = J[s + 'HandY'] || norm3(sub3(hand, J[s + 'El']));
-        const back = J[s + 'HandZ'] || gloveBack(axis, sideSh, fwdBody, s === 'l' ? 1 : -1, pose?.[s + 'Roll']);
+        const back = J[s + 'HandZ'] || gloveBack(axis, sideSh, fwdBody, s === 'l' ? 1 : -1, pose?.[s + 'Roll'], up);
         setBasis(h.group, back, axis);
         h.group.scale.x = mirror ? -1 : 1;
       } else {

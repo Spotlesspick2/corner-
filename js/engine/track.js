@@ -242,6 +242,10 @@ export class Track {
       // Straight punches turn over before impact. Hooks continue turning
       // through the catch. Keep the authored arc and exact landing key.
       if (group === 'roll' && a.tag === 'punch' && /^[12]/.test(a.meta?.punch)) return ease(Math.min(1, u / 0.86));
+      // As the elbow straightens, even a millimetre of extra reach
+      // produces a large change in its angle. Ease through that last
+      // part of a straight while retaining the exact contact time.
+      if (group === 'hand' && a.tag === 'punch' && /^[12]/.test(a.meta?.punch)) return punchCurve(u) + 0.8 * u ** 4 * (1 - u);
       return group === 'hand' ? punchCurve(u) : ease(u);
     }
     if (r < a.rise + a.hold) return 1;

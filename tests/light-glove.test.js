@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BONES } from '../js/engine/rig.js';
-import { createScene, jointsAt, scheduleRep } from '../js/engine/choreo.js';
+import { BONES, v } from '../js/engine/rig.js';
+import { createScene, jointsAt, mirrorPose, scheduleRep } from '../js/engine/choreo.js';
 import { boneFrames, GLOVE_MODELS } from '../js/engine/human.js';
 import { Person3D, Stage3D } from '../js/engine/render3d.js';
 import { myStyle } from '../data/coaches.js';
@@ -77,5 +77,49 @@ test('the rotating cuff opening clears the forearm for every kit and build', () 
     actor.update(jointsAt(sc.me, 0), sample.root, {}, sample.pose, 0, sample);
     const edge = Math.hypot(rim.getX(14) + rim.getX(15), rim.getZ(14) + rim.getZ(15)) / 2;
     assert.ok(edge > radius * actor.p.lFore.scale.x, gloveModel + ' ' + build);
+  }
+});
+
+// Trace of the relative rotation. A single marker would miss a spin
+// around the direction of the punch.
+function rotationDegrees(a, b) {
+  const trace = v.dot(a.X, b.X) + v.dot(a.Y, b.Y) + v.dot(a.Z, b.Z);
+  return 180 / Math.PI * Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2)));
+}
+
+test('gloves turn smoothly out of vertical guards and back in both stances', () => {
+  for (const guard of ['high', 'philly', 'long', 'peekaboo', 'cuban']) {
+    for (const switched of [false, true]) for (const digit of '123456') for (const suffix of ['', 'b']) {
+      const punch = digit + suffix, sc = createScene({ guard });
+      if (switched) {
+        sc.me.base = mirrorPose(sc.me.base);
+        sc.switched = true;
+      }
+      scheduleRep(sc, [{ type: 'hit', punch, step: 0 }], 1, { keepSwitched: true });
+      const a = sc.me.actions.find(a => a.tag === 'punch');
+      const key = a.strike[0] + 'Hand';
+      const at = ms => {
+        const t = a.t0 + a.rise + ms / 1000;
+        return boneFrames(jointsAt(sc.me, t), sc.me.poseAt(t).pose);
+      };
+      let prev = at(-180), peak = 0, offset;
+      for (let ms = -178; ms <= 280; ms += 2) {
+        const frame = at(ms);
+        for (const hand of ['lHand', 'rHand']) {
+          const degrees = rotationDegrees(prev[hand], frame[hand]);
+          assert.ok(degrees < 10, guard + ' ' + punch + ' ' + hand + ' ' + ms + ' ms, degrees ' + degrees);
+          if (hand === key && degrees > peak) { peak = degrees; offset = ms; }
+        }
+        prev = frame;
+      }
+      if (guard === 'high' && !suffix) {
+        const back = at(0)[key].Z[1];
+        if (digit <= '2') {
+          assert.ok(back > 0.9);
+          assert.ok(offset >= -50 && offset <= -16, punch + ' turnover ' + offset);
+        } else if (digit <= '4') assert.ok(Math.abs(back) < 0.35);
+        else assert.ok(back < -0.75);
+      }
+    }
   }
 });
