@@ -168,6 +168,7 @@ export class Track {
   moveRoot(t0, dur, to, opts = {}) {
     const from = this.rootAt(t0);
     const r = { t0, dur, from, to: { ...from, ...to }, lift: opts.lift ?? 7, pivot: opts.pivot || null, quiet: !!opts.quiet };
+    if (opts.corner) r.corner = opts.corner;
     this.roots.push(r);
     this.roots.sort((a, b) => a.t0 - b.t0);
     if (this.onMove && !r.quiet && dur > 0) this.onMove(r, this._stepPlan(r));
@@ -186,6 +187,18 @@ export class Track {
 
   rootAt(t, cur = this._moveAt(t)) {
     const u = cur.dur > 0 ? Math.min(1, Math.max(0, (t - cur.t0) / cur.dur)) : 1;
+    // Overlap the two weight transfers without stopping the hips at
+    // the corner. Keep both endpoints and the scheduled arrival time.
+    if (cur.corner && u < 1) {
+      const back = ease(u / 0.64), across = ease((u - 0.19) / 0.81);
+      const [x, z] = cur.corner;
+      return {
+        x: lerp(cur.from.x, x, back) + (cur.to.x - x) * across,
+        z: lerp(cur.from.z, z, back) + (cur.to.z - z) * across,
+        rot: lerp(cur.from.rot, cur.to.rot, across),
+        stepU: u, lift: cur.lift,
+      };
+    }
     const e = ease(u);
     return {
       x: lerp(cur.from.x, cur.to.x, e),
@@ -451,28 +464,30 @@ export class Track {
         }
       }
     }
-    const pivot = !switching && (!!anchor || (Math.abs(dRot) > 0.25 && Math.hypot(travel[0], travel[1]) < 45));
-    // which foot leads the step
-    const leadKey = (b0.lf[2] >= b0.rf[2]) ? 'lf' : 'rf';
+    // An angled exit can turn as far as a short pivot. Only keep a
+    // boot down when the ball of that foot really stays in place.
+    const pivot = !switching && !!anchor;
+    const leadKey = b0.lf[2] >= b0.rf[2] ? 'lf' : 'rf';
     const rearKey = leadKey === 'lf' ? 'rf' : 'lf';
     let first;
-    if (anchor) first = anchor.foot;
-    else if (pivot) {
-      // turn on the planted foot (the one that ends up where it started)
-      const dl = Math.hypot(...toW(from, b0.lf).map((x, i) => x - toW(to, b1.lf)[i]));
-      const dr = Math.hypot(...toW(from, b0.rf).map((x, i) => x - toW(to, b1.rf)[i]));
-      first = dl <= dr ? 'lf' : 'rf';
-    } else if (Math.abs(travel[1]) >= Math.abs(travel[0]) * 0.7) first = travel[1] >= 0 ? leadKey : rearKey;
+    if (mv.corner) first = rearKey;
+    else if (pivot) first = anchor.foot;
+    else if (Math.abs(travel[1]) >= Math.abs(travel[0])) first = travel[1] >= 0 ? leadKey : rearKey;
     else first = travel[0] >= 0 ? 'lf' : 'rf';
     // Step and follow: put the first forefoot down before the second
     // leaves. A quick stance exchange keeps its brief overlap.
-    const win = pivot ? { [first]: [0, 1], other: [0.12, 1] }
+    // Exiting towards the lead side leaves the rear boot behind.
+    // Gather it after the lead foot lands, rather than crossing the
+    // feet by moving the rear boot directly to its final position.
+    const gather = mv.corner && (travel[0] > 0) === (leadKey === 'lf') ? [0.68, 1] : null;
+    const win = gather ? { [first]: [0, 0.26], other: [0.26, gather[0]] }
+      : pivot ? { [first]: [0, 1], other: [0.12, 1] }
       : switching ? { [first]: [0, 0.62], other: [0.36, 1] }
       : { [first]: [0, 0.5], other: [0.5, 1] };
     // Bend through the knees as a long stride opens the stance. At
     // the widest point the rear ankle must still be within leg reach.
     const dip = pivot || switching ? 0 : Math.min(3, Math.max(0, Math.hypot(...travel) - 16) * 0.1875);
-    this.lastPlan = { b0, b1, from, to, dRot, anchor, pivot, switching, first, win, dip };
+    this.lastPlan = { b0, b1, from, to, dRot, anchor, pivot, switching, first, win, dip, gather };
     return this.lastPlan;
   }
 
@@ -481,17 +496,33 @@ export class Track {
   _plantFeet(pose, t, root, mv = this._moveAt(t), plan = null) {
     if (!(mv.dur > 0)) return;
     const u = root.stepU;
-    const { b0, b1, from, to, dRot, anchor, pivot, first, win } = plan || this._stepPlan(mv);
+    const { b0, b1, from, to, dRot, anchor, pivot, first, win, gather } = plan || this._stepPlan(mv);
     const radius = BONES.toeReach * BONES.ballFraction;
     const lift = Math.min(6, (mv.lift ?? 7) * 0.84);
     for (const f of ['lf', 'rf']) {
-      const w = win[f] || win.other;
+      const follow = gather && f === first && u >= gather[0];
+      const w = follow ? gather : win[f] || win.other;
       const uf = clamp01((u - w[0]) / (w[1] - w[0]));
       const e = ease(uf);
       const p0 = toW(from, b0[f]), p1 = toW(to, b1[f]);
+      let heading = angW(b1, f, to);
+      if (gather && f === first) {
+        // Set the rear shoe down behind its old position. It keeps
+        // its heading until the final short recovery step.
+        const back = follow ? p0 : p1;
+        back[0] = p0[0] + (mv.corner[0] - from.x) * 0.7;
+        back[1] = p0[1] + (mv.corner[1] - from.z) * 0.7;
+        if (!follow) heading = angW(b0, f, from);
+      }
       const moved = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
       const pw = [lerp(p0[0], p1[0], e), lerp(p0[1], p1[1], e)];
-      const facing = lerp(angW(b0, f, from), angW(b1, f, to), e);
+      const facing = lerp(angW(b0, f, from), heading, e);
+      if (mv.corner && !gather && f === first) {
+        // On a rear-side exit the opening step also clears the lane.
+        const back = e * (1 - e);
+        pw[0] += (mv.corner[0] - from.x) * back;
+        pw[1] += (mv.corner[1] - from.z) * back;
+      }
       if (anchor?.foot === f) {
         // Sweep the heel around the ball rather than cutting through the arc.
         pw[0] = lerp(anchor.a[0], anchor.b[0], e) - Math.sin(facing) * radius;

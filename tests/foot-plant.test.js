@@ -297,3 +297,52 @@ test('foot and switch feints lift the lead shoe and leave the rear foot in place
     assert.deepEqual(jointsAt(sc.me, a.t1)[front], start[front]);
   }
 });
+
+test('angled exits step off with the near foot and never skate the supporting shoe', () => {
+  for (const guard of guards) for (const switched of [false, true]) {
+    for (const move of ['step off left', 'step off right', 'roll out left', 'roll out right', 'step around', 'l-step', 'l-step right']) {
+      const { track, time } = footwork(move, guard, switched);
+      const first = move.startsWith('l-step') ? (switched ? 'l' : 'r') : move.endsWith('right') ? 'r' : 'l';
+      const label = [guard, move, switched].join(' ');
+      let prev = jointsAt(track, time(0));
+      const lifted = new Set();
+      for (let i = 1; i <= 100; i++) {
+        const j = jointsAt(track, time(i / 100));
+        assert.equal(Math.min(j.lToe[1], j.rToe[1]), 0.5, label);
+        for (const side of ['l', 'r']) {
+          if (j[side + 'Toe'][1] > 1) lifted.add(side);
+          if (j[side + 'Toe'][1] !== 0.5 || prev[side + 'Toe'][1] !== 0.5) continue;
+          const a = forefoot(prev, side), b = forefoot(j, side);
+          const slide = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          assert.ok(slide < 0.01, label + ' slide ' + slide);
+        }
+        prev = j;
+      }
+      assert.deepEqual([...lifted], [first, first === 'l' ? 'r' : 'l'], label);
+    }
+  }
+});
+
+test('the L-step retreats before turning and sounds each landing in order', () => {
+  for (const move of ['l-step', 'l-step right']) {
+    const sc = createScene({ guard: 'philly', myRoot: { x: 0, z: 0, rot: 0 } });
+    sc.coach.onMove = null;
+    scheduleRep(sc, [{ type: 'move', actor: 'me', move, step: 0 }], 1);
+    const { t0, dur } = sc.me.roots[1];
+    assert.deepEqual(sc.floor[0].corner, [0, -24]);
+    const back = sc.me.rootAt(t0 + 0.19 * dur);
+    assert.ok(back.z < -4 && back.x === 0 && back.rot === 0);
+    const sounds = sc.sounds.filter(s => s.name === 'step');
+    const sides = move === 'l-step' ? ['r', 'l', 'r'] : ['r', 'l'];
+    assert.equal(sounds.length, sides.length);
+    for (const [i, s] of sounds.entries()) {
+      assert.ok(!s.pivot && (!i || s.t > sounds[i - 1].t));
+      assert.ok(jointsAt(sc.me, s.t - 0.05)[sides[i] + 'Toe'][1] > 1);
+      assert.ok(jointsAt(sc.me, s.t)[sides[i] + 'Toe'][1] < 0.501);
+    }
+    const t = t0 + dur * 0.62;
+    const sample = jointsAt(sc.me, t);
+    jointsAt(sc.me, t0 + dur + 1);
+    assert.deepEqual(jointsAt(sc.me, t), sample);
+  }
+});

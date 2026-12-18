@@ -161,7 +161,9 @@ export function drawFloorArrows(ctx, cam, sc, t) {
       drawPolyArrow(ctx, pts.filter(Boolean), '#4fd1ff', 10 * (pts[0] ? pts[0].s : 1));
     } else {
       const pts = [];
-      for (let i = 0; i <= 8; i++) pts.push(cam.project(v.lerp(a, b, i / 8)));
+      const mid = f.corner ? [f.corner[0], 1, f.corner[1]] : v.lerp(a, b, 0.5);
+      for (let i = 0; i <= 4; i++) pts.push(cam.project(v.lerp(a, mid, i / 4)));
+      for (let i = 1; i <= 4; i++) pts.push(cam.project(v.lerp(mid, b, i / 4)));
       drawPolyArrow(ctx, pts.filter(Boolean), '#4fd1ff', 12 * (pts[0] ? pts[0].s : 1));
     }
     ctx.globalAlpha = 1;

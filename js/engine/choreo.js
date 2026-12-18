@@ -99,9 +99,10 @@ function stepSounds(sc, r, plan, vol) {
   // boot lands. On a switch both boots travel even if the hips stay put.
   if (plan.pivot) sc.sounds.push({ t: at(0.5), name: 'step', level: lv, pivot: true });
   else sc.sounds.push({ t: at(plan.win[plan.first][1]), name: 'step', level: lv });
-  if (plan.pivot || plan.switching || d > 12) {
+  if (plan.pivot || plan.switching || d > 12 || turn > 0.15) {
     sc.sounds.push({ t: at(plan.win.other[1]), name: 'step', level: lv * 0.7 });
   }
+  if (plan.gather) sc.sounds.push({ t: at(plan.gather[1]), name: 'step', level: lv * 0.5 });
 }
 
 function addCall(sc, t0, t1, text, kind) { sc.calls.push({ t0, t1, text, kind }); }
@@ -142,6 +143,7 @@ function coachHome(sc, myRoot, range) {
 function myMoveTarget(sc, move, root, t) {
   const f = fwdOf(root.rot), l = leftOf(root.rot);
   const r = { ...root };
+  let corner = null;
   const shift = (df, dl) => { r.x += f[0] * df + l[0] * dl; r.z += f[1] * df + l[1] * dl; };
   const pivotAbout = (pt, d) => {
     const c = Math.cos(d), s = Math.sin(d);
@@ -159,8 +161,16 @@ function myMoveTarget(sc, move, root, t) {
     case 'step right': shift(0, -26); break;
     case 'step off left': shift(22, 28); r.rot += 0.6; break;
     case 'step off right': shift(22, -28); r.rot -= 0.6; break;
-    case 'l-step': shift(-24, 34); r.rot += 0.45; break;
-    case 'l-step right': shift(-24, -34); r.rot -= 0.45; break;
+    case 'l-step': case 'l-step right': {
+      // Retreat before moving across. Use the same corner for the
+      // floor arrow, the path of the hips and the first rear step.
+      shift(-24, 0);
+      corner = [r.x, r.z];
+      const sign = move === 'l-step' ? 1 : -1;
+      shift(0, sign * 34);
+      r.rot += sign * 0.45;
+      break;
+    }
     case 'step around': shift(12, 26); r.rot += 0.75; break;
     case 'pivot left': case 'pivot right': case 'pivot 90': case 'pivot 90 right': case 'check pivot': {
       const J = jointsAt(sc.me, t);
@@ -186,7 +196,7 @@ function myMoveTarget(sc, move, root, t) {
     case 'roll out right': shift(4, -30); r.rot += 0.28; break;
     default: break;
   }
-  return r;
+  return { to: r, corner };
 }
 
 const MOVE_DUR = {
@@ -396,8 +406,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const dur = MOVE_DUR[b.move] || 0.4;
         // a check hook lands in the middle of the pivot: the turn starts just before the hook
         const mv0 = tLand - (/pivot/.test(b.move) && isHook(b.punch) ? 0.16 : 0.18);
-        const to = myMoveTarget(sc, b.move, me.rootAt(mv0), mv0);
-        if (!ghost) me.moveRoot(mv0, dur, to, { lift: 5 });
+        const { to, corner } = myMoveTarget(sc, b.move, me.rootAt(mv0), mv0);
+        if (!ghost) me.moveRoot(mv0, dur, to, { lift: 5, corner });
         // like a real pad man he turns and squares up to my new angle a beat later, he does not wait
         // for me to walk back in front of him
         if (!ghost && !(next && next.type === 'move' && next.actor === 'me')) {
@@ -595,8 +605,8 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           const start = Math.max(tImpact - 0.26, moveEnd(me));
           const end = tImpact - 0.26 + MOVE_DUR[d];
           const dur = Math.max(0.2, end - start);
-          const to = myMoveTarget(sc, d, me.rootAt(start), start);
-          me.moveRoot(start, dur, to);
+          const { to, corner } = myMoveTarget(sc, d, me.rootAt(start), start);
+          me.moveRoot(start, dur, to, { corner });
           if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: start, b: start + dur, t0: tImpact - 0.3, t1: tImpact + 0.8, label: 'FEET' });
           // he turns and re-sets on my new angle a beat after I land (a person reacts, he doesn't wait for me
           // to walk back in front of him), unless his next punch is already coming
@@ -618,7 +628,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
             // the roll carries the feet: knees bend under the punch, the feet come out to his side as I rise,
             // and the coach turns to find me on the new angle (unless the next punch is already coming)
             const mv0 = tImpact - 0.12, dur = 0.46;
-            me.moveRoot(mv0, dur, myMoveTarget(sc, d, me.rootAt(mv0), mv0), { lift: 4 });
+            me.moveRoot(mv0, dur, myMoveTarget(sc, d, me.rootAt(mv0), mv0).to, { lift: 4 });
             if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: mv0, b: mv0 + dur, t0: mv0, t1: mv0 + dur + 0.5, label: 'FEET' });
             const chainedNext = next && (next.type === 'incoming' || next.type === 'sim') && next.step === b.step;
             if (!chainedNext && !(next && next.type === 'move' && next.actor === 'me')) followEnd = coachFollow(sc, mv0 + dur + 0.14, 0.42);
@@ -729,14 +739,15 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         sc.switched = !sc.switched;
         me.setBase(t + dur / 2, myGuardPose(sc));
       }
-      const to = myMoveTarget(sc, b.move, me.rootAt(t), t);
-      if (!ghost) me.moveRoot(t, dur, to);
+      const from = me.rootAt(t);
+      const { to, corner } = myMoveTarget(sc, b.move, from, t);
+      if (!ghost) me.moveRoot(t, dur, to, { corner });
       sc.lastMove = { i, t0: t, dur };
       sc.marks.push({ i, t: t + dur * 0.8, kind: 'move', move: b.move, step: b.step, t0: t, switched: !!sc.switched });
       if (!b.withPunch && !labelsOff) addCall(sc, t - 0.05, t + dur + 0.25, moveCall(b.move), 'move');
       if (!b.withPunch) say(sc, t - 0.1, moveCall(b.move).toLowerCase(), 'call');
       if (arrows) sc.arrows.push({ kind: 'feet', actor: 'me', a: t, b: t + dur, t0: t - 0.05, t1: t + dur + 0.6, label: 'FEET' });
-      sc.floor.push({ move: b.move, t0: t - 0.25, t1: t + dur + 0.2, from: me.rootAt(t), to });
+      sc.floor.push({ move: b.move, t0: t - 0.25, t1: t + dur + 0.2, from, to, corner });
       // does the coach follow me?
       const incoming = next?.type === 'incoming' || next?.type === 'sim';
       const suppress = (incoming && (next.short || next.lunge))
