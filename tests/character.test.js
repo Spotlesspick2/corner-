@@ -104,6 +104,47 @@ test('the lace-up glove keeps cuff relief within its pre-shading triangle budget
   assert.ok(checkMesh(glove) <= 48622);
 });
 
+test('all finished gloves keep smooth unit normals and mirrored striking surfaces', () => {
+  for (const model of ['pro', 'comp', 'pillow', 'slim']) {
+    const left = gloveData('#1f4fbf', 'l', model);
+    const right = gloveData('#1f4fbf', 'r', model);
+    // Painted lettering changes refinement away from the striking face.
+    // Compare the actual envelope, independent of triangle order.
+    const bounds = (g, sign) => {
+      assert.ok(checkMesh(g) < 52000);
+      const out = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < g.pos.length; i += 3) {
+        const len = Math.hypot(g.nrm[i], g.nrm[i + 1], g.nrm[i + 2]);
+        assert.ok(Math.abs(len - 1) < 1e-5);
+        out[0] = Math.max(out[0], g.pos[i + 1]);
+        out[1] = Math.max(out[1], sign * g.pos[i]);
+        out[2] = Math.max(out[2], -sign * g.pos[i]);
+      }
+      return out;
+    };
+    const a = bounds(left, 1), b = bounds(right, -1);
+    assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 0.01), model);
+  }
+});
+
+test('the mitt protector stands clear of the torso within the original shirt budget', () => {
+  // Removing the mitts also changes the body shape. Measure clearance
+  // against this coach's own torso at the centre of the pad.
+  const coach = buildHumanData(COACHES.eli.style);
+  assert.ok(checkMesh(coach.top) <= 14510);
+  const centre = ({ pos }) => {
+    const depths = [];
+    for (let i = 0; i < pos.length; i += 3) {
+      const h = pos[i + 1] - coach.bind.J.hip[1];
+      if (Math.abs(pos[i]) < 6 && h > 18 && h < 28 && pos[i + 2] > 0) depths.push(pos[i + 2]);
+    }
+    assert.ok(depths.length > 50);
+    return Math.max(...depths);
+  };
+  const clearance = centre(coach.top) - centre(coach.body);
+  assert.ok(clearance > 3 && clearance < 5);
+});
+
 test('detailed boot soles meet the mat or follow the stepping foot within a millimetre', () => {
   const data = buildHumanData(myStyle());
   const beats = [

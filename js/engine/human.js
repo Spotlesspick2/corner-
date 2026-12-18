@@ -6,7 +6,7 @@
 // beards. Kit (vests, satin shorts, boots, gloves, mitts, headguards, caps) is built the same way.
 import * as THREE from '../../vendor/three.min.js';
 import { ik2, BONES, mittFacing } from './rig.js';
-import { buildMH } from './mhchar.js';
+import { buildMH, vertexNormals } from './mhchar.js';
 import { baseReady } from './mhbase.js';
 import { GLOVE_MODELS } from '../../data/gloves.js';
 import { emblemD, wordD } from './emblem.js';
@@ -1234,7 +1234,27 @@ export function gloveData(color, side, model = 'comp') {
   // Local shading alone should never trigger another subdivision.
   for (let i = 0; i < gm.pos.length; i += 3) {
     const y = gm.pos[i + 1];
-    if (y >= yNeck) continue;
+    if (y >= yNeck) {
+      // Leather gathers where it is pulled into the wrist and thumb
+      // seams. Taper both fans to zero before the striking surface.
+      const x = gm.pos[i], z = gm.pos[i + 2];
+      const a = Math.atan2(z - fz, x), h = y - yNeck;
+      const wrinkle = Math.sin(19 * a + 0.61 * h + 1.9 * Math.sin(5 * a - h * 0.3));
+      const wrist = sstep(0, 0.65, h) * sstep(6 + 1.4 * Math.cos(7 * a), 0.8, h);
+      const d = fT(x, y, z) - 0.35;
+      const b = Math.atan2(y - fy + 1.4, z - pz - 2.7);
+      const fan = Math.sin(13 * b - 0.55 * d + 1.35 * Math.sin(3 * b + d * 0.5));
+      const pull = sstep(-0.35, 0.42, d) * sstep(4.8, 0.5, d) * sstep(1, 3, x);
+      const welting = line(d, 0.105, 0.13) * sstep(0, 0.6, h);
+      const fold = (wrist * wrinkle + pull * fan) * sstep(top - 0.85, top - 2.2, y);
+      const lift = Math.max(-0.17, Math.min(0.12, 0.095 * fold - 0.055 * fold * fold));
+      const relief = (1 + 0.31 * Math.min(0, fold) + 0.11 * Math.max(0, fold)) * (1 - 0.77 * welting);
+      for (let k = i; k < i + 3; k++) {
+        gm.pos[k] += gm.nrm[k] * lift;
+        gm.col[k] *= relief;
+      }
+      continue;
+    }
     const dE = y - (cE + G.tilt * (gm.pos[i + 2] - cz0));
     const lip = line(dE - 0.78, 0.18), channel = line(dE - 1.2, 0.22);
     let relief = 1 + 0.16 * lip - 0.45 * channel;
@@ -1245,6 +1265,17 @@ export function gloveData(color, side, model = 'comp') {
     gm.col[i] *= relief;
     gm.col[i + 1] *= relief;
     gm.col[i + 2] *= relief;
+  }
+  // Blend the folds into the smooth field normals, avoiding faceted
+  // reflections where the lettering has finer triangles than the palm.
+  const folded = vertexNormals(gm.pos, gm.idx, gm.pos.length / 3);
+  for (let i = 0; i < folded.length; i += 3) {
+    const y = gm.pos[i + 1];
+    if (y <= yNeck || y >= top - 0.8) continue;
+    const w = 0.76 * sstep(yNeck, yNeck + 0.8, y) * sstep(top - 0.8, top - 2, y);
+    for (let k = i; k < i + 3; k++) gm.nrm[k] += w * (folded[k] - gm.nrm[k]);
+    const length = Math.hypot(gm.nrm[i], gm.nrm[i + 1], gm.nrm[i + 2]);
+    for (let k = i; k < i + 3; k++) gm.nrm[k] /= length;
   }
   const m = { pos: gm.pos, nrm: gm.nrm, idx: gm.idx, col: gm.col };
   applyAO(m.col, bakeAO(m.pos, m.nrm, () => f, [0.25, 0.6, 1.1, 1.8], 0.9, 0.4), false);
@@ -1282,7 +1313,7 @@ export function mittData(color) {
   const nearPipe = (x, y, z) => warpZ(x, y, z) > T - 0.6 && Math.abs(ellD(x, y, A + 0.2, Bv + 0.2)) < 1.1;
   m = refine(m, f, nearPipe);
 
-  const black = lin(color), gold = lin('#c9a45c'), white = lin('#e9e3d7');
+  const oxblood = lin('#82262a'), black = lin(color), gold = lin('#c9a45c'), white = lin('#e9e3d7');
   const faceOf = (p) => {
     const zw = warpZ(p[0], p[1], p[2]);
     return zw > T + 1.0 && ellD(p[0], p[1], A + 0.2, Bv + 0.2) < 0;
@@ -1309,6 +1340,12 @@ export function mittData(color) {
       if (rim > 0) return mix3(black, scl3(gold, 0.95 + (n1 - 0.5) * 0.1), rim);
     }
     let c = scl3(black, 1 + (n1 - 0.5) * 0.12);
+    // A double welt around the mitt and a padded oxblood side wall.
+    const welt = sstep(1.66, 1.27, Math.abs(zw));
+    const seam = sstep(0.38, 0.08, Math.abs(Math.abs(zw) - 1.65));
+    const side = sstep(0.5, 1.4, e);
+    c = mix3(c, oxblood, side * welt * 0.83);
+    c = mix3(c, gold, side * seam * 0.85);
     if (zw < -T && Math.abs(x) < 1.0 && y > -6 && y < 5) c = scl3(c, 0.6); // centre seam on the back
     return c;
   });
@@ -1464,6 +1501,31 @@ function bandPatch(sh, band, color) {
       stripe += 1.0 - smoothstep(0.16, 0.16 + fw, abs(lane - 2.39));
       diffuseColor.rgb = mix(diffuseColor.rgb, bandColor, min(1.0,stripe) * smoothstep(12.8, 15.4, x));
       diffuseColor.rgb = mix(diffuseColor.rgb, belt, elastic);
+    }` : band.shield ? `
+    {
+      // Follow the shirt in bind space so the straps stay attached on
+      // a turn. The panel and its stitching use the same draw as the tee.
+      float x = abs(vBandP.x), h = vBandP.y - ${band.shield.toFixed(3)};
+      float scoop = 37.0 + 0.048*x*x - h;
+      float side = 18.3 - x - 5.3*smoothstep(30.0,44.0,h);
+      float strap = min(3.1-abs(x-12.7),h-38.0);
+      float bib = min(min(side, scoop), min(h - 6.8, vBandP.z - 1.6));
+      float join = max(0.0, 1.0-abs(bib-strap)/3.6);
+      float edge = max(strap,bib) + 0.9*join*join;
+      float aa = max(0.055,0.78*fwidth(edge));
+      panel = smoothstep(-aa,aa,edge);
+      float channel = x - 10.0 - 0.009*(h-21.0)*(h-21.0);
+      float piping = 1.0-smoothstep(0.21,0.21+aa,abs(edge-1.05));
+      float stitch = (1.0-smoothstep(0.06,0.06+aa,abs(edge-1.65)))
+                   * mix(0.5,step(0.45,fract((x+h+vBandP.z)*0.79)),1.0-smoothstep(0.09,0.32,aa));
+      vec3 pad = mix(vec3(0.21,0.018,0.027),vec3(0.037,0.041,0.055),smoothstep(-0.5,0.5,channel));
+      pad = mix(pad,vec3(0.145,0.016,0.02),smoothstep(38.0,42.0,h));
+      pad *= 0.78 + 0.22*smoothstep(0.1,1.2,abs(h-20.0+0.021*x*x));
+      pad *= 0.38+0.62*smoothstep(0.0,1.3,min(abs(channel),edge));
+      float mark = abs(abs(h-29.0-x*0.51)-1.17);
+      float badge = (1.0-smoothstep(0.32,0.32+aa,mark))*(1.0-smoothstep(5.6,5.6+aa,x));
+      pad = mix(pad,vec3(0.92,0.63,0.27),max(badge,0.66*piping+0.35*stitch));
+      diffuseColor.rgb = mix(diffuseColor.rgb,pad,panel);
     }` : band.club ? `
     {
       // Embroidered double chevron, aligned with the trunk patch.
@@ -1485,8 +1547,10 @@ function bandPatch(sh, band, color) {
       float ts = 1.0 - smoothstep(0.04, 0.04 + bw * 1.5, abs(vBand - ${st}));
       ts *= step(0.5, fract(dot(vBandP, vec3(1.7, 2.3, 1.9))));
       diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * ts), bandColor, tb);
+      ${band.shield ? 'float panel;' : ''}
       ${stripes}`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      ${band.shield ? 'roughnessFactor = mix(roughnessFactor, 0.46, panel);' : ''}
       roughnessFactor = mix(roughnessFactor, 0.8, 1.0 - smoothstep(${w} - bw, ${w} + bw, vBand));`);
 }
 // Material.clone() drops onBeforeCompile: copy the shader hooks across so a tinted copy keeps its relief
@@ -1660,6 +1724,15 @@ export function physMat(kind, opts = {}) {
           normal = bumpN( - vViewPosition, normal, hh, faceDirection );
         }`);
     }
+    if (kind === 'leather' || kind === 'mittFace') {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          // Grain fixed to the leather, filtered away at training distance.
+          vec3 grainP = vRest * 7.2;
+          float resolved = 1.0 - smoothstep(0.39, 1.28, length(fwidth(grainP)));
+          diffuseColor.rgb *= 1.0 + 0.36 * (vnoise(grainP) - 0.5) * resolved;
+        }`);
+    }
     if (kind === 'mittFace') {
       // Recessed sweet spot and a dashed seam. Keep the face light
       // enough for the live amber/red cue and the number overlay.
@@ -1668,12 +1741,15 @@ export function physMat(kind, opts = {}) {
         float r = length(q);
         float aa = max(fwidth(r), 0.05);
         float circle = 1.0 - smoothstep(0.18, 0.18 + aa, abs(r - 3.65));
-        float border = abs(length(q / vec2(6.54,9.04)) - 1.0);
+        float oval = length(q / vec2(6.54,9.04));
+        float border = abs(oval - 1.0);
+        float inset = smoothstep(0.84,0.89,oval) - smoothstep(0.98,1.02,oval);
+        diffuseColor.rgb *= mix(vec3(1.0),vec3(0.28,0.066,0.09),inset);
         float rim = smoothstep(0.945, 0.98, length(q / vec2(7.3,9.9)));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * vec3(0.58,0.37,0.105), rim);
         float dashed = (1.0 - smoothstep(0.015,0.04,border)) * step(0.0,sin(atan(q.y,q.x)*54.0));
         diffuseColor.rgb *= 1.0 - 0.65 * circle - 0.45 * dashed;
-        diffuseColor.rgb *= mix(vec3(0.52,0.37,0.18),vec3(1.0),smoothstep(2.68-aa,2.68+aa,r));`);
+        diffuseColor.rgb *= mix(vec3(0.37,0.20,0.105),vec3(1.0),smoothstep(2.68-aa,2.68+aa,r));`);
     }
     if (kind === 'hair' || kind === 'hairc') {
       sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -1738,7 +1814,7 @@ function mats(low) {
     mouth: Object.assign(physMat('mouth', { rough: 0.45, coat: 0.12, coatRough: 0.35 }), { envMapIntensity: 0.06, specularIntensity: 0.25 }), // shut in by the lips: little sky reaches it
     hair: physMat('hair', { rough: 0.78, sheen: 0.3, sheenRough: 0.45, sheenColor: '#999999', bump: 0.2, freq: 4.0, stretch: [1, 0.25, 1], fine: 0.03, fineFreq: 16, specAA: 0.2, polygonOffset: true }),
     hairCurly: physMat('hairc', { rough: 0.85, sheen: 0.25, sheenRough: 0.5, sheenColor: '#999999', bump: 0.3, freq: 5.5, fine: 0.05, fineFreq: 14, specAA: 0.25, polygonOffset: true }),
-    leather: physMat('leather', { rough: 0.47, coat: 0.12, coatRough: 0.39, bump: 0.023, freq: 2.2, fine: 0.052, fineFreq: 6, rvar: 0.3, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
+    leather: physMat('leather', { rough: 0.47, coat: 0.12, coatRough: 0.39, bump: 0.082, freq: 2.2, fine: 0.17, fineFreq: 5.8, rvar: 0.3, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
     hg: physMat('hg', { rough: 0.52, coat: 0.16, coatRough: 0.4, bump: 0.02, freq: 9 }), // padded leather, not a plastic shell
   };
   return MATS[k];
@@ -1974,7 +2050,7 @@ export class Human {
     const banded = (m, mat, band, hex) => (m.band ? withBand(mat, hex, band) : mat);
     // boxing trunks are satin; a coach's joggers and training shorts are matte cotton
     if (data.shorts) this.parts.shorts = skinned(data.shorts, banded(data.shorts, tint(style.longPants || style.trainers ? M.cloth : M.satin, style.shorts || '#222', 0.55), { w: 0.82, stitch: 1.14, waist: data.shorts.waist }, trimHex));
-    if (data.top) this.parts.top = skinned(data.top, banded(data.top, tint(M.cloth, style.top || '#333', 0.4), { w: 0.81, stitch: 1.04, club: true }, trimHex));
+    if (data.top) this.parts.top = skinned(data.top, banded(data.top, tint(M.cloth, style.top || '#333', 0.4), { w: 0.81, stitch: 1.04, club: true, shield: style.mitts && style.sleeves && !this.low ? data.bind.J.hip[1] : 0 }, trimHex));
     if (data.boots) this.parts.boots = skinned(data.boots, M.boot);
     // hair: its sheen takes the hair's own colour, so dark hair does not go grey under the lights
     if (data.hairSk) this.parts.hair = skinned(data.hairSk, tint(style.hairStyle === 'curly' ? M.hairCurly : M.hair, style.hair || '#222', 0.9));

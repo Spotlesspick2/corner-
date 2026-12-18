@@ -625,11 +625,64 @@ function drawMuralLines(g, W, H, color) {
   // thin rule and wordmark
   g.fillStyle = color; g.fillRect(W * 0.12, H * 0.86, W * 0.3, H * 0.004);
 }
-function muralTex() {
-  return cached('mural', () => {
+// Hand-drawn club history behind the pads. Bake the frames, trophy
+// reflections and shelf shadows into the existing wall texture once.
+function clubArchive(g) {
+  g.save();
+  const rect = (color, x, y, w, h) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
+  const brass = (x, w) => {
+    const metal = g.createLinearGradient(x, 0, x + w, 0);
+    for (const [t, c] of [[0,'#7c4328'],[0.23,'#f7be69'],[0.4,'#fff6cb'],[0.52,'#bc773f'],[0.8,'#ffd67d'],[1,'#855232']]) metal.addColorStop(t, c);
+    return metal;
+  };
+  // Screen-printed bills. All lettering and glove silhouettes are local.
+  g.textAlign = 'center';
+  for (const [x, ink, title, number] of [[285,'#9e2431','OPEN','01'],[495,'#243455','FINALS','02'],[705,'#792b23','CLUB','03']]) {
+    g.save(); g.translate(x, 222);
+    rect('#090d16aa', -93, -119, 198, 264);
+    rect('#121521', -96, -132, 192, 264);
+    rect('#ebe0c2', -89, -125, 178, 250);
+    rect(ink, -82, -118, 164, 207);
+    g.font = '900 39px ' + FONT_COND; g.fillStyle = '#fff1d4';
+    g.fillText(title, 0, -76, 146);
+    rect('#ffdaa0', -72, -65, 144, 3);
+    g.font = '900 112px ' + FONT_COND; g.fillStyle = '#ffffff38'; g.fillText(number, 0, 48);
+    for (const sign of [-1,1]) {
+      g.save(); g.translate(35*sign, 13 - 9*sign); g.rotate(0.38*sign);
+      rect('#151728', -22, 16, 44, 40);
+      g.fillStyle = '#151728'; g.beginPath();
+      g.ellipse(0,0,29,36,0,0,Math.PI*2); g.ellipse(-21*sign,10,13,21,0,0,Math.PI*2); g.fill();
+      rect('#fae7c5', -22, 37, 44, 7);
+      g.restore();
+    }
+    g.font = '900 21px ' + FONT_COND; g.fillStyle = '#191b25'; g.fillText('CORNER  /  '+number, 0, 114, 157);
+    g.restore();
+  }
+  // Three different cup sizes with loop handles, fluted stems and plinths.
+  rect('#090e19ae', 1585, 363, 422, 30);
+  rect('#151823', 1575, 350, 435, 19);
+  rect('#c49a64', 1575, 350, 435, 4);
+  for (const [x, scale] of [[1650,0.74],[1793,1.03],[1936,0.83]]) {
+    g.save(); g.translate(x, 350); g.scale(scale, scale);
+    const gold = brass(-49, 98);
+    g.strokeStyle = gold; g.lineWidth = 7;
+    for (const sign of [-1,1]) {
+      g.beginPath(); g.moveTo(sign*41,-152); g.bezierCurveTo(sign*93,-174,sign*55,-96,sign*22,-103); g.stroke();
+    }
+    rect(brass(-11,22), -11, -94, 22, 59);
+    g.fillStyle = gold; g.beginPath(); g.moveTo(-45,-167);
+    g.bezierCurveTo(-42,-56,42,-56,45,-167); g.fill();
+    rect(gold,-50,-174,100,10); rect(gold,-30,-40,60,9);
+    rect('#0c111d',-46,-31,92,31); rect('#dec092',-29,-24,58,16);
+    g.restore();
+  }
+  g.restore();
+}
+function muralTex(low) {
+  return cached(low ? 'mural' : 'muralClub', () => {
     const W = 2048, H = 640, rand = rng(101);
     const [c, g] = cvs(W, H);
-    g.fillStyle = '#252933'; g.fillRect(0, 0, W, H);
+    g.fillStyle = low ? '#252933' : '#626779'; g.fillRect(0, 0, W, H);
     for (const x of [270, 1024, 1778]) {
       const wash = g.createRadialGradient(x, 40, 0, x, 155, 445);
       wash.addColorStop(0, '#ffda978a'); wash.addColorStop(0.46, '#ffdeb337'); wash.addColorStop(1, '#11172200');
@@ -645,12 +698,19 @@ function muralTex() {
     blotches(g, W, H, rand, 60, 'rgba(80,80,86,A)', 0.06, 40, 200);
     speckle(g, W, H, rand, 40000, 0.1, 0.05, 1.3);
     drawMuralLines(g, W, H, '#c2a066');
+    if (!low) clubArchive(g);
     g.fillStyle = '#c2a066'; g.font = `700 ${Math.round(H * 0.05)}px ${FONT_COND}`; g.textAlign = 'left';
     g.fillText('C  O  R  N  E  R     B  O  X  I  N  G', W * 0.12, H * 0.93);
     return toTex(c);
   });
 }
-function muralRM() { return goldMaskTex((g, W, H, col) => { drawMuralLines(g, W, H, col); g.fillStyle = col; g.font = `700 ${Math.round(H * 0.05)}px ${FONT_COND}`; g.fillText('C  O  R  N  E  R     B  O  X  I  N  G', W * 0.12, H * 0.93); }, 'muralRM', 2048, 640); }
+function muralRM(low) { return goldMaskTex((g, W, H, col) => {
+    drawMuralLines(g, W, H, col);
+    if (!low) {
+      g.fillStyle = 'rgb(0,235,0)';
+      for (const x of [285, 495, 705]) g.fillRect(x - 96, 90, 192, 264);
+    }
+    g.fillStyle = col; g.font = `700 ${Math.round(H * 0.05)}px ${FONT_COND}`; g.fillText('C  O  R  N  E  R     B  O  X  I  N  G', W * 0.12, H * 0.93); }, low ? 'muralRM' : 'muralClubRM', 2048, 640); }
 function vBannerTex() {
   return cached('vbanner', () => {
     const W = 256, H = 768, rand = rng(111);
@@ -1459,7 +1519,7 @@ export function buildPadRoom(scene, low, opts = {}) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, HZ * 2), std(low, { map: ft, rough: 0.38, envI: 0.8 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = !low; grp.add(floor);
   // walls
-  const mural = new THREE.Mesh(geo('plane'), std(low, { map: muralTex(), rm: muralRM(), rough: 1, metal: 1, envI: 1.4 }));
+  const mural = new THREE.Mesh(geo('plane'), std(low, { map: muralTex(low), rm: muralRM(low), rough: 1, metal: 1, envI: 1.4 }));
   mural.scale.set(HX * 2, WALL_H, 1); mural.position.set(0, FLOOR + WALL_H / 2, -HZ); grp.add(mural);
   const charcoal = std(low, { color: '#2b2c2f', rough: 0.9 });
   const back = new THREE.Mesh(geo('plane'), basic({ map: clubWall(true, low), color: '#c1c5ce' })); back.scale.set(HX * 2, WALL_H, 1); back.position.set(0, FLOOR + WALL_H / 2, HZ); back.rotation.y = Math.PI; grp.add(back);

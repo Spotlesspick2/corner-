@@ -243,7 +243,7 @@ function quadsToTris(quads, pos) {
   return idx;
 }
 
-function vertexNormals(pos, idx, nV) {
+export function vertexNormals(pos, idx, nV) {
   const n = new Float32Array(nV * 3);
   for (let i = 0; i < idx.length; i += 3) {
     const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
@@ -969,6 +969,15 @@ export function buildMH(style, ctx) {
     // a t-shirt is cut loose: it drapes off the chest over the stomach and the sleeves stand off the arm
     const sh = shell(body, g, { off: (p, gv) => (sleeves ? 0.75 + 0.9 * sstep(TJ.hip[1] + 34, TJ.hip[1] + 14, p[1]) + 1.4 * sstep(TJ.hip[1] + 16, TJ.hip[1] + 8, p[1]) + 0.5 * arm0(p) : 0.32) + 0.15 * sstep(1.5, 0, gv), smooth: sleeves ? 14 : 10, minOff: 0.22, hem: 0.5, edgeDist: (q) => q[1] > TJ.hip[1] + 12 });
     fold(sh, (x, y, z, edge) => {
+      // Contoured body protector on the existing shirt mesh. Leave
+      // the neck, sleeves, waist hem and underlying skin in place.
+      if (style.mitts && sleeves) {
+        const h = y - TJ.hip[1];
+        const mask = sstep(1, 6, z) * sstep(21, 15, x) * sstep(0, 2, edge)
+          * sstep(5, 9, h) * sstep(41, 36, h - 0.045 * x * x);
+        const channel = bell(x, 10 + 0.009 * (h - 21) ** 2, 1.45);
+        return mask * (2.4 + 0.6 * bell(h, 23, 9) - 1.1 * channel);
+      }
       const up = y - TJ.hip[1] - 13;
       const crease = Math.sin(up * 1.55 + x * 0.55 + 0.9 * Math.sin(0.57 * x) + 0.3 * z);
       return (0.24 + 0.22 * crease) * bell(up, 6, 6) * sstep(0, 2.4, edge) * sstep(25, 14, x);
