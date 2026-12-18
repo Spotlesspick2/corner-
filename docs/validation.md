@@ -24,6 +24,17 @@ For runtime edits, change `js/core/version.js` before running `node tools/precac
 
 ## Latest verified runtime
 
+**corner-g98 at 1b6f434c** on `codex/corner-mobile`. Development only.
+
+* **fdd1e415** passed 223 Node tests. Each of the four glove styles shares one mesh between the two hands. Thumb, knuckle and hand-back axes agree with the detailed rig for six punches and three guards, sampled in both views.
+* **1b6f434c** passed 226 Node tests. A separate audit checked the actual detailed boot mesh in 4,920 poses. The new step test covers four directions, five guards, both stances and 101 samples per movement. It checks ground contact, takeoff, heel roll, height and time clear of the mat. A separate check covers follower offsets. The footstep test isolates the boxer from the coach's earlier landing sound. A new cuff check covers every kit and three arm widths.
+* All 19,335 virtual pad contacts passed the extended sweep. Maximum gap increased from 9.92 cm or less in g96 to 10.17 cm or less in g98. The minimum approach cosine stayed above 0.726. The limits remain 11 cm and 0.7. See the [contact and clearance measurements](graphics-motion-research.md).
+* Both builds passed the offline Chromium suite with 76 layout checks, 3D replay, camera settling, sparring, padwork and tracked rig selection. Syntax checks passed and the service worker and optional manifest reproduced identically. All 1,766 synthetic tracking frames produced the same combined hash. One concurrent run timed out on the demonstration link while two software renderers were recording. The repeat passed with the same 10-second limit after rendering finished.
+* The untracked Performance jab at 390 × 844 and pixel ratio 0.75 used 145 draws and 27,318 triangles in both builds, down from 151 draws and 27,934 triangles in g96. The 60-interval software medians were 23.5 ms in g96, 26 ms in g97 and 24.0 ms in g98. These figures do not establish a phone frame rate.
+* Staged renders compare the boxer, holder and ring to g58, and the step, retreat, step-cross and lightweight gloves to g96. Next check the footwork at full speed with a coach, the fit of different gloves against the face and sustained frame times on older phones. Stance switches intentionally allow a short flight phase. Quick sparring exchanges and contact with other parts of the body still need review.
+
+## Stepping punches and pad range
+
 **corner-g96 at 36f8cdc5** on `codex/corner-mobile`. Development only.
 
 * **521a78f9** passed 214 Node tests. In both stances and five guards the stationary punch tests keep both forefoot markers within 0.01 cm. Travelling crosses and hooks retain their shoe turn, including at the step boundaries. The boot mesh check covers eight actions. Counter and check-hook tests verify the correct hand, turn direction and recovery.
