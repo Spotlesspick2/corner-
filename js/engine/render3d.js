@@ -291,6 +291,41 @@ function garment(rows, sides = 14) {
   return g;
 }
 
+// Add the two small chest chevrons to the shirt's own draw. They sit
+// on the shallow taper between the two pectoral rings of the lathe.
+function chestMark(g, color) {
+  const { position, color: colors, uv } = g.attributes;
+  const xyz = [...position.array], rgb = [...colors.array], tex = [...uv.array], ix = [...g.index.array];
+  for (const base of [0.605, 0.668]) {
+    const start = xyz.length / 3;
+    for (const point of [-1, 0, 1]) {
+      const a = 0.43 + point * 0.156;
+      for (const edge of [0, 0.02]) {
+        const y = base + Math.abs(point) * 0.047 + edge;
+        const r = 0.987 + (y - 0.59) * 0.125;
+        xyz.push(r * Math.sin(a), y, r * Math.cos(a));
+        rgb.push(color.r, color.g, color.b);
+        tex.push(0, 0);
+      }
+    }
+    for (const i of [start, start + 2]) ix.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(tex, 2));
+  g.setIndex(ix);
+}
+
+// The lightweight Lambert fabric has no environment reflections.
+// Lift very dark fabric in linear space to keep folds readable under
+// ACES. Preserve the selected colour outside the near-black range.
+function fabricLight(c) {
+  const lift = Math.max(0, 0.017 - 0.46 * Math.max(c.r, c.g, c.b));
+  c.r += lift * 0.82;
+  c.g += lift * 0.94;
+  c.b += lift;
+}
+
 function lightKit(style, skin, shirt, shorts, trim) {
   const top = style.bare ? skin : shirt;
   const edge = style.bare || !style.trim ? top : trim;
@@ -301,30 +336,56 @@ function lightKit(style, skin, shirt, shorts, trim) {
     [0.5, 1.008, skin, 0.78], [0.01, 1.01, skin, 0.58],
   ], 22);
   // Drop the front of the collar towards the sternum.
-  const attr = chest.attributes.position;
+  const { position: attr, color } = chest.attributes;
+  const sleeve = style.tee || style.sleeves;
   for (let i = 0; i < attr.count; i++) {
-    const front = Math.max(0, attr.getZ(i));
-    if (attr.getY(i) > 0.98) attr.setY(i, attr.getY(i) - front ** 2 * 0.3);
+    const x = attr.getX(i), y = attr.getY(i), z = attr.getZ(i);
+    if (y > 0.98 && z > 0) attr.setY(i, y - z * z * (sleeve ? 0.17 : 0.3));
+    if (!style.bare && !sleeve && y < 0.6 && Math.abs(x) > 3 * Math.abs(z)) {
+      color.setXYZ(i, edge.r, edge.g, edge.b);
+    }
   }
+  if (style.trim && !style.bare) chestMark(chest, trim);
   chest.computeVertexNormals();
   // Deltoid and elbow are part of the upper arm so the shoulder follows
   // the punch and there is no stationary ball sitting on the arm.
-  const delt = style.tee || style.sleeves ? shirt : skin;
-  const arm = style.sleeves ? shirt : skin;
-  const sleeve = style.tee && !style.sleeves;
+  // The detailed kit treats sleeves as a short-sleeve gym shirt.
+  const delt = sleeve ? shirt : skin;
   const upper = garment([
     [0.01, -0.205, delt], [0.62, -0.17, delt], [0.97, -0.09, delt],
     [1.15, 0.035, delt], [1.13, 0.17, delt], [1.04, 0.32, delt],
     ...(sleeve ? [[1.11, 0.45, delt], [1.12, 0.46, trim], [1.12, 0.5, trim], [0.98, 0.505, skin, 0.65]] : []),
-    [0.99, 0.53, arm], [0.85, 0.77, arm], [0.72, 0.94, arm],
-    [0.71, 1, arm], [0.61, 1.075, arm], [0.36, 1.13, arm], [0.01, 1.15, arm],
+    [0.99, 0.53, skin], [0.85, 0.77, skin], [0.72, 0.94, skin],
+    [0.71, 1, skin], [0.61, 1.075, skin], [0.36, 1.13, skin], [0.01, 1.15, skin],
   ], 16);
-  const hem = style.longPants || !style.trim ? shorts : trim;
-  const shortLeg = garment([
+  const hem = !style.trim ? shorts : trim;
+  const shortLeg = style.longPants ? null : garment([
     [1, 0, shorts], [1.05, 0.43, shorts, 0.85], [1.045, 0.86, shorts],
     [1.04, 0.93, shorts], [1.04, 0.94, hem], [1.04, 1, hem], [0.82, 1, shorts, 0.22],
   ]);
-  return { chest, upper, shortLeg };
+  if (shortLeg) {
+    // Fold from the waist down to the hem. The geometry is shared
+    // between legs and stays fixed in the thigh's local frame.
+    const { position: p, color: c } = shortLeg.attributes;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i), x = p.getX(i), z = p.getZ(i);
+      const fold = Math.cos(5 * Math.atan2(x, z) + 0.45 * y);
+      const r = 1 + 0.05 * y * fold;
+      p.setXYZ(i, x * r, y + 0.012 * y * fold, z * r);
+      if (y <= 0.93) {
+        const k = 1 + 0.33 * y * fold;
+        c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+      }
+    }
+    shortLeg.computeVertexNormals();
+  }
+  const band = style.trim && !style.longPants ? trim : shorts;
+  const waistband = garment([
+    [0.01, 0, shorts], [1, 0, shorts], [1.005, 0.12, band],
+    [1, 0.24, shorts], [1, 0.76, shorts], [1.005, 0.88, band],
+    [1, 1, shorts], [0.01, 1, shorts, 0.6],
+  ], 16);
+  return { chest, upper, shortLeg, waistband };
 }
 
 const FOREARM_RADIUS = 5.21;
@@ -401,7 +462,11 @@ function geo(name) {
   if (GEO[name]) return GEO[name];
   let g;
   switch (name) {
-    case 'foreArm': g = lathe([[0.001, 0], [0.79, 0.02], [1, 0.22], [0.95, 0.43], [0.72, 0.85], [0.6, 0.98], [0.001, 1]]); break;
+    case 'foreArm': g = lathe([[0.001, -0.075], [0.73, -0.015], [0.87, 0.082], [1, 0.22], [0.95, 0.43], [0.72, 0.85], [0.6, 0.98], [0.001, 1]]); break;
+    // Tracksuit legs taper across the knee and gather over the
+    // trainer. Skip the separate trunks shell on this kit.
+    case 'trouser': g = lathe([[0.01, -0.1], [1.09, -0.04], [1.16, 0.18], [1.08, 0.54], [0.95, 0.72], [0.98, 0.78], [0.9, 0.86], [0.85, 1], [0.72, 1.08], [0.4, 1.14], [0.01, 1.16]]); break;
+    case 'trouserCalf': g = lathe([[0.01, -0.07], [1, -0.02], [1.13, 0.1], [1.24, 0.24], [1.08, 0.51], [0.91, 0.79], [0.98, 0.87], [0.83, 0.92], [0.8, 1.02], [0.01, 1.03]]); break;
     // Round off the knee on the thigh itself. The calf overlaps the
     // lower cap even in a deep squat.
     case 'thigh': g = lathe([[0.01, 0], [0.96, 0.04], [1, 0.22], [0.93, 0.46], [0.76, 0.72], [0.65, 0.9], [0.595, 1], [0.51, 1.055], [0.29, 1.098], [0.01, 1.112]]); break;
@@ -480,6 +545,10 @@ export class Person3D {
     const top = mat(topCol, { rough: 0.85, lambert: lam });
     const trim = mat(style.trim || '#ccc', { rough: 0.7, lambert: lam });
     const shorts = mat(style.shorts || '#222', { rough: 0.6, lambert: lam });
+    if (lam) {
+      fabricLight(top.color);
+      fabricLight(shorts.color);
+    }
     const shoe = mat(style.shoes || '#eee', { rough: 0.5, lambert: lam });
     shoe.vertexColors = true;
     const boot = style.trainers ? 'trainer' : 'boot';
@@ -498,20 +567,22 @@ export class Person3D {
     const kit = lightKit(style, skin.color, top.color, shorts.color, trim.color);
     const cloth = mat('#ffffff', { rough: 0.77, lambert: lam });
     cloth.vertexColors = true;
+    const thigh = style.longPants ? 'trouser' : 'thigh';
+    const shin = style.longPants ? 'trouserCalf' : 'shin';
+    const leg = style.longPants ? shorts : skin;
     this.p = {
       chest: add(kit.chest, cloth),
       abdomen: add('abdomen', style.bare ? skin : top),
       pelvis: add('abdomen', shorts),
-      waistband: add('cyl', style.trim && !style.longPants ? trim : shorts, false),
+      waistband: add(kit.waistband, cloth, false),
       neck: add('neck', skin),
       lUp: add(kit.upper, cloth), rUp: add(kit.upper, cloth),
-      lFore: add('foreArm', style.sleeves ? top : skin), rFore: add('foreArm', style.sleeves ? top : skin),
-      lThigh: add('thigh', style.longPants ? shorts : skin), rThigh: add('thigh', style.longPants ? shorts : skin),
-      lShortLeg: add(kit.shortLeg, cloth), rShortLeg: add(kit.shortLeg, cloth),
-      lShin: add('shin', style.longPants ? shorts : skin), rShin: add('shin', style.longPants ? shorts : skin),
+      lFore: add('foreArm', skin), rFore: add('foreArm', skin),
+      lThigh: add(thigh, leg), rThigh: add(thigh, leg),
+      lShortLeg: kit.shortLeg && add(kit.shortLeg, cloth), rShortLeg: kit.shortLeg && add(kit.shortLeg, cloth),
+      lShin: add(shin, leg), rShin: add(shin, leg),
       lShoe: add(boot, shoe), rShoe: add(boot, shoe),
     };
-    if (style.trim && !style.bare) { this.p.stripeL = add('box', trim, false); this.p.stripeR = add('box', trim, false); }
     // head
     const head = new THREE.Group();
     g.add(head);
@@ -635,16 +706,7 @@ export class Person3D {
     const abTop = lerp3(J.hip, J.neck, 0.5);
     placeEllipsoidBone(P.abdomen, add3(J.hip, mul3(up, 4)), abTop, lerpDir(sideHip, sideSh, 0.5), 17.25 * b, 12.0 * b);
     placeEllipsoidBone(P.pelvis, add3(J.hip, mul3(up, -9)), add3(J.hip, mul3(up, 8)), sideHip, 18.5 * b, 13 * b);
-    placeEllipsoidBone(P.waistband, add3(J.hip, mul3(up, 6)), add3(J.hip, mul3(up, 9)), sideHip, 16.4 * b, 11.55 * b);
-    if (P.stripeL) {
-      const fb = cross3(sideHip, up);
-      for (const [m, s] of [[P.stripeL, 1], [P.stripeR, -1]]) {
-        const p = add3(add3(J.hip, mul3(sideHip, 15.6 * b * s)), mul3(up, -6));
-        m.position.set(p[0], p[1], p[2]);
-        setBasis(m, fb, up);
-        m.scale.set(1.2, 16, 4);
-      }
-    }
+    placeEllipsoidBone(P.waistband, add3(J.hip, mul3(up, 4.5)), add3(J.hip, mul3(up, 10)), sideHip, 16.8 * b, 11.95 * b);
     // neck & head
     setBone(P.neck, add3(J.neck, mul3(up, -3)), add3(J.neck, mul3(norm3(sub3(J.head, J.neck)), 9)), 5.2 * b, 5.6 * b);
     // Reduce the forward neck lean so the eyes stay level over the guard.
@@ -692,7 +754,7 @@ export class Person3D {
       // legs
       const hp = J[s + 'Hip'], kn = J[s + 'Kn'], an = J[s + 'Ank'];
       setBone(P[s + 'Thigh'], hp, kn, 8.2 * b);
-      setBone(P[s + 'ShortLeg'], add3(hp, [0, 4, 0]), lerp3(hp, kn, 0.55), 8.9 * b);
+      if (P[s + 'ShortLeg']) setBone(P[s + 'ShortLeg'], add3(hp, [0, 4, 0]), lerp3(hp, kn, 0.55), 8.9 * b);
       setBone(P[s + 'Shin'], kn, an, 6.2 * b);
       // shoe
       const heel = J[s + 'Heel'], toe = J[s + 'Toe'];

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Person3D, Stage3D } from '../js/engine/render3d.js';
 import { createScene, scheduleRep, jointsAt } from '../js/engine/choreo.js';
-import { myStyle, ATHLETE_STYLE } from '../data/coaches.js';
+import { myStyle, COACHES, ATHLETE_STYLE } from '../data/coaches.js';
 import { Vector3 } from '../vendor/three.min.js';
 
 test('Performance clothing keeps custom colours and continuous shoulder and knee profiles', () => {
@@ -11,8 +11,12 @@ test('Performance clothing keeps custom colours and continuous shoulder and knee
     const actor = new Person3D({ ...myStyle(options), ...variant }, { lowPower: true });
     const { lUp, rUp, lThigh, lShortLeg, rShortLeg, chest } = actor.p;
     assert.equal(lUp.geometry, rUp.geometry);
-    assert.equal(lShortLeg.geometry, rShortLeg.geometry);
-    for (const part of [chest, lUp, lShortLeg]) {
+    if (variant.longPants) {
+      assert.equal(lShortLeg, null);
+      assert.equal(rShortLeg, null);
+      assert.equal(lThigh.material, actor.mats.shorts);
+    } else assert.equal(lShortLeg.geometry, rShortLeg.geometry);
+    for (const part of [chest, lUp, actor.p.waistband, lShortLeg].filter(Boolean)) {
       const { position, color } = part.geometry.attributes;
       assert.equal(position.count, color.count);
       assert.ok(color.array.every(Number.isFinite));
@@ -53,6 +57,31 @@ test('Performance follows the opposing head continuously and mirrors the shirt a
     previous = face[0];
     for (const [k, v] of face.entries()) {
       assert.ok(mirror[k].distanceTo(new Vector3(-v.x, v.y, v.z)) < 1e-5);
+    }
+  }
+});
+
+test('lightweight shirt trim, hems and tracksuits stay inside the shared kit geometry', () => {
+  const options = { lowPower: true };
+  const coach = new Person3D({ ...COACHES.eli.style, mitts: false }, options);
+  const player = new Person3D(myStyle(), options);
+  const bare = new Person3D({ ...myStyle(), bare: true }, options);
+  assert.equal(coach.p.lFore.material, coach.mats.skin);
+  assert.equal(coach.p.lThigh.geometry, coach.p.rThigh.geometry);
+  assert.notEqual(coach.p.lShin.geometry, player.p.lShin.geometry);
+  assert.equal(player.p.chest.geometry.index.count - bare.p.chest.geometry.index.count, 24);
+  assert.equal(coach.p.chest.material, coach.p.waistband.material);
+  assert.equal(coach.p.chest.material.map, null);
+  assert.equal(coach.p.stripeL, undefined);
+  for (const actor of [coach, player, bare]) {
+    for (const part of Object.values(actor.p)) {
+      if (!part) continue;
+      const g = part.geometry, rows = g.attributes.position.count;
+      for (const a of Object.values(g.attributes)) {
+        assert.equal(a.count, rows);
+        assert.ok(a.array.every(Number.isFinite));
+      }
+      if (g.index) assert.ok(g.index.array.every(x => x < rows));
     }
   }
 });
