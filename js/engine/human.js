@@ -1530,6 +1530,22 @@ function withNearFade(base) {
 export function mouthUniforms() {
   return { uLid: { value: 0 }, uSweat: { value: 0.54 }, uBlink: { value: 0 }, uFocus: { value: 0 }, uExhale: { value: 0 }, uJaw: { value: 0 }, uRound: { value: 0 }, uSpread: { value: 0 }, uTuck: { value: 0 }, uSeal: { value: 0 }, uTip: { value: 0 } };
 }
+// a speech shape: { jaw, round, spread, tuck, seal, tip } each 0..1 (missing = 0). Lips and jaw are fast
+// but not instant (about 25-40 ms to get most of the way), opening a touch quicker than closing.
+export function easeSpeech(U, o, dt = 1 / 60) {
+  if (!U) return;
+  const go = (u, v, tauUp, tauDown) => {
+    v = Math.max(0, Math.min(1, v || 0));
+    const tau = v > u.value ? tauUp : tauDown;
+    u.value += (v - u.value) * (1 - Math.exp(-dt / tau));
+  };
+  go(U.uJaw, o.jaw, 0.03, 0.045);
+  go(U.uRound, o.round, 0.04, 0.05);
+  go(U.uSpread, o.spread, 0.04, 0.05);
+  go(U.uTuck, o.tuck, 0.025, 0.04);
+  go(U.uSeal, o.seal, 0.02, 0.035);
+  go(U.uTip, o.tip, 0.025, 0.035);
+}
 // the same mouth movement for the shadow pass, so a moving jaw casts its own shadow
 export function mouthDepthMat(U, kind) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
@@ -2018,23 +2034,7 @@ if (!data.eye.mh) {
   setVisible(v) { this.group.visible = v; }
   // mouth open 0..1 while talking (eased, so it moves like a jaw rather than flickering)
   setMouth(v) { this.setMouthShape({ jaw: v }); }
-  // a speech shape: { jaw, round, spread, tuck, seal, tip } each 0..1 (missing = 0). Lips and jaw are fast
-  // but not instant (about 25-40 ms to get most of the way), opening a touch quicker than closing.
-  setMouthShape(o, dt = 1 / 60) {
-    const U = this.mouthU;
-    if (!U) return;
-    const go = (u, v, tauUp, tauDown) => {
-      v = Math.max(0, Math.min(1, v || 0));
-      const tau = v > u.value ? tauUp : tauDown;
-      u.value += (v - u.value) * (1 - Math.exp(-dt / tau));
-    };
-    go(U.uJaw, o.jaw, 0.03, 0.045);
-    go(U.uRound, o.round, 0.04, 0.05);
-    go(U.uSpread, o.spread, 0.04, 0.05);
-    go(U.uTuck, o.tuck, 0.025, 0.04);
-    go(U.uSeal, o.seal, 0.02, 0.035);
-    go(U.uTip, o.tip, 0.025, 0.035);
-  }
+  setMouthShape(o, dt) { easeSpeech(this.mouthU, o, dt); }
   setOpacity(a) {
     if (this._opacity === a) return;
     this._opacity = a;

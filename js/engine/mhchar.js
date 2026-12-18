@@ -683,6 +683,50 @@ export function buildMH(style, ctx) {
     LM.noseBot = nb0 < 1e8 && nb0 > LM.lipTop + 0.6 ? nb0 : LM.lipTop + 1.5;
     if (tt) { tt.lm = [LM.mouthW, LM.lipTop, LM.noseBot, LM.lipBot].map((x) => +(+x).toFixed(2)); tt.ho = HO; }
   }
+  // The lip-volume morph can stop below the upper lip. Use the same
+  // fitted mouth opening for the skin, beard and speech controls.
+  const seamY = lipSeam();
+  function lipSeam() {
+    // the lip line: down the middle of the face, the dip in the profile between the upper lip and the lower lip
+    const band = new Map();
+    const B = 0.15;
+    for (let v = 0; v < nV; v++) {
+      if (headW[v] < 0.6) continue;
+      const q = hl(P3v(v));
+      if (Math.abs(q[0]) > 0.35 || q[1] > LM.noseBot + 0.5 || q[1] < LM.noseBot - 5) continue;
+      const k = Math.round(q[1] / B);
+      band.set(k, Math.max(band.get(k) ?? -1e9, q[2]));
+    }
+    const ks = [...band.keys()].sort((x, y) => y - x);
+    let slit = LM.lipTop - 0.8;
+    if (ks.length > 8) {
+      let pk = 0;
+      // the upper lip's most forward point, just under the nose (a full lower lip can stand further forward
+      // than the upper lip, so the search stops well above it)
+      pk = -1;
+      for (let i = 0; i < ks.length; i++) if (ks[i] * B < LM.noseBot - 0.1 && ks[i] * B > LM.noseBot - 1.0 && (pk < 0 || band.get(ks[i]) > band.get(ks[pk]))) pk = i;
+      if (pk < 0) pk = 0;
+      for (let i = pk + 1; i < ks.length - 1; i++) {
+        if (ks[i] * B < ks[pk] * B - 2.5) break;
+        if (band.get(ks[i]) <= band.get(ks[i - 1]) && band.get(ks[i]) < band.get(ks[i + 1])) { slit = ks[i] * B; break; }
+      }
+    }
+    // refine: the lips meet just under the deepest point of the upper lip's curl, in the middle (on full lips
+    // the profile's notch is narrower than the bands above)
+    {
+      let best = null;
+      for (let v = 0; v < nV; v++) {
+        if (headW[v] < 0.6 || nrm[v * 3 + 2] < 0.1) continue;
+        const q = hl(P3v(v));
+        if (Math.abs(q[0]) > 0.3 || q[1] > slit + 0.25 || q[1] < slit - 0.35 || q[2] < 6) continue; // front of the face only
+        if (!best || q[2] < best[2]) best = q;
+      }
+      if (tt) tt.slitBest = best && best.map((x) => +x.toFixed(2));
+      if (best && best[2] > -1e8) slit = Math.min(slit + 0.1, Math.max(slit - 0.25, best[1] - 0.02));
+    }
+    if (tt) tt.slit = +slit.toFixed(2);
+    return slit;
+  }
   for (let v = 0; v < nV; v++) {
     const p = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
     const n1 = noise3(p[0] * 0.18, p[1] * 0.18, p[2] * 0.18), n2 = noise3(p[0] * 0.9 + 3, p[1] * 0.9, p[2] * 0.9);
@@ -719,12 +763,22 @@ export function buildMH(style, ctx) {
       expression[2 * v] = Math.round(127 * travel);
       expression[2 * v + 1] = Math.round(127 * face * bell(ex, -0.64, 1.76) * bell(dy, 1.58, 0.92));
       const lash = lid * bell(dy, 0.18 - 0.13 * ex * ex, 0.085);
-      c = scl3(c, 1 - 0.61 * lash);
+      // The crease and warm inner corner move on the eyelid vertices.
+      // Keep the lower edge softer than the upper lash line.
+      const foldY = 0.46 + 0.065 * ex - 0.15 * ex * ex;
+      const lidFold = lid * bell(dy, foldY, 0.105);
+      const inner = lid * bell(ex, -1.08, 0.32) * bell(dy, -0.31, 0.25);
+      c = scl3(c, 1 - 0.66 * lash - 0.31 * lidFold);
+      c = mix3(c, lipC, 0.39 * inner);
       // lips
-      const lm = sstep(0.32, 0.62, Mk[v * 5]);
+      const rim = q[1] - seamY;
+      const bow = 0.52 + 0.17 * bell(ax, 0.63, 0.43) - 0.33 * (ax / LM.mouthW) ** 2;
+      const upperLip = face * sstep(LM.mouthW + 0.17, LM.mouthW - 0.31, ax)
+        * sstep(-0.3, -0.02, rim) * sstep(bow + 0.13, bow - 0.11, rim);
+      const lm = Math.max(upperLip, sstep(0.32, 0.62, Mk[v * 5]));
       c = mix3(c, lipC, lm);
       // Shade the inner lip and the soft groove between nose and mouth.
-      c = scl3(c, 1 - 0.26 * lm * bell(q[1], LM.lipTop - 0.45, 0.14)
+      c = scl3(c, 1 - 0.26 * lm * bell(rim, 0.06, 0.14) - 0.21 * upperLip
         - 0.13 * face * bell(ax, 0, 0.33) * bell(q[1], LM.lipTop + 0.41, 0.54));
       // brows: an arch above each eye, thick at the head, tapering to the tail
       const ey = eyeC[1] - HO[1];
@@ -746,13 +800,25 @@ export function buildMH(style, ctx) {
       const taper = 0.44 + 0.22 * tSide;
       const side = sstep(taper, -taper, q[1] - yCheek + 0.18 * (n2 - 0.5));
       const sideburn = beard ? sstep(5.35, 6.92, ax) * sstep(3.6, 0.32, q[1]) : 0;
-      const stache = sstep(LM.mouthW + 0.4, LM.mouthW - 0.2, ax) * sstep(LM.lipTop - 0.1, LM.lipTop + 0.25, q[1]) * sstep(LM.noseBot - 0.05, LM.noseBot - 0.45, q[1]);
-      const jawZone = Math.max(side, stache, sideburn) * sstep(-0.8, 1.2, q[2]) * (1 - lm) * (1 - sstep(0.3, 0.6, Mk[v * 5 + 2]) * sstep(LM.noseBot - 0.4, LM.noseBot, q[1]));
-      const beardA = jawZone * (beard ? 0.99 : 0.33 * (1 - darkSkin * 0.5));
+      // The nose morph extends below the nostrils. A flat band at
+      // its lowest vertex leaves a strip across the upper lip. Shape
+      // two tapered wings and keep a lighter channel at the centre.
+      const sweep = clamp01(ax / (LM.mouthW + 0.48));
+      const moustacheY = rim + 0.76 * sweep * sweep;
+      const top = 1.04 + (beard ? 0.47 : 0);
+      const stache = sstep(LM.mouthW + 0.66, LM.mouthW - 0.1, ax)
+        * sstep(0.42, 0.79, moustacheY) * sstep(top + 0.18, top - 0.42, moustacheY)
+        * (1 - 0.48 * bell(ax, 0, 0.21));
+      const jawZone = Math.max(side, stache, sideburn) * sstep(-0.8, 1.2, q[2]) * (1 - lm) * (1 - sstep(0.3, 0.6, Mk[v * 5 + 2]) * sstep(LM.noseBot, LM.noseBot + 0.75, q[1]));
+      // A little skin between the lower lip and the denser chin.
+      const underLip = bell(q[1], (LM.lipBot ?? LM.lipTop - 1) - 0.16, 0.54) * bell(ax, 1.12, 0.54);
+      const beardA = jawZone * (beard ? 0.99 - 0.51 * underLip : 0.33 * (1 - darkSkin * 0.5));
       if (beardA > 0.01) {
         // fairly even cover with some patchiness; fine grain is the hair relief in the shader
         const dots = 0.86 + 0.08 * noise3(q[0] * 1.3, q[1] * 1.3, q[2] * 1.3) + 0.08 * noise3(q[0] * 3.1 + 7, q[1] * 3.1, q[2] * 3.1);
-        c = mix3(c, scl3(mix3(skinC, hairC, 0.88), 0.62), beardA * dots);
+        const growth = beard ? 1 - 0.16 * tSide + 0.1 * sstep(-6.5, -9.5, q[1]) : 1;
+        const tone = beard ? 0.94 : 0.88;
+        c = mix3(c, scl3(mix3(skinC, hairC, tone), 0.62), clamp01(beardA * dots * growth));
         if (beard) hairMask[v] = Math.max(hairMask[v], beardA * 0.9);
       }
       if (beardA > 0) hairMask[v] = Math.max(hairMask[v], beardA * 0.78);
@@ -1096,7 +1162,7 @@ export function buildMH(style, ctx) {
   const mk = (tri) => ({ pos, nrm, col, si, sw, idx: new Uint32Array(tri) });
   const out = {};
   out.body = mk(bodyTri);
-  const rig = mouthRig();
+  const rig = mouthRig(seamY);
   out.head = { ...mk(headTri), hair: hairMask, expression, local: false, jaw: rig.jaw, lips: rig.lips };
   out.mouth = rig.parts;
   out.body.jaw = rig.jaw;
@@ -1107,48 +1173,10 @@ export function buildMH(style, ctx) {
   //  tuck   the lower lip drawn up and back under the top teeth (f, v)
   //  seal   how much of the jaw's drop the lower lip ignores, so the lips stay shut on m, b, p
   // Inside the mouth is dark, with teeth on the jaw line and a tongue (their own small mesh, rig.parts).
-  function mouthRig() {
+  function mouthRig(slit) {
     const D = new Float32Array(nV * 3);
     const RS = new Float32Array(nV * 4); // round.xyz + seal
     const SP = new Float32Array(nV * 3), TK = new Float32Array(nV * 3);
-    // the lip line: down the middle of the face, the dip in the profile between the upper lip and the lower lip
-    const band = new Map();
-    const B = 0.15;
-    for (let v = 0; v < nV; v++) {
-      if (headW[v] < 0.6) continue;
-      const q = hl(P3v(v));
-      if (Math.abs(q[0]) > 0.35 || q[1] > LM.noseBot + 0.5 || q[1] < LM.noseBot - 5) continue;
-      const k = Math.round(q[1] / B);
-      band.set(k, Math.max(band.get(k) ?? -1e9, q[2]));
-    }
-    const ks = [...band.keys()].sort((x, y) => y - x);
-    let slit = LM.lipTop - 0.8;
-    if (ks.length > 8) {
-      let pk = 0;
-      // the upper lip's most forward point, just under the nose (a full lower lip can stand further forward
-      // than the upper lip, so the search stops well above it)
-      pk = -1;
-      for (let i = 0; i < ks.length; i++) if (ks[i] * B < LM.noseBot - 0.1 && ks[i] * B > LM.noseBot - 1.0 && (pk < 0 || band.get(ks[i]) > band.get(ks[pk]))) pk = i;
-      if (pk < 0) pk = 0;
-      for (let i = pk + 1; i < ks.length - 1; i++) {
-        if (ks[i] * B < ks[pk] * B - 2.5) break;
-        if (band.get(ks[i]) <= band.get(ks[i - 1]) && band.get(ks[i]) < band.get(ks[i + 1])) { slit = ks[i] * B; break; }
-      }
-    }
-    // refine: the lips meet just under the deepest point of the upper lip's curl, in the middle (on full lips
-    // the profile's notch is narrower than the bands above)
-    {
-      let best = null;
-      for (let v = 0; v < nV; v++) {
-        if (headW[v] < 0.6 || nrm[v * 3 + 2] < 0.1) continue;
-        const q = hl(P3v(v));
-        if (Math.abs(q[0]) > 0.3 || q[1] > slit + 0.25 || q[1] < slit - 0.35 || q[2] < 6) continue; // front of the face only
-        if (!best || q[2] < best[2]) best = q;
-      }
-      if (tt) tt.slitBest = best && best.map((x) => +x.toFixed(2));
-      if (best && best[2] > -1e8) slit = Math.min(slit + 0.1, Math.max(slit - 0.25, best[1] - 0.02));
-    }
-    if (tt) tt.slit = +slit.toFixed(2);
     const mw = LM.mouthW;
     // the face's front surface around the mouth: the most forward skin that faces forward, on a 2 mm grid,
     // so anything behind it is inside the mouth (however thin or full the lips are)

@@ -116,3 +116,27 @@ test('the rear view only skips features hidden behind an opaque Performance head
   plain.faceCamera(new Vector3(0, 0, -210));
   assert.equal(plain.eyes, undefined);
 });
+
+test('Performance speech rounds and spreads the lips, closes over breaths and resets independently', () => {
+  const a = new Person3D(myStyle(), { lowPower: true });
+  const b = new Person3D(myStyle(), { lowPower: true });
+  const sc = createScene({ guard: 'high' });
+  const t = 1.9, frame = sc.me.poseAt(t), j = jointsAt(sc.me, t);
+  const show = (actor, shape, dt = 1) => {
+    actor.setMouthShape(shape, dt);
+    actor.update(j, frame.root, frame.fx, frame.pose, t, frame);
+    return actor.mouth.scale.clone();
+  };
+  const idle = show(b, {});
+  const onset = show(a, { jaw: 0.85 }, 1 / 60);
+  const speaking = show(a, { jaw: 0.85 });
+  assert.ok(onset.y > idle.y && onset.y < speaking.y);
+  const round = show(a, { jaw: 0.6, round: 1 });
+  const spread = show(a, { jaw: 0.6, spread: 1 });
+  assert.ok(round.x < idle.x && spread.x > idle.x);
+  assert.ok(show(a, { jaw: 0.6, tuck: 1 }).y < spread.y);
+  assert.ok(show(a, { jaw: 0.85, seal: 1 }).y < idle.y);
+  assert.ok(idle.equals(b.mouth.scale));
+  assert.ok(idle.distanceTo(show(a, {})) < 1e-6);
+  new Person3D(ATHLETE_STYLE, { lowPower: true }).setMouthShape({ jaw: 1 });
+});

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { bootClearance } from '../tools/boot-clearance.mjs';
 import { createScene, scheduleRep, jointsAt } from '../js/engine/choreo.js';
 import { Track } from '../js/engine/track.js';
-import { myStyle } from '../data/coaches.js';
+import { COACHES, myStyle } from '../data/coaches.js';
 import { parseBase } from '../js/engine/mhbase.js';
 import { boneFrames, buildHumanData, expressionSeed, faceMotion, gloveData, mittData, toGeometry } from '../js/engine/human.js';
 
@@ -162,4 +162,18 @@ test('gaze raises the upper lid through a roll and a full blink always seals', a
     m.dispose();
   }
   base.dispose();
+});
+
+test('the detailed coach has an exposed upper lip below the moustache on the speech rig', () => {
+  const { head, tt } = buildHumanData(COACHES.eli.style);
+  const lip = [], moustache = [];
+  for (const i of new Set(head.idx)) {
+    const x = Math.abs(head.pos[i * 3]), dy = head.pos[i * 3 + 1] - tt.ho[1] - tt.slit;
+    const z = head.pos[i * 3 + 2] - tt.ho[2];
+    if (x >= 1.25 || z <= 9.8) continue;
+    if (dy >= 0.05 && dy <= 0.4) lip.push(head.hair[i]);
+    if (dy >= 0.75 && dy <= 1.1) moustache.push(head.hair[i]);
+  }
+  assert.ok(lip.length > 30 && Math.max(...lip) < 0.02);
+  assert.ok(moustache.length > 20 && moustache.reduce((a, b) => a + b, 0) / moustache.length > 0.5);
 });

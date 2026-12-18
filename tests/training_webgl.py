@@ -51,6 +51,20 @@ def check(page, base):
         assert result['portrait'] and result['kit'], (route, result)
         assert result['pads'] == route.startswith('/play/'), (route, result)
         assert not errors, errors
+        # Exercise the stage's cue path without needing recorded audio.
+        assert page.evaluate("""async () => {
+            const {myStyle} = await import('./data/coaches.js');
+            const {createScene} = await import('./js/engine/choreo.js');
+            const p = window.__corner.player, stage = p.view.stage, coach = stage.people.coach;
+            const sc = createScene({guard: 'high'}), meStyle = myStyle(p.s);
+            const draw = mouth => {
+                coach._mouthT = performance.now() - 100;
+                stage.renderSide(sc, 1, {meStyle, coachStyle: coach.style, mouth});
+                return coach.mouth.scale.y;
+            };
+            const closed = draw({seal: 1}), open = draw({jaw: 0.8}), rest = draw({});
+            return open > closed + 0.4 && rest < open && stage.people.coach === coach;
+        }""")
         # A kit change disposes the previous map. Repeating the same
         # configuration keeps the current portrait on the GPU.
         assert page.evaluate('''() => {

@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { localJoints, toWorld, clamp, lerp, BONES, mittFacing, padStop, gloveStop } from './rig.js';
 import { fwdOf } from './choreo.js';
-import { gloveBack, gloveModelOf, GLOVE_MODELS, Human, NEAR_FADE, faceMotion, expressionSeed } from './human.js';
+import { gloveBack, gloveModelOf, GLOVE_MODELS, Human, NEAR_FADE, faceMotion, expressionSeed, mouthUniforms, easeSpeech } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
 import { myStyle } from '../../data/coaches.js';
 import { paintPortrait } from './portrait.js';
@@ -612,6 +612,7 @@ export class Person3D {
         lid: hadd('sphereLo', skin, side * 3.3, 2.18, 8.07, 1.43, 0.36, 0.57),
         brow: hadd('sphereLo', browM, side * 3.5, 3.21, 8.89, 2.12, 0.32, 0.38),
       }));
+      this.speech = mouthUniforms();
       this.mouth = hadd('sphereLo', lips, 0, -5.57, 9.38, 2.18, 0.15, 0.25);
       for (const eye of this.eyes) {
         eye.group = new THREE.Group();
@@ -683,6 +684,8 @@ export class Person3D {
     if (lam) g.traverse(o => { if (o.isMesh) o.renderOrder = -1; });
     this.dims = { sh: BONES.shoulderHalf * (style.build || 1), depth: 11.5 * (style.build || 1) };
   }
+
+  setMouthShape(o, dt) { easeSpeech(this.speech, o, dt); }
 
   // Keep posing hidden features so a replay seek can reveal them
   // instantly. From an oblique rear view the near brow can still be
@@ -765,7 +768,18 @@ export class Person3D {
         eye.brow.rotation.z = eye.side * f.focus * 0.55;
         eye.brow.position.y = 3.3 - f.focus;
       }
-      this.mouth.scale.y = 0.13 + f.exhale * 1.8;
+      // Use the same speech timing as the detailed jaw. Only the
+      // mouth opening changes on this rig. A seal closes even on an
+      // exhale, and silence restores the original breathing pose.
+      const u = this.speech;
+      const jaw = u.uJaw.value, round = u.uRound.value, spread = u.uSpread.value;
+      const tuck = u.uTuck.value, seal = u.uSeal.value;
+      const breath = f.exhale * 1.8 * Math.max(0, 1 - 8 * (jaw + round + seal));
+      const aperture = (jaw * 0.78 + round * 0.19 + breath) * (1 - seal) * (1 - 0.58 * tuck);
+      this.mouth.scale.x = 2.18 + spread * 0.36 - round * 0.81;
+      this.mouth.scale.y = 0.13 + aperture;
+      this.mouth.position.y = -5.57 - aperture * 0.35 + tuck * 0.12;
+      this.mouth.position.z = 9.38 + round * 0.17;
     }
     // shoulders
     for (const s of ['l', 'r']) {
