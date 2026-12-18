@@ -249,9 +249,16 @@ function padTiming(punch) {
 }
 
 // the holder's mitt gives with the punch, then springs back
-function padImpact(sc, hand, n, tLand, punch) {
+function padImpact(sc, hand, n, tLand, punch, strikingHand) {
   const k = punch[0];
   const amt = k === '1' ? 4 : k === '2' ? 6.5 : isHook(punch) ? 6 : 5;
+  // Let bent-arm punches carry partway through the catch. Use the
+  // same normal and rise as the pad, with a shorter travel and no
+  // spring. A tracked hit drives the holder alone.
+  if (strikingHand && (isHook(punch) || isUpper(punch))) {
+    const drive = dirToLocal(sc.me.rootAt(tLand), v.mul(n, isHook(punch) ? -4 : -3));
+    sc.me.add({ t0: tLand, rise: 0.03, hold: 0, fall: 0.07, tag: 'follow', add: { [strikingHand + 'h']: drive } });
+  }
   const nl = dirToLocal(sc.coach.rootAt(tLand), n);
   sc.coach.add({ t0: tLand, rise: 0.03, hold: 0, fall: 0.3, fallEase: 'spring', add: { [hand]: v.mul(nl, -amt), yaw: (hand === 'rh' ? 1 : -1) * 0.025 * amt / 5 }, tag: 'impact' });
 }
@@ -359,7 +366,20 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       if (previous) tLight = Math.max(prevOnMitt + 0.06, tLight);
       const tShow = Math.max(tLight - 0.15, prevOnMitt + 0.03);
       const riseShow = Math.max(0.08, Math.min(travel, tLand - 0.06 - tShow));
-      coach.add({ t0: tShow, rise: riseShow, hold: Math.max(0, tLand + 0.06 - tShow - riseShow), fall: 0.2, pose: presentPose(b.punch, switched), ease: 'smooth', tag: 'present' });
+      const showPose = presentPose(b.punch, switched);
+      // The free hand can show the next target while the other mitt
+      // is still busy. Finish the catch before changing the torso's
+      // angle, or a long reach can be pulled away at the last instant.
+      if (lastLand >= 0 && tShow < lastLand + 0.03) {
+        const transfer = {};
+        for (const key of ['hip', 'lean', 'yaw']) if (key in showPose) {
+          transfer[key] = showPose[key];
+          delete showPose[key];
+        }
+        const t0 = lastLand + 0.03, rise = Math.min(riseShow, tLand - t0);
+        coach.add({ t0, rise, hold: tLand + 0.06 - t0 - rise, fall: 0.2, pose: transfer, ease: 'smooth', tag: 'transfer' });
+      }
+      coach.add({ t0: tShow, rise: riseShow, hold: Math.max(0, tLand + 0.06 - tShow - riseShow), fall: 0.2, pose: showPose, ease: 'smooth', tag: 'present' });
       // Meet the line of the punch with a small catch. The downward face
       // of an uppercut mitt should move down, not swat straight ahead.
       const normal = padWrist(sc, info.hand, info.orient, tLand).n;
@@ -395,10 +415,17 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       const g = myGuardPose(sc);
       const aim = () => aimPunch(g, b.punch, local, switched, b.move);
       let pp = aim();
-      // A real pad man sets the mitt where the punch lands at full stretch: when my arm can't get there (the
-      // back hand from a bladed stance, a punch straight after a step), he reaches it in to meet it.
+      // Bring the pad to the boxer. On hooks and uppercuts leave
+      // room for the bent elbow and the last part of the catch.
       {
-        const reached = localJoints({ ...g, ...pp.pose })[myHandKey(b.punch, switched)];
+        const joints = localJoints({ ...g, ...pp.pose });
+        const key = myHandKey(b.punch, switched);
+        let reached = joints[key];
+        if (isHook(b.punch) || isUpper(b.punch)) {
+          const sh = joints[key[0] + 'Sh'], span = v.sub(reached, sh);
+          const limit = isHook(b.punch) ? 51 : 49;
+          if (v.len(span) > limit) reached = v.add(sh, v.mul(v.norm(span), limit));
+        }
         const short = Math.hypot(reached[0] - local[0], reached[1] - local[1], reached[2] - local[2]);
         if (short > 1.5) {
           const toMe = v.sub(toWorld({ x: reached }, myRootAtLand).x, cp);
@@ -416,7 +443,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       const myHand = (['1', '3', '5'].includes(b.punch[0]) !== switched) ? 'l' : 'r';
       if (!ghost) {
         me.add({ t0: tLand - rise, rise, ...padTiming(b.punch), pose: pp.pose, arc: pp.arc, tag: 'punch', strike: myHand + 'h', meta: { punch: b.punch } });
-        padImpact(sc, info.hand, pw.n, tLand, b.punch);
+        padImpact(sc, info.hand, pw.n, tLand, b.punch, myHand);
         sc.fp.push({ kind: 'punch', hand: myHand, coachHand: info.hand, punch: b.punch, t0: tLand - rise, rise, ...padTiming(b.punch) });
         sound(sc, tLand, 'pad', { punch: b.punch });
         sound(sc, tLand - 0.07, 'exhale', {});
@@ -657,7 +684,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
           const H = toWorld(localJoints(me.poseAt(tImpact).pose), myR)[myHandKey(b.mine, sc.switched)];
           const short = Math.hypot(H[0] - pws.wrist[0], H[1] - pws.wrist[1], H[2] - pws.wrist[2]);
           if (short > 1.5) coach.add({ ...shown, add: { [freeHand]: dirToLocal(coach.rootAt(tImpact), v.mul(v.sub(H, pws.wrist), Math.min(1, 14 / short))) }, ease: 'smooth', tag: 'reach' });
-          padImpact(sc, freeHand, pws.n, tImpact, b.mine);
+          padImpact(sc, freeHand, pws.n, tImpact, b.mine, myHand);
           sc.fp.push({ kind: 'punch', hand: myHand, coachHand: freeHand, punch: b.mine, t0: tImpact - rise, rise, ...padTiming(b.mine) });
           sound(sc, tImpact + 0.01, 'pad', { punch: b.mine });
           sound(sc, tImpact - 0.06, 'exhale', {});

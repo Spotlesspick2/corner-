@@ -82,3 +82,44 @@ test('a roll or a catch keeps eyes open without triggering an extra exhale', () 
     assert.deepEqual(faceMotion(t + 0.25, 0, actions), faceMotion(t + 0.25, 0));
   }
 });
+
+test('the holder leaves room for a bent elbow through a hook or uppercut catch', () => {
+  for (const guard of ['high', 'philly', 'long', 'peekaboo', 'cuban']) {
+    for (const switched of [false, true]) for (const digit of '3456') for (const level of ['', 'b']) {
+      const sc = createScene({ guard }), punch = digit + level;
+      if (switched) {
+        sc.me.base = mirrorPose(sc.me.base);
+        sc.switched = true;
+      }
+      scheduleRep(sc, [{ type: 'hit', punch, step: 0 }], 1, { keepSwitched: true });
+      const m = sc.marks.find(m => m.kind === 'hit');
+      const s = sc.me.actions.find(a => a.tag === 'punch').strike[0];
+      for (let ms = 0; ms <= 50; ms += 5) {
+        const j = jointsAt(sc.me, m.t + ms / 1000), elbow = j[s + 'El'];
+        const u = v.norm(v.sub(j[s + 'Sh'], elbow)), f = v.norm(v.sub(j[s + 'Hand'], elbow));
+        assert.ok(v.dot(u, f) > Math.cos(135 * Math.PI / 180), guard + ' ' + punch + ' ' + ms);
+      }
+      const n = facing(sc.coach, m.t, m.coachHand[0]);
+      const relative = t => v.sub(jointsAt(sc.me, t)[s + 'Hand'], jointsAt(sc.coach, t)[m.coachHand[0] + 'Hand']);
+      const gap = v.dot(n, v.sub(relative(m.t + 0.03), relative(m.t)));
+      assert.ok(gap > 0 && gap < 4, guard + ' ' + punch + ' ' + gap);
+    }
+  }
+});
+
+test('a second target can appear during a fast catch without pulling the first mitt back', () => {
+  const l = lessons().find(x => x.id === 'ph-pull-6');
+  const build = beats => {
+    const sc = createScene({ guard: l.guard });
+    scheduleRep(sc, beats, 0.5, { pace: 'fast', reaction: 0.6 });
+    return sc;
+  };
+  const beats = l.alts[0], sc = build(beats), single = build(beats.slice(0, -1));
+  const m = sc.marks.find(m => m.kind === 'hit');
+  const wrist = m.coachHand[0] + 'Hand';
+  for (let ms = -40; ms <= 30; ms += 5) {
+    const t = m.t + ms / 1000;
+    const one = jointsAt(single.coach, t), two = jointsAt(sc.coach, t);
+    assert.ok(v.len(v.sub(one[wrist], two[wrist])) < 0.01);
+  }
+});
