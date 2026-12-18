@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.min.js';
 import { localJoints, toWorld, clamp, lerp, BONES, mittNormal, padStop, gloveStop } from './rig.js';
 import { fwdOf } from './choreo.js';
-import { Human, NEAR_FADE, faceMotion, expressionSeed } from './human.js';
+import { gloveBack, gloveModelOf, GLOVE_MODELS, Human, NEAR_FADE, faceMotion, expressionSeed } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
 import { myStyle } from '../../data/coaches.js';
 import { Post } from './post.js';
@@ -270,6 +270,68 @@ function lightBoot(trainer) {
   g.computeVertexNormals();
   return g;
 }
+// One coloured mesh per glove, built once per pair. The same local
+// axes and kit dimensions as the detailed hand, without meshing an SDF.
+function lightGlove(style) {
+  const kit = GLOVE_MODELS[gloveModelOf(style)];
+  const [w, h, d] = kit.fist, [cw, cd] = kit.cuffR;
+  const leather = new THREE.Color(style.gloves), trim = new THREE.Color(kit.binding || '#eeeef1');
+  const palm = kit.palm ? new THREE.Color(kit.palm) : leather.clone().multiplyScalar(0.55);
+  const cuff = kit.cuffColor ? new THREE.Color(kit.cuffColor) : leather;
+  const pos = [], colors = [], indices = [];
+  // Each ring gives height, radii, centre, colour and baked seam shading.
+  function panels(sides, rings) {
+    for (const [row, [y, rx, rz, x, z, color, shade]] of rings.entries()) {
+      const start = pos.length / 3;
+      for (let i = 0; i < sides; i++) {
+        const angle = i * 2 * Math.PI / sides, f = Math.cos(angle);
+        pos.push(x + rx * Math.sin(angle), y, z + rz * f);
+        const c = color === leather && row < 5 && f < -0.4 ? palm : color;
+        colors.push(c.r * shade, c.g * shade, c.b * shade);
+        if (!row) continue;
+        const a = start + i, b = start + (i + 1) % sides;
+        if (rings[row - 1][1]) indices.push(a - sides, b - sides, a);
+        if (rx) indices.push(b - sides, b, a);
+      }
+    }
+  }
+  const end = kit.cuffEnd, band = kit.laceWrap || -4;
+  panels(14, [
+    [end, 3, 3, 0, 0, cuff, 0.2],
+    [end, cw, cd, 0, 0, cuff, 0.7],
+    [end + 0.45, cw, cd, 0, 0, cuff, 1],
+    [band - 1.6, cw, cd, 0, 0, cuff, 0.88],
+    [band - 1.45, cw + 0.1, cd + 0.1, 0, 0, trim, 1],
+    [band, cw + 0.1, cd + 0.1, 0, 0, trim, 1],
+    [band + 0.15, cw, cd, 0, 0, cuff, 0.55],
+    [0, cw, cd, 0, 0, cuff, 0.4],
+  ]);
+  const y = kit.fy, top = kit.target ? trim : leather;
+  panels(16, [
+    [y - h, cw * 0.8, cd * 0.8, 0, 0, leather, 0.24],
+    [y - h * 0.87, w * 0.8, d * 0.78, 0, 0, leather, 0.7],
+    [y - h * 0.58, w * 0.94, d * 0.96, 0, -0.35, leather, 0.96],
+    [y, w, d, 0, -0.5, leather, 1],
+    [y + h * 0.48, w * 0.97, d * 0.93, 0, -0.62, leather, 1],
+    [y + h * 0.65, w * 0.91, d * 0.85, 0, -0.72, top, 1],
+    [y + h * 0.89, w * 0.68, d * 0.62, 0, -0.9, top, 1],
+    [y + h, 0, 0, 0, -1, top, 1],
+  ]);
+  const r = kit.thumb;
+  panels(10, [
+    [y - 6.5, 0, 0, w - 2, -2, leather, 0.5],
+    [y - 4.6, r, r, w - 1, 2.6 - d, leather, 0.95],
+    [y - 2, r, r, w - 0.9, 2 - d, leather, 1],
+    [y, r * 0.8, r, w - 1.6, 1 - d, leather, 1],
+    [y + 1.3, 0, 0, w - 3, 1 - d, leather, 0.6],
+  ]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
 const GEO = {};
 function geo(name) {
   if (GEO[name]) return GEO[name];
@@ -450,6 +512,7 @@ export class Person3D {
     }
     // hands: gloves, mitts or bare
     this.hands = {};
+    const glove = style.gloves && !style.mitts && lightGlove(style);
     for (const side of ['l', 'r']) {
       const hg = new THREE.Group();
       g.add(hg);
@@ -462,16 +525,12 @@ export class Person3D {
         hg.add(body, face);
         this.hands[side] = { group: hg, body, face, faceMat };
       } else if (style.gloves) {
-        const gm = mat(style.gloves, { rough: 0.32, metal: 0.05, lambert: lam });
-        const fist = new THREE.Mesh(geo('sphere'), gm);
-        fist.scale.set(6.8, 6.4, 7.8); fist.position.z = 2; fist.castShadow = !this.low;
-        const thumb = new THREE.Mesh(geo('sphereLo'), gm);
-        thumb.scale.set(2.3, 2.6, 4.2); thumb.position.set(side === 'l' ? -5.2 : 5.2, -1.2, 2.5);
-        const cuff = new THREE.Mesh(geo('cyl'), gm);
-        cuff.scale.set(4.6, 9, 4.6); cuff.rotation.x = -Math.PI / 2; cuff.position.z = -3;
-        const band = new THREE.Mesh(geo('cyl'), mat('#f2f2f2', { rough: 0.5, lambert: lam }));
-        band.scale.set(4.75, 2, 4.75); band.rotation.x = -Math.PI / 2; band.position.z = -6.5;
-        hg.add(fist, thumb, cuff, band);
+        const gm = mat('#ffffff', { rough: 0.32, metal: 0.05, lambert: lam });
+        gm.vertexColors = true;
+        const fist = new THREE.Mesh(glove, gm);
+        fist.scale.x = side === 'l' ? 1 : -1;
+        fist.castShadow = !this.low;
+        hg.add(fist);
         this.hands[side] = { group: hg };
       } else {
         const hand = new THREE.Mesh(geo('sphere'), skin);
@@ -497,7 +556,7 @@ export class Person3D {
     });
   }
 
-  update(J, root, fx = {}, pose, time, sample) {
+  update(J, root, fx = {}, pose, time, sample, mirror = false) {
     const P = this.p;
     const b = this.style.build || 1;
     const up = norm3(sub3(J.neck, J.hip));
@@ -590,6 +649,13 @@ export class Person3D {
         if (red) { fm.color.set('#ff5a5a'); if (fm.emissive) { fm.emissive.set('#ff1a1a'); fm.emissiveIntensity = 0.7; } h.body.material.color.set('#c0141f'); }
         else if (glow) { fm.color.set(pop ? '#ffffff' : '#ffe08a'); if (fm.emissive) { fm.emissive.set('#ffc23a'); fm.emissiveIntensity = pop ? 1.1 : 0.55; } h.body.material.color.set(this.style.mittColor || '#1d1d1f'); }
         else { fm.color.set('#ffffff'); if (fm.emissive) { fm.emissive.set('#000000'); fm.emissiveIntensity = 0; } h.body.material.color.set(this.style.mittColor || '#1d1d1f'); }
+      } else if (this.style.gloves) {
+        const axis = J[s + 'HandY'] || norm3(sub3(hand, J[s + 'El']));
+        // Reflection reverses the handedness of the shoulder cross product.
+        const forward = mirror ? mul3(fwdBody, -1) : fwdBody;
+        const back = J[s + 'HandZ'] || gloveBack(axis, sideSh, forward, s === 'l' ? 1 : -1, pose?.[s + 'Roll']);
+        setBasis(h.group, back, axis);
+        h.group.scale.x = mirror ? -1 : 1;
       } else {
         const dir = norm3(sub3(hand, J[s + 'El']));
         setBasis(h.group, dir, [0, 1, 0]);
@@ -1054,7 +1120,7 @@ export class Stage3D {
   // pose a person from RAW (unmirrored) joints; the mirror is applied by the figure itself
   _drive(p, J, root, fx, pose, mirror, look, time, sample) {
     if (p instanceof Human) { p.update(J, root, fx || {}, pose || {}, { mirror, look, time, sample }); return; }
-    if (mirror) p.update(mirrorJ(J), { ...root, x: -root.x, rot: -root.rot }, fx || {}, pose, time, sample);
+    if (mirror) p.update(mirrorJ(J), { ...root, x: -root.x, rot: -root.rot }, fx || {}, pose, time, sample, true);
     else p.update(J, root, fx || {}, pose, time, sample);
   }
 

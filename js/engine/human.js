@@ -38,6 +38,18 @@ function rotAbout(f, ang) {
 }
 const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
+// Both rigs turn from palm inward to palm down. Near a vertical guard,
+// the chest supplies the missing reference for the wrist angle.
+export function gloveBack(fY, side, forward, sgn, roll = 0.35) {
+  const med = orthN(V.mul(side, -sgn), fY);
+  let down = V.sub([0, -1, 0], V.mul(fY, -fY[1]));
+  const dl = V.len(down);
+  if (dl < 0.6) down = V.add(down, V.mul(orthN(V.mul(forward, -1), fY), (0.6 - dl) * 1.6));
+  down = orthN(down, fY);
+  const palm = V.norm(V.add(V.mul(med, Math.cos(roll)), V.mul(down, Math.sin(roll))));
+  return V.mul(palm, -1);
+}
+
 // opt: {lRoll, rRoll (fist turn, radians: 0 = thumb up, PI/2 = palm down), look: world point}
 export function boneFrames(J, opt = {}, bindTw) {
   const up = [0, 1, 0];
@@ -69,16 +81,9 @@ export function boneFrames(J, opt = {}, bindTw) {
     const fallP = orthN(fall, uY);
     F[s + 'Upper'] = frYZ(sh, uY, V.add(fb, V.mul(fallP, 0.12)));
     const hinge = frYX(el, fY, F[s + 'Upper'].X);
-    // hand: palm turns from facing the midline (roll 0) to facing down (roll PI/2)
-    const roll = opt[s + 'Roll'] ?? 0.35;
-    const med = orthN(V.mul(F.chest.X, -sgn), fY);
-    let down = V.sub([0, -1, 0], V.mul(fY, -fY[1]));
-    const dl = V.len(down);
-    if (dl < 0.6) down = V.add(down, V.mul(orthN(V.mul(F.chest.Z, -1), fY), (0.6 - dl) * 1.6));
-    down = orthN(down, fY);
-    const palm = V.norm(V.add(V.mul(med, Math.cos(roll)), V.mul(down, Math.sin(roll))));
-    // a posed hand (flat on the floor, gripping a bar) says where the fingers and the back of the hand point
-    F[s + 'Hand'] = J[s + 'HandY'] ? frYZ(hd, J[s + 'HandY'], J[s + 'HandZ']) : frYZ(hd, fY, V.mul(palm, -1));
+    // Explicit hand axes take precedence for exercise poses.
+    F[s + 'Hand'] = J[s + 'HandY'] ? frYZ(hd, J[s + 'HandY'], J[s + 'HandZ'])
+      : frYZ(hd, fY, gloveBack(fY, F.chest.X, F.chest.Z, sgn, opt[s + 'Roll']));
     // forearm carries half the twist between the elbow hinge and the hand
     const hz2 = F[s + 'Hand'].Z;
     const phi = Math.atan2(V.dot(V.cross(hinge.Z, hz2), fY), V.dot(hinge.Z, hz2));
