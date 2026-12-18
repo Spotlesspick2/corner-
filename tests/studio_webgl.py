@@ -62,6 +62,29 @@ def check(page, url):
         coach.setOpacity(opacity);
         return valid;
     }""")
+    # The shadow across each eye remains aligned with the lid even
+    # when the eye turns independently or the actor is mirrored.
+    assert page.evaluate("""async () => {
+        const {createScene, jointsAt} = await import('./js/engine/choreo.js');
+        const {coach, me} = window.__corner.player.view.stage.people;
+        const sc = createScene({guard: 'high'}), frame = sc.coach.poseAt(1);
+        const j = jointsAt(sc.coach, 1), look = [j.head[0] + 55, 190, j.head[2] + 110];
+        const shader = {uniforms: {}, vertexShader: '', fragmentShader: ''};
+        coach.eyes[0].children[0].material.onBeforeCompile(shader);
+        const u = shader.uniforms;
+        if (u.uBlink !== coach.mouthU.uBlink || u.uLid !== coach.mouthU.uLid ||
+            u.socketUp.value !== coach.eyeAxes.up || u.socketFront.value !== coach.eyeAxes.front ||
+            u.socketUp.value === me.eyeAxes.up) return false;
+        for (const mirror of [true, false]) {
+            coach.update(j, frame.root, frame.fx, frame.pose, {look, mirror, sample: frame, time: 1});
+            coach.group.updateMatrixWorld(true);
+            const head = coach.headGrp.matrixWorld;
+            const {up, front} = coach.eyeAxes;
+            if (up.distanceTo(up.clone().setFromMatrixColumn(head, 1)) > 1e-5 ||
+                front.distanceTo(front.clone().setFromMatrixColumn(head, 2)) > 1e-5) return false;
+        }
+        return true;
+    }""")
     # A later round changes just the receiving figure. Restore the same
     # pose after the check so the user can still scrub the paused drill.
     assert page.evaluate("""async () => {

@@ -99,6 +99,11 @@ test('the default glove and both parts of the focus mitt fit the detailed geomet
   assert.ok(m < 48000, `mitt uses ${m} triangles`);
 });
 
+test('the lace-up glove keeps cuff relief within its pre-shading triangle budget', () => {
+  const glove = gloveData('#1f4fbf', 'l', 'pro');
+  assert.ok(checkMesh(glove) <= 48622);
+});
+
 test('detailed boot soles meet the mat or follow the stepping foot within a millimetre', () => {
   const data = buildHumanData(myStyle());
   const beats = [

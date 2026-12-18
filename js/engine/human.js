@@ -1037,8 +1037,11 @@ export function gloveData(color, side, model = 'comp') {
   const fist = (x, y, z) => {
     const v = y - fy;
     const b = v > 0 ? hl : hl * 0.93;
-    const u = v / b;
-    const a = hw * (1 - 0.09 * (u < 0 ? u * u : 0));
+    // Stop the knuckle taper at the wrist. Occlusion samples beyond
+    // the long cuff would otherwise take a negative width to a
+    // fractional power and put invalid colours on the lace-up glove.
+    const u = Math.max(-1, Math.min(0, v / b));
+    const a = hw * (1 - 0.09 * u * u);
     const zc = z - fz + 0.09 * Math.max(0, v) + 0.04 * Math.min(0, v);
     const c = zc > 0 ? hd * 0.94 : hd;
     const ax = Math.abs(x) / a, ay = Math.abs(v) / b, az = Math.abs(zc) / c;
@@ -1219,15 +1222,6 @@ export function gloveData(color, side, model = 'comp') {
     const dE = y - (cE + G.tilt * (z - cz0));
     const trimC = G.closure === 'lace' ? scl3(cuffC, 0.9) : binding;
     c = mix3(c, trimC, ins(1.0 - dE, 0.1));
-    // Rolled binding and a recessed seam, baked into
-    // the cuff so a quick wrist turn doesn't shimmer in the distance.
-    const lip = line(dE - 0.78, 0.15);
-    const channel = line(dE - 1.2, 0.19);
-    c = scl3(c, 1 + 0.16 * lip - 0.45 * channel);
-    if (onCuff && G.closure === 'lace') {
-      const neck = yNeck - y;
-      c = scl3(c, 1 - 0.31 * sstep(2.2, 0.15, neck) - 0.24 * line(neck - 1.3, 0.13));
-    }
     return c;
   }, 2, 0.1, (x, y, z) => {
     // the lettering and marks: on the back of the hand, and the strap tab or cuff badge
@@ -1236,6 +1230,22 @@ export function gloveData(color, side, model = 'comp') {
     if (G.strap && zl > 1.0 && Math.abs(x) < 3.4 && y < G.strap[0] && y > G.strap[1]) return true;
     return !!(G.badge && zl > 1.4 && Math.abs(x) < 3 && Math.abs(y - G.badge) < 2.1);
   });
+  // Paint the relief after refining the lettering and panel edges.
+  // Local shading alone should never trigger another subdivision.
+  for (let i = 0; i < gm.pos.length; i += 3) {
+    const y = gm.pos[i + 1];
+    if (y >= yNeck) continue;
+    const dE = y - (cE + G.tilt * (gm.pos[i + 2] - cz0));
+    const lip = line(dE - 0.78, 0.18), channel = line(dE - 1.2, 0.22);
+    let relief = 1 + 0.16 * lip - 0.45 * channel;
+    if (G.closure === 'lace') {
+      const neck = yNeck - y;
+      relief *= 1 - 0.31 * sstep(2.2, 0.15, neck) - 0.24 * line(neck - 1.3, 0.18);
+    }
+    gm.col[i] *= relief;
+    gm.col[i + 1] *= relief;
+    gm.col[i + 2] *= relief;
+  }
   const m = { pos: gm.pos, nrm: gm.nrm, idx: gm.idx, col: gm.col };
   applyAO(m.col, bakeAO(m.pos, m.nrm, () => f, [0.25, 0.6, 1.1, 1.8], 0.9, 0.4), false);
   if (side === 'r') mirrorMesh(m);
@@ -1768,14 +1778,41 @@ function eyeTexture(iris, ir = 24) {
   g.fillStyle = shadow;
   g.beginPath(); g.arc(cx, cy, ir - 2 * k, 0, Math.PI * 2); g.fill();
   // Small reflected softbox. Keep a dark limbal ring around the iris.
-  g.fillStyle = 'rgba(255,247,226,0.85)';
-  g.beginPath(); g.ellipse(cx - 6 * k, cy - 7 * k, 4 * k, 2.65 * k, -0.22, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,247,226,0.94)';
+  g.beginPath(); g.ellipse(cx - 6 * k, cy - 5 * k, 4.2 * k, 2.9 * k, -0.22, 0, Math.PI * 2); g.fill();
   g.fillStyle = 'rgba(174,215,239,0.5)';
   g.beginPath(); g.arc(cx + 8 * k, cy - 4 * k, 1.4 * k, 0, Math.PI * 2); g.fill();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   EYE_TEX[key] = t;
   return t;
+}
+
+// On the fitted face the moving lid casts a short shadow across the
+// eye. Project the turning sphere into the head frame so the shadow
+// stays under the brow even when the boxer looks up. One material
+// serves both eyes, including when the actor fades.
+function shadeEyes(material, axes, speech) {
+  material.onBeforeCompile = sh => {
+    sh.uniforms.socketUp = { value: axes.up };
+    sh.uniforms.socketFront = { value: axes.front };
+    sh.uniforms.uBlink = speech.uBlink;
+    sh.uniforms.uLid = speech.uLid;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform vec3 socketUp, socketFront;
+        uniform float uBlink, uLid;
+        varying float vSocket;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 offset = mat3(modelMatrix) * position;
+        float edge = 1.0 - smoothstep(0.48, 0.96, dot(mat3(modelMatrix) * normal, socketFront));
+        float top = mix(0.20 + 0.32 * uLid, -0.24, uBlink) - 0.25 * edge;
+        float upper = smoothstep(top - 0.38, top + 0.08, dot(offset, socketUp));
+        vSocket = (1.0 - 0.53 * upper) * (1.0 - 0.51 * edge);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vSocket;')
+      .replace('#include <opaque_fragment>', 'outgoingLight *= vSocket;\n#include <opaque_fragment>');
+  };
 }
 
 // A dark veil over the eyeball: the upper lid and lashes shade the top of the eye, the corners sit
@@ -1986,6 +2023,10 @@ export class Human {
     if (!this.low) {
       const eg = new THREE.SphereGeometry(data.eye.r, 32, 20);
       const em = new THREE.MeshPhysicalMaterial({ map: eyeTexture(data.eye.iris, data.eye.mh ? 24 * 1.12 / data.eye.r : 24), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.03 });
+      if (data.eye.mh) {
+        this.eyeAxes = { up: new THREE.Vector3(0, 1, 0), front: new THREE.Vector3(0, 0, 1) };
+        shadeEyes(em, this.eyeAxes, this.mouthU);
+      }
       for (const sx of [1, -1]) {
         const e = new THREE.Mesh(eg, em);
         e.position.set(sx * data.eye.x, data.eye.y, data.eye.z);
@@ -2101,6 +2142,12 @@ if (!data.eye.mh) {
       // The speech jaw and lip seal take priority over the breath cycle.
       u.uExhale.value = (m.exhale + fatigue * (opts.sample?.exhalation || 0) * 0.06) * (1 - sstep(0, 0.12, u.uJaw.value + u.uSeal.value + u.uRound.value));
       gaze = m.gaze;
+    }
+    if (this.eyeAxes) {
+      const { up, front } = this.eyeAxes;
+      up.fromArray(F.head.Y);
+      front.fromArray(F.head.Z);
+      if (mir) { up.x *= -1; front.x *= -1; }
     }
     // eyes look at the target
     if (opts.look && this.eyes.length) {
