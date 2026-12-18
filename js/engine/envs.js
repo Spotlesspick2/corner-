@@ -681,7 +681,10 @@ function clubArchive(g) {
 function muralTex(low) {
   return cached(low ? 'mural' : 'muralClub', () => {
     const W = 2048, H = 640, rand = rng(101);
-    const [c, g] = cvs(W, H);
+    // The lightweight room only needs a distant, matte wall.
+    const scale = low ? 0.5 : 1;
+    const [c, g] = cvs(W * scale, H * scale);
+    g.scale(scale, scale);
     g.fillStyle = low ? '#252933' : '#626779'; g.fillRect(0, 0, W, H);
     for (const x of [270, 1024, 1778]) {
       const wash = g.createRadialGradient(x, 40, 0, x, 155, 445);
@@ -704,13 +707,16 @@ function muralTex(low) {
     return toTex(c);
   });
 }
-function muralRM(low) { return goldMaskTex((g, W, H, col) => {
+function muralRM() {
+  return goldMaskTex((g, W, H, col) => {
     drawMuralLines(g, W, H, col);
-    if (!low) {
-      g.fillStyle = 'rgb(0,235,0)';
-      for (const x of [285, 495, 705]) g.fillRect(x - 96, 90, 192, 264);
-    }
-    g.fillStyle = col; g.font = `700 ${Math.round(H * 0.05)}px ${FONT_COND}`; g.fillText('C  O  R  N  E  R     B  O  X  I  N  G', W * 0.12, H * 0.93); }, low ? 'muralRM' : 'muralClubRM', 2048, 640); }
+    g.fillStyle = 'rgb(0,235,0)';
+    for (const x of [285, 495, 705]) g.fillRect(x - 96, 90, 192, 264);
+    g.fillStyle = col;
+    g.font = `700 ${Math.round(H * 0.05)}px ${FONT_COND}`;
+    g.fillText('C  O  R  N  E  R     B  O  X  I  N  G', W * 0.12, H * 0.93);
+  }, 'muralClubRM', 2048, 640);
+}
 function vBannerTex() {
   return cached('vbanner', () => {
     const W = 256, H = 768, rand = rng(111);
@@ -1519,7 +1525,7 @@ export function buildPadRoom(scene, low, opts = {}) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, HZ * 2), std(low, { map: ft, rough: 0.38, envI: 0.8 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = !low; grp.add(floor);
   // walls
-  const mural = new THREE.Mesh(geo('plane'), std(low, { map: muralTex(low), rm: muralRM(low), rough: 1, metal: 1, envI: 1.4 }));
+  const mural = new THREE.Mesh(geo('plane'), std(low, { map: muralTex(low), rm: low ? null : muralRM(), rough: 1, metal: 1, envI: 1.4 }));
   mural.scale.set(HX * 2, WALL_H, 1); mural.position.set(0, FLOOR + WALL_H / 2, -HZ); grp.add(mural);
   const charcoal = std(low, { color: '#2b2c2f', rough: 0.9 });
   const back = new THREE.Mesh(geo('plane'), basic({ map: clubWall(true, low), color: '#c1c5ce' })); back.scale.set(HX * 2, WALL_H, 1); back.position.set(0, FLOOR + WALL_H / 2, HZ); back.rotation.y = Math.PI; grp.add(back);

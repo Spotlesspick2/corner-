@@ -1,3 +1,4 @@
+import { lessons } from '../js/content/library.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createScene, jointsAt, mirrorPose, scheduleRep } from '../js/engine/choreo.js';
@@ -344,5 +345,37 @@ test('the L-step retreats before turning and sounds each landing in order', () =
     const sample = jointsAt(sc.me, t);
     jointsAt(sc.me, t0 + dur + 1);
     assert.deepEqual(jointsAt(sc.me, t), sample);
+  }
+});
+
+test('the holder regains range in steps and keeps the supporting boot planted', () => {
+  for (const id of ['cu-flurry-90', 'sv-block-pivot-fast', 'ph-ropes', 'hg-shell-pivot']) {
+    const lesson = lessons().find(l => l.id === id);
+    for (const beats of lesson.alts) {
+      const sc = createScene({ guard: lesson.guard });
+      const end = scheduleRep(sc, beats, 0.5, { pace: lesson.pace, reaction: 0.6 });
+      const moves = sc.coach.roots.slice(1);
+      assert.ok(moves.length > 1);
+      for (const [i, r] of moves.entries()) {
+        assert.ok(Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z) <= 46, id);
+        assert.ok(r.t0 + r.dur <= (moves[i + 1]?.t0 ?? end) + 1e-6);
+        const plan = sc.coach._stepPlan(r);
+        for (const f of ['l', 'r']) {
+          let planted;
+          const [takeoff, landing] = plan.win[f + 'f'] || plan.win.other;
+          assert.ok(sc.sounds.some(s => s.name === 'step' && Math.abs(s.t - r.t0 - landing * r.dur) < 1e-6));
+          for (let frame = 0; frame <= 60; frame++) {
+            const u = frame / 60;
+            if (u > takeoff && u < landing) { planted = null; continue; }
+            const j = jointsAt(sc.coach, r.t0 + u * r.dur);
+            const ankle = j[f + 'Ank'], toe = j[f + 'Toe'];
+            if (toe[1] > 0.5) { planted = null; continue; }
+            const ball = [0, 2].map(k => ankle[k] + BONES.ballFraction * (toe[k] - ankle[k]));
+            planted ??= ball;
+            assert.ok(Math.hypot(ball[0] - planted[0], ball[1] - planted[1]) < 0.01, id);
+          }
+        }
+      }
+    }
   }
 });

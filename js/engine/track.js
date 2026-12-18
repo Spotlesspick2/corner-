@@ -169,6 +169,7 @@ export class Track {
     const from = this.rootAt(t0);
     const r = { t0, dur, from, to: { ...from, ...to }, lift: opts.lift ?? 7, pivot: opts.pivot || null, quiet: !!opts.quiet };
     if (opts.corner) r.corner = opts.corner;
+    if (opts.quickLead) r.quickLead = true;
     this.roots.push(r);
     this.roots.sort((a, b) => a.t0 - b.t0);
     if (this.onMove && !r.quiet && dur > 0) this.onMove(r, this._stepPlan(r));
@@ -480,9 +481,13 @@ export class Track {
     // Gather it after the lead foot lands, rather than crossing the
     // feet by moving the rear boot directly to its final position.
     const gather = mv.corner && (travel[0] > 0) === (leadKey === 'lf') ? [0.68, 1] : null;
+    // When following a straight with a long advance for a hook,
+    // land the front foot earlier. Otherwise the hips outrun the
+    // planted rear leg before it has a chance to push off.
     const win = gather ? { [first]: [0, 0.26], other: [0.26, gather[0]] }
       : pivot ? { [first]: [0, 1], other: [0.12, 1] }
       : switching ? { [first]: [0, 0.62], other: [0.36, 1] }
+      : mv.quickLead ? { [first]: [0, 0.39], other: [0.39, 1] }
       : { [first]: [0, 0.5], other: [0.5, 1] };
     // Bend through the knees as a long stride opens the stance. At
     // the widest point the rear ankle must still be within leg reach.

@@ -231,6 +231,23 @@ function coachFollow(sc, t, dur = 0.45, range = RANGE.pad) {
   const dist = Math.hypot(target.x - cur.x, target.z - cur.z);
   sc.coachIn = false;
   if (dist < 2 && Math.abs(d) < 0.02) return t;
+  // A long angle change can put the next station more than a metre
+  // away. Regain range in short shuffles, planting both feet between
+  // them. The last landing still owns the next cue.
+  if (dist > 46) {
+    const count = Math.ceil(dist / 40);
+    const stride = Math.max(0.32, dur / count);
+    for (let i = 1; i <= count; i++) {
+      const u = i / count;
+      sc.coach.moveRoot(t, stride, {
+        x: cur.x + u * (target.x - cur.x),
+        z: cur.z + u * (target.z - cur.z),
+        rot: cur.rot + u * d,
+      }, { lift: 5 });
+      t += stride;
+    }
+    return t;
+  }
   sc.coach.moveRoot(t, dur, target, { lift: 6 });
   return t + dur;
 }
@@ -534,7 +551,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         const dIn = Math.min(rolling ? 38 : 34, travel);
         if (dIn > 3 && duration > 0) {
           const cf = fwdOf(cr.rot);
-          coach.moveRoot(ts, duration, { x: cr.x + cf[0] * dIn, z: cr.z + cf[1] * dIn, rot: cr.rot }, { lift: 5 });
+          coach.moveRoot(ts, duration, { x: cr.x + cf[0] * dIn, z: cr.z + cf[1] * dIn, rot: cr.rot }, { lift: 5, quickLead: dIn > 30 });
           sc.rollIn = (sc.rollIn || 0) + dIn;
         }
       }
