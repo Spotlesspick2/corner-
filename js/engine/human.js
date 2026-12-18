@@ -5,7 +5,7 @@
 // much finer resolution: skull, brow, cheekbones, nose, lips, ears, eyelids, real eyeballs, hair,
 // beards. Kit (vests, satin shorts, boots, gloves, mitts, headguards, caps) is built the same way.
 import * as THREE from '../../vendor/three.min.js';
-import { ik2, BONES, mittNormal } from './rig.js';
+import { ik2, BONES, mittFacing } from './rig.js';
 import { buildMH } from './mhchar.js';
 import { baseReady } from './mhbase.js';
 import { GLOVE_MODELS } from '../../data/gloves.js';
@@ -1831,18 +1831,28 @@ export function faceMotion(t, seed, actions = [], exhalation) {
   const cycle = ((t + seed * 2.4) % period + period) % period;
   const blinkAt = start => sstep(0, 0.062, cycle - start) * sstep(0.178, 0.078, cycle - start);
   let blink = Math.max(blinkAt(2.85), blinkAt(period - 2.35));
-  let effort = 0;
+  let effort = 0, attention = 0;
   for (const a of actions) {
+    // Keep sight of the incoming glove through the bottom of a roll
+    // and as a mitt meets a punch. Avoid a second full punch exhale.
+    if (a.tag === 'defence' || a.tag === 'meet') {
+      const phase = t - a.t0;
+      const ready = sstep(0, a.rise * 0.55, phase);
+      const release = sstep(a.rise + 0.11, a.rise, phase);
+      attention = Math.max(attention, ready * release);
+      continue;
+    }
     if (a.tag !== 'punch' && a.tag !== 'attack' && a.tag !== 'impact') continue;
     const delta = t - a.t0 - a.rise;
     const force = sstep(-0.12, -0.012, delta) * sstep(0.18, 0.02, delta);
     effort = Math.max(effort, force * (a.tag === 'impact' ? 0.38 : 1));
   }
-  blink *= 1 - sstep(0.12, 0.66, effort);
+  const focus = Math.max(effort, attention);
+  blink *= 1 - sstep(0.12, 0.66, focus);
   const breath = exhalation ?? Math.max(0, -Math.cos(t * 1.634 + seed * 6.28));
-  return { blink, focus: 0.12 + 0.07 * breath + 0.22 * effort,
+  return { blink, focus: 0.12 + 0.07 * breath + 0.22 * Math.max(effort, attention * 0.7),
     exhale: 0.012 + 0.044 * breath + 0.145 * effort,
-    gaze: 0.014 * Math.sin(t * 2.8 + seed * 5) * (1 - effort) };
+    gaze: 0.014 * Math.sin(t * 2.8 + seed * 5) * (1 - focus) };
 }
 
 export class Human {
@@ -2075,11 +2085,8 @@ if (!data.eye.mh) {
       const h = this.hands[s];
       if (h.mitt) {
         // mitt: face toward the boxer (0), sideways for hooks (1), down for uppercuts (2)
-        const orient = fx[s + 'Mitt'] || 0;
-        const rf = [Math.sin(root.rot), 0, Math.cos(root.rot)];
-        const n = mittNormal(orient, s, J, root.rot);
-        const upv = orient === 2 ? rf : [0, 1, 0];
-        const fr = frYZ(J[s + 'Hand'], orthN(upv, n), n);
+        const n = mittFacing(fx, s, J, root.rot);
+        const fr = frYZ(J[s + 'Hand'], orthN([0, 1, 0], n), n);
         // frYZ(o, Y, Zhint): Y = up, Z = face normal
         this._setMat(h.group.matrix, fr);
         h.group.matrixWorldNeedsUpdate = true;

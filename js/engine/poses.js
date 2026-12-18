@@ -190,6 +190,12 @@ function guardRides(g, res, k = 0.88) {
   const J0 = localJoints(g), J1 = localJoints({ ...g, ...res.pose });
   const d = [J1.head[0] - J0.head[0], J1.head[1] - J0.head[1], J1.head[2] - J0.head[2]];
   const pose = { ...res.pose, lh: [g.lh[0] + d[0] * k, g.lh[1] + d[1] * k, g.lh[2] + d[2] * 0.7 * k], rh: [g.rh[0] + d[0] * k, g.rh[1] + d[1] * k, g.rh[2] + d[2] * 0.7 * k] };
+  // The ends of a roll describe the exit. The additional dip between
+  // those ends must carry both wrists down with the head as well.
+  if (res.arc?.hip) {
+    const drop = res.arc.hip[1] + (res.arc.head?.[1] || 0);
+    return { ...res, pose, arc: { ...res.arc, lh: [0, drop, 0], rh: [0, drop, 0] } };
+  }
   return { ...res, pose };
 }
 const RIDES = new Set(['slip right', 'slip left', 'lean right', 'lean left', 'roll', 'roll left', 'roll right', 'roll out left', 'roll out right', 'pull']);

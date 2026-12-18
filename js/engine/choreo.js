@@ -367,7 +367,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
       coach.add({ t0: tLand - 0.07, rise: 0.07, hold: 0, fall: 0.12, ease: 'smooth', add: { [info.hand]: meet }, tag: 'meet' });
       lastTarget[info.hand] = { t: tLand, pos: info.pos };
       const side = info.hand[0];
-      coach.addFx(tShow, tLand + 0.3, side + 'Mitt', info.orient);
+      coach.addMitt(side, info.orient, tShow, riseShow, tLand);
       coach.addFx(tLight, tLand + 0.1, side + 'Glow', true);
       if (!labelsOff) coach.addFx(tLight, tLand + 0.1, side + 'Label', b.punch.toUpperCase());
       coach.addFx(tLand, tLand + 0.09, side + 'Pop', true);
@@ -550,7 +550,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         coach.addFx(tStart, tImpact + 0.08, side + 'Red', true);
         coach.addFx(tStart, tImpact + 0.08, side + 'Glow', true);
       }
-      coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Mitt', 0);
+      coach.addMitt(side, 0, tStart - 0.01, 0.1, tImpact);
       coach.addFx(tStart - 0.01, tImpact + 0.3, side + 'Atk', b.punch); // his punch on its way (and back)
       sound(sc, tImpact - 0.11, 'whoosh');
       const d = b.defence;
@@ -643,7 +643,7 @@ export function scheduleRep(sc, beats, t0, opts = {}) {
         coach.addFx(tStart, tImpact + 0.1, fs + 'Glow', true);
         if (!labelsOff) coach.addFx(tStart, tImpact + 0.1, fs + 'Label', b.mine.toUpperCase());
         coach.addFx(tImpact, tImpact + 0.09, fs + 'Pop', true);
-        coach.addFx(tStart, tImpact + 0.3, fs + 'Mitt', mo);
+        coach.addMitt(fs, mo, tStart, shown.rise, tImpact);
         const pws = padWrist(sc, freeHand, mo, tImpact);
         const myR = me.rootAt(tImpact);
         const local = worldToLocal(myR, pws.wrist);

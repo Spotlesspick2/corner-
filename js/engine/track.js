@@ -57,6 +57,13 @@ const CHAIN = {
 };
 const CHAIN_TAGS = new Set(['punch', 'attack']);
 // Peak extension speed before contact, with some velocity left at the pad.
+const bodyArc = u => (4 * u * (1 - u)) ** 2;
+// Ease away from the guard without flattening the last part of a hook
+// or uppercut. Those paths must still travel across or up at contact.
+function gloveArc(u) {
+  const launch = Math.min(1, 4 * u);
+  return Math.sin(Math.PI * u) * launch * (2 - launch);
+}
 const punchCurve = (u) => u * u * (2.2 - 1.2 * u);
 // return to guard with a small snap past it, then settle
 const snapBack = (u) => 1 - ease(u) - 0.07 * Math.sin(Math.PI * u) * u * u;
@@ -148,6 +155,12 @@ export class Track {
   }
 
   addFx(t0, t1, key, value = true) { this.fx.push({ t0, t1, key, value }); }
+
+  // Keep the discrete orientation for the hit target. Turn the visible
+  // pad with its presenting arm and let it settle after the catch.
+  addMitt(side, value, t0, rise, impact) {
+    this.fx.push({ t0, t1: impact + 0.3, key: side + 'Mitt', value, rise, turn: side + 'Turn' });
+  }
 
   addBounce(t0, t1, amp, hz) { this.bounces.push({ t0, t1, amp, hz }); }
 
@@ -310,8 +323,16 @@ export class Track {
           const k = a.strike === 'lh' ? 'rh' : 'lh';
           if (ap[k]) ap = { ...ap, [k]: biasOf(k, ap[k]) };
         }
+        // The guard hand shares the timing of the striking glove, but
+        // the knees and head move earlier. Follow that vertical difference
+        // through loading and recovery. First-person has its own offset.
+        const free = !guardPoseNow && a.strike && (a.strike === 'lh' ? 'rh' : 'lh');
+        const ride = free && ap?.[free] && ap.head;
+        const startHip = ride ? pose.hip[1] : 0, startHead = ride ? pose.head[1] : 0;
+        let handWeight = 0;
         if (ap) for (const g of ['lower', 'torso', 'hand', 'roll']) {
           const w = this.chainEnv(a, t, g);
+          if (ride && g === 'hand') handWeight = w;
           if (a.stepIn && g === 'lower') stepIn = lerp(stepIn, 1, w);
           if (w !== 0) blendInto(pose, ap, w, (k) => (GROUP[k] || 'torso') === g);
         }
@@ -322,9 +343,15 @@ export class Track {
             for (const k in a.arc) {
               const c = CHAIN[GROUP[k] || 'torso'];
               const u = clamp01((r / a.rise - c.r[0]) / (c.r[1] - c.r[0]));
-              addInto(pose, { [k]: a.arc[k] }, Math.sin(Math.PI * u));
+              const arc = k === 'hip' || k === 'head' ? bodyArc(u) : gloveArc(u);
+              addInto(pose, { [k]: a.arc[k] }, arc);
             }
           }
+        }
+        if (ride) {
+          const dh = pose.hip[1] - lerp(startHip, ap.hip?.[1] ?? startHip, handWeight);
+          const dn = pose.head[1] - lerp(startHead, ap.head[1], handWeight);
+          pose[free][1] += dh + dn;
         }
         continue;
       }
@@ -334,7 +361,7 @@ export class Track {
       if (a.arc) {
         const r = t - a.t0;
         const u = r < a.rise ? r / a.rise : 1;
-        const s = Math.sin(Math.PI * u) * (r < a.rise ? 1 : 0);
+        const s = a.tag === 'defence' ? bodyArc(u) : Math.sin(Math.PI * u) * (r < a.rise ? 1 : 0);
         addInto(pose, a.arc, s);
       }
     }
@@ -381,7 +408,15 @@ export class Track {
       rollHeel(pose.rf, pose.rLift, x - dx, y, z - dz);
     }
     const fx = {};
-    for (const f of this.fx) if (t >= f.t0 && t <= f.t1) fx[f.key] = f.value;
+    for (const f of this.fx) if (t >= f.t0 && t <= f.t1) {
+      fx[f.key] = f.value;
+      if (f.turn) {
+        // A second presentation may start while the first is releasing.
+        // Rebuild both weights from scene time, including on reverse seeks.
+        const weight = ease(Math.min((t - f.t0) / f.rise, (f.t1 - 0.04 - t) / 0.2));
+        fx[f.turn] = { value: f.value, weight, previous: weight < 1 ? fx[f.turn] : null };
+      }
+    }
     return { pose, root, fx, active, exhalation };
   }
 

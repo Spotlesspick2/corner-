@@ -2,7 +2,7 @@
 // 2D renderer, but with real lighting, shadows, human proportions, faces, clothes and a proper
 // boxing ring. Everything is built in code: no models, no photos, no external textures.
 import * as THREE from '../../vendor/three.min.js';
-import { localJoints, toWorld, clamp, lerp, BONES, mittNormal, padStop, gloveStop } from './rig.js';
+import { localJoints, toWorld, clamp, lerp, BONES, mittFacing, padStop, gloveStop } from './rig.js';
 import { fwdOf } from './choreo.js';
 import { gloveBack, gloveModelOf, GLOVE_MODELS, Human, NEAR_FADE, faceMotion, expressionSeed } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
@@ -568,7 +568,7 @@ export class Person3D {
     const b = this.style.build || 1;
     const up = norm3(sub3(J.neck, J.hip));
     const sideSh = orth(norm3(sub3(J.lSh, J.rSh)), up);
-    const fwdBody = cross3(sideSh, up);
+    const fwdBody = mirror ? cross3(up, sideSh) : cross3(sideSh, up);
     // chest (shoulder axis) and abdomen (hip axis)
     const chestBase = lerp3(J.hip, J.neck, 0.4);
     const chestTop = add3(J.neck, mul3(up, -2));
@@ -647,10 +647,8 @@ export class Person3D {
       const hand = J[s + 'Hand'];
       h.group.position.set(hand[0], hand[1], hand[2]);
       if (this.style.mitts) {
-        const orient = fx[s + 'Mitt'] || 0;
-        const n = mittNormal(orient, s, J, root.rot);
-        const upv = orient === 2 ? rf : [0, 1, 0];
-        setBasis(h.group, n, upv);
+        const n = mittFacing(fx, s, J, root.rot, mirror);
+        setBasis(h.group, n, [0, 1, 0]);
         const red = fx[s + 'Red'], glow = fx[s + 'Glow'], pop = fx[s + 'Pop'];
         const fm = h.faceMat;
         if (red) { fm.color.set('#ff5a5a'); if (fm.emissive) { fm.emissive.set('#ff1a1a'); fm.emissiveIntensity = 0.7; } h.body.material.color.set('#c0141f'); }
@@ -658,9 +656,7 @@ export class Person3D {
         else { fm.color.set('#ffffff'); if (fm.emissive) { fm.emissive.set('#000000'); fm.emissiveIntensity = 0; } h.body.material.color.set(this.style.mittColor || '#1d1d1f'); }
       } else if (this.style.gloves) {
         const axis = J[s + 'HandY'] || norm3(sub3(hand, J[s + 'El']));
-        // Reflection reverses the handedness of the shoulder cross product.
-        const forward = mirror ? mul3(fwdBody, -1) : fwdBody;
-        const back = J[s + 'HandZ'] || gloveBack(axis, sideSh, forward, s === 'l' ? 1 : -1, pose?.[s + 'Roll']);
+        const back = J[s + 'HandZ'] || gloveBack(axis, sideSh, fwdBody, s === 'l' ? 1 : -1, pose?.[s + 'Roll']);
         setBasis(h.group, back, axis);
         h.group.scale.x = mirror ? -1 : 1;
       } else {

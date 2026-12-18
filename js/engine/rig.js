@@ -90,6 +90,26 @@ export function mittNormal(orient, side, J, rootRot) {
   return v.norm(v.add(fwd, v.mul(inward, 0.3)));
 }
 
+// Render a continuous catch while the scoring and contact code keeps
+// its original target. The two 3D rigs share this normal. Only the
+// lightweight rig reflects the joint coordinates before posing.
+export function mittFacing(fx, side, J, rot, mirror = false) {
+  function facing(code) {
+    // Inside/outside hook targets use root axes. Other targets already
+    // follow the reflected shoulder line or face straight down.
+    const flip = mirror && (code === 1 || code === 3);
+    return mittNormal(code, flip ? (side === 'l' ? 'r' : 'l') : side, J, rot);
+  }
+  function blend(turn) {
+    if (!turn) return facing(0);
+    if (turn.weight === 1) return facing(turn.value);
+    if (turn.weight === 0 || (!turn.value && !turn.previous)) return blend(turn.previous);
+    return v.norm(v.lerp(blend(turn.previous), facing(turn.value), turn.weight));
+  }
+  const turn = fx[side + 'Turn'];
+  return turn ? blend(turn) : facing(fx[side + 'Mitt'] || 0);
+}
+
 // Camera tracking: my real glove stops at the pad. A punch the tracker carries on through the mitt, or a
 // hook that swings on round past it, is held where it meets the pad face (a view-only correction, like a
 // real pad the glove can't go through).
