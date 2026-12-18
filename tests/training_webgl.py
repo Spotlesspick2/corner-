@@ -40,12 +40,29 @@ def check(page, base):
                 performance: p.view.use3d && stage.low && !stage.renderer.shadowMap.enabled,
                 face: eyes.length === 2 && eyes.every(e => e.iris.scale.y > 0 &&
                     e.iris.scale.y <= 0.53 && Number.isFinite(e.brow.rotation.z)),
+                portrait: coach.portraitMap?.image.width === 256 &&
+                    coach.portraitMap.image.height === 192 && coach.portraitMap.isCanvasTexture,
+                kit: coach.p.lUp.geometry === coach.p.rUp.geometry &&
+                    coach.p.chest.material.vertexColors && !coach.p.lDelt,
                 pads: !!coach?.hands.l.face
             };
         }""")
         assert result['performance'] and result['face'], (route, result)
+        assert result['portrait'] and result['kit'], (route, result)
         assert result['pads'] == route.startswith('/play/'), (route, result)
         assert not errors, errors
+        # A kit change disposes the previous map. Repeating the same
+        # configuration keeps the current portrait on the GPU.
+        assert page.evaluate('''() => {
+            const stage = window.__corner.player.view.stage;
+            const actor = stage.people.coach;
+            let released = 0;
+            actor.portraitMap.addEventListener('dispose', () => released++);
+            const same = stage.person('coach', {...actor.style});
+            if (same !== actor || released) return false;
+            const next = stage.person('coach', {...actor.style, hair: '#ff9933'});
+            return released === 1 && next.portraitMap !== actor.portraitMap;
+        }''')
         page.keyboard.press('Escape')
         page.wait_for_function('!window.__corner.player')
         print('Offline play, pause and exit passed', route)

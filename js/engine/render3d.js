@@ -7,6 +7,7 @@ import { fwdOf } from './choreo.js';
 import { gloveBack, gloveModelOf, GLOVE_MODELS, Human, NEAR_FADE, faceMotion, expressionSeed } from './human.js';
 import { prepareStyles, stylesReady } from './loader.js';
 import { myStyle } from '../../data/coaches.js';
+import { paintPortrait } from './portrait.js';
 import { Post } from './post.js';
 
 // Soft shadows without the per-pixel noise (three's PCF expects temporal AA to hide its dither).
@@ -41,6 +42,7 @@ export { RING };
 const UP = new THREE.Vector3(0, 1, 0);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3();
 const tmpM = new THREE.Matrix4();
+const eyeRotation = new THREE.Quaternion();
 
 export const CAM_BACK_3D = 60;
 // first person: the guard sits lower, a little wider and further out than in the demos, so the gloves frame
@@ -198,7 +200,7 @@ function lathe(profile, seg = 14) {
 // A single shared profile for the lightweight rig. The seam faces the
 // back. Closer rows at the eyes, cheekbones and nose replace separate
 // intersecting primitives and keep the silhouette continuous in profile.
-function lightHead() {
+function lightHead(short) {
   // height, horizontal radius, depth, forward offset, bridge projection
   const rows = [
     [-11, 0.01, 0.01, 5, 0], [-10.55, 3, 4, 4.4, 0],
@@ -217,10 +219,17 @@ function lightHead() {
   for (let i = 0; i < pos.count; i++) {
     const [y, r, depth, centre, nose] = rows[i % rows.length];
     const x = Math.abs(pos.getX(i)), z = pos.getZ(i) / r;
+    // Match the painted landmarks to height, independent of row density.
+    g.attributes.uv.setY(i, (y + 11) / 24);
+    const crown = short ? clamp((y - 5) / 6, 0, 1) : 0;
+    if (crown) {
+      pos.setX(i, pos.getX(i) * (1 + crown * 0.12));
+      pos.setY(i, y + crown * 0.85);
+    }
     const socket = Math.exp(-((x - 3.4) ** 2 / 5 + (y - 1.5) ** 2 / 1.5));
     const cheek = Math.exp(-((x - 4.6) ** 2 / 6 + (y + 1.2) ** 2 / 4));
     const bridge = nose * Math.exp(-x * x / (y < -2 ? 2.8 : 1.8));
-    pos.setZ(i, centre + depth * z + Math.max(0, z) * (bridge + 0.69 * cheek - 0.46 * socket));
+    pos.setZ(i, centre + depth * z * (1 + 0.13 * crown) + Math.max(0, z) * (bridge + 0.69 * cheek - 0.46 * socket));
   }
   g.computeVertexNormals();
   return g;
@@ -270,6 +279,54 @@ function lightBoot(trainer) {
   g.computeVertexNormals();
   return g;
 }
+// One strip of vertex colour per profile ring. Clothing trim and
+// occlusion at seams cost no extra meshes, maps or material groups.
+function garment(rows, sides = 14) {
+  const g = lathe(rows.map(([r, y]) => [r, y]), sides);
+  const colors = [];
+  for (let i = 0; i <= sides; i++) {
+    for (const [, , c, shade = 1] of rows) colors.push(c.r * shade, c.g * shade, c.b * shade);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return g;
+}
+
+function lightKit(style, skin, shirt, shorts, trim) {
+  const top = style.bare ? skin : shirt;
+  const edge = style.bare || !style.trim ? top : trim;
+  const chest = garment([
+    [0.01, -0.04, top], [0.8, 0, top, 0.73], [0.86, 0.28, top],
+    [0.98, 0.59, top], [1, 0.75, top], [0.95, 0.91, top],
+    [0.59, 0.986, top], [0.58, 0.99, edge], [0.525, 1.005, edge],
+    [0.5, 1.008, skin, 0.78], [0.01, 1.01, skin, 0.58],
+  ], 22);
+  // Drop the front of the collar towards the sternum.
+  const attr = chest.attributes.position;
+  for (let i = 0; i < attr.count; i++) {
+    const front = Math.max(0, attr.getZ(i));
+    if (attr.getY(i) > 0.98) attr.setY(i, attr.getY(i) - front ** 2 * 0.3);
+  }
+  chest.computeVertexNormals();
+  // Deltoid and elbow are part of the upper arm so the shoulder follows
+  // the punch and there is no stationary ball sitting on the arm.
+  const delt = style.tee || style.sleeves ? shirt : skin;
+  const arm = style.sleeves ? shirt : skin;
+  const sleeve = style.tee && !style.sleeves;
+  const upper = garment([
+    [0.01, -0.205, delt], [0.62, -0.17, delt], [0.97, -0.09, delt],
+    [1.15, 0.035, delt], [1.13, 0.17, delt], [1.04, 0.32, delt],
+    ...(sleeve ? [[1.11, 0.45, delt], [1.12, 0.46, trim], [1.12, 0.5, trim], [0.98, 0.505, skin, 0.65]] : []),
+    [0.99, 0.53, arm], [0.85, 0.77, arm], [0.72, 0.94, arm],
+    [0.71, 1, arm], [0.61, 1.075, arm], [0.36, 1.13, arm], [0.01, 1.15, arm],
+  ], 16);
+  const hem = style.longPants || !style.trim ? shorts : trim;
+  const shortLeg = garment([
+    [1, 0, shorts], [1.05, 0.43, shorts, 0.85], [1.045, 0.86, shorts],
+    [1.04, 0.93, shorts], [1.04, 0.94, hem], [1.04, 1, hem], [0.82, 1, shorts, 0.22],
+  ]);
+  return { chest, upper, shortLeg };
+}
+
 const FOREARM_RADIUS = 5.21;
 // One coloured mesh per glove, built once per pair. The same local
 // axes and kit dimensions as the detailed hand, without meshing an SDF.
@@ -344,17 +401,16 @@ function geo(name) {
   if (GEO[name]) return GEO[name];
   let g;
   switch (name) {
-    case 'upperArm': g = lathe([[0.001, 0], [0.78, 0.02], [1.02, 0.12], [1.06, 0.36], [0.94, 0.63], [0.76, 0.88], [0.7, 0.99], [0.001, 1]]); break;
     case 'foreArm': g = lathe([[0.001, 0], [0.79, 0.02], [1, 0.22], [0.95, 0.43], [0.72, 0.85], [0.6, 0.98], [0.001, 1]]); break;
-    case 'thigh': g = lathe([[0.001, 0], [0.8, 0.02], [1, 0.12], [0.97, 0.45], [0.78, 0.85], [0.66, 0.98], [0.001, 1]]); break;
-    case 'shin': g = lathe([[0.001, 0], [0.68, 0.02], [0.82, 0.12], [0.95, 0.3], [0.78, 0.6], [0.55, 0.92], [0.5, 0.99], [0.001, 1]]); break;
-    case 'sleeve': g = lathe([[1, 0], [1.05, 0.5], [1.02, 1]], 14); break;
+    // Round off the knee on the thigh itself. The calf overlaps the
+    // lower cap even in a deep squat.
+    case 'thigh': g = lathe([[0.01, 0], [0.96, 0.04], [1, 0.22], [0.93, 0.46], [0.76, 0.72], [0.65, 0.9], [0.595, 1], [0.51, 1.055], [0.29, 1.098], [0.01, 1.112]]); break;
+    case 'shin': g = lathe([[0.01, -0.05], [0.69, -0.012], [0.78, 0.07], [0.97, 0.24], [0.96, 0.36], [0.69, 0.63], [0.51, 0.88], [0.5, 0.99], [0.01, 1]]); break;
     case 'neck': g = new THREE.CylinderGeometry(1, 1.1, 1, 12, 1, true).translate(0, 0.5, 0); break;
     // torso pieces: unit lathes; scaled elliptically per character
-    case 'chest': g = lathe([[0.001, -0.02], [0.7, 0.0], [0.8, 0.25], [0.96, 0.55], [1, 0.76], [0.88, 0.93], [0.5, 1.02], [0.001, 1.03]], 18); break;
     case 'abdomen': g = lathe([[0.001, -0.02], [0.9, 0], [0.86, 0.4], [0.84, 0.75], [0.86, 1], [0.001, 1.02]], 18); break;
     case 'boot': case 'trainer': g = lightBoot(name === 'trainer'); break;
-    case 'lightHead': g = lightHead(); break;
+    case 'lightHead': case 'shortHead': g = lightHead(name === 'shortHead'); break;
     case 'sphere': g = new THREE.SphereGeometry(1, 20, 14); break;
     case 'sphereLo': g = new THREE.SphereGeometry(1, 10, 8); break;
     case 'hairShort': {
@@ -429,36 +485,33 @@ export class Person3D {
     const boot = style.trainers ? 'trainer' : 'boot';
     const hair = mat(style.hair || '#1b1b1b', { rough: 0.95, lambert: lam });
     const dark = mat('#141414', { rough: 0.4, lambert: lam });
-    const white = mat('#ddd6cb', { rough: 0.4, lambert: lam });
-    const lips = mat(shadeHex(style.skin, -0.18), { rough: 0.5, lambert: lam });
+    const white = mat('#c7b7a6', { rough: 0.4, lambert: lam });
+    const lips = mat('#351817', { rough: 0.5, lambert: lam });
     this.mats = { skin, top, trim, shorts, shoe, hair };
     const add = (geoName, m, shadow = true) => {
-      const mesh = new THREE.Mesh(geo(geoName), m);
+      const mesh = new THREE.Mesh(typeof geoName === 'string' ? geo(geoName) : geoName, m);
       mesh.castShadow = shadow && !this.low;
       mesh.frustumCulled = false;
       g.add(mesh);
       return mesh;
     };
-    const bare = style.bare || style.topStyle === 'vest' || (!style.sleeves && !style.tee);
+    const kit = lightKit(style, skin.color, top.color, shorts.color, trim.color);
+    const cloth = mat('#ffffff', { rough: 0.77, lambert: lam });
+    cloth.vertexColors = true;
     this.p = {
-      chest: add('chest', style.bare ? skin : top),
+      chest: add(kit.chest, cloth),
       abdomen: add('abdomen', style.bare ? skin : top),
       pelvis: add('abdomen', shorts),
       waistband: add('cyl', style.trim && !style.longPants ? trim : shorts, false),
       neck: add('neck', skin),
-      lDelt: add('sphere', style.sleeves || style.tee ? top : skin), rDelt: add('sphere', style.sleeves || style.tee ? top : skin),
-      lUp: add('upperArm', style.sleeves ? top : skin), rUp: add('upperArm', style.sleeves ? top : skin),
-      lElbow: add('sphereLo', style.sleeves ? top : skin, false), rElbow: add('sphereLo', style.sleeves ? top : skin, false),
+      lUp: add(kit.upper, cloth), rUp: add(kit.upper, cloth),
       lFore: add('foreArm', style.sleeves ? top : skin), rFore: add('foreArm', style.sleeves ? top : skin),
       lThigh: add('thigh', style.longPants ? shorts : skin), rThigh: add('thigh', style.longPants ? shorts : skin),
-      lShortLeg: add('sleeve', shorts), rShortLeg: add('sleeve', shorts),
-      lKnee: add('sphereLo', style.longPants ? shorts : skin, false), rKnee: add('sphereLo', style.longPants ? shorts : skin, false),
+      lShortLeg: add(kit.shortLeg, cloth), rShortLeg: add(kit.shortLeg, cloth),
       lShin: add('shin', style.longPants ? shorts : skin), rShin: add('shin', style.longPants ? shorts : skin),
       lShoe: add(boot, shoe), rShoe: add(boot, shoe),
     };
-    if (style.tee) { this.p.lSleeve = add('sleeve', top); this.p.rSleeve = add('sleeve', top); }
     if (style.trim && !style.bare) { this.p.stripeL = add('box', trim, false); this.p.stripeR = add('box', trim, false); }
-    void bare;
     // head
     const head = new THREE.Group();
     g.add(head);
@@ -471,20 +524,24 @@ export class Person3D {
       head.add(mesh);
       return mesh;
     };
-    hadd('lightHead', skin, 0, 0, 0, 1, 1, 1, true);
-    hadd('sphereLo', skin, 8.36, 0, -0.8, 1.6, 3, 2.4); hadd('sphereLo', skin, -8.36, 0, -0.8, 1.6, 3, 2.4); // ears
+    const portrait = !style.faceless && typeof document !== 'undefined';
+    this.portraitMap = portrait ? canvasTex(256, 192, (ctx, w, h) => paintPortrait(ctx, w, h, style)) : null;
+    const face = portrait ? mat('#ffffff', { rough: 0.74, lambert: lam, map: this.portraitMap }) : skin;
+    const short = style.hairStyle === 'short' && !style.headgear;
+    hadd(short ? 'shortHead' : 'lightHead', face, 0, 0, 0, 1, 1, 1, true);
+    hadd('sphereLo', skin, 8.36, 0, -0.8, 1.33, 2.91, 1.95); hadd('sphereLo', skin, -8.36, 0, -0.8, 1.33, 2.91, 1.95); // ears
     if (!style.faceless) {
       // Animate the existing pieces, with no skinned geometry on Performance.
       this.expressionSeed = expressionSeed(style);
       const browM = style.hairStyle === 'bald' && !style.beard ? mat(shadeHex(style.skin, -0.35), { lambert: lam }) : hair;
       this.eyes = [-1, 1].map(side => ({
         side,
-        sclera: hadd('sphereLo', white, side * 3.3, 1.5, 8.13, 1.32, 0.59, 0.66),
-        iris: hadd('sphereLo', dark, side * 3.3, 1.5, 8.68, 0.52, 0.53, 0.31),
-        lid: hadd('sphereLo', skin, side * 3.3, 2.35, 8.21, 1.6, 0.54, 0.94),
-        brow: hadd('sphereLo', browM, side * 3.5, 3.21, 8.89, 1.98, 0.4, 0.43),
+        sclera: hadd('sphereLo', white, side * 3.3, 1.5, 8.13, 1.41, 0.45, 0.55),
+        iris: hadd('sphereLo', dark, side * 3.3, 1.5, 8.55, 0.49, 0.43, 0.21),
+        lid: hadd('sphereLo', skin, side * 3.3, 2.18, 8.07, 1.43, 0.36, 0.57),
+        brow: hadd('sphereLo', browM, side * 3.5, 3.21, 8.89, 2.12, 0.32, 0.38),
       }));
-      this.mouth = hadd('sphereLo', lips, 0, -5.4, 9.46, 2.13, 0.37, 0.41);
+      this.mouth = hadd('sphereLo', lips, 0, -5.57, 9.38, 2.18, 0.15, 0.25);
     }
     if (style.headgear) {
       const hg = mat(style.headgear, { rough: 0.45, lambert: lam, side: THREE.DoubleSide });
@@ -506,13 +563,13 @@ export class Person3D {
       } else if (style.hairStyle === 'bun') {
         hadd('hairShort', hair, 0, 2, -0.6, 10, 10.6, 10.8, true);
         hadd('sphere', hair, 0, 7, -9, 3.6, 3.6, 3.6);
-      } else {
+      } else if (!portrait || (style.hairStyle !== 'buzz' && !short)) {
         const thick = style.hairStyle === 'buzz' ? 0.25 : 0.7;
         hadd('hairShort', hair, 0, 1.9 + thick, -0.7, 9.7 + thick, 10.5 + thick * 1.5, 10.6 + thick, true);
         hadd('hairBack', hair, 0, 0.6, -1.2, 9.6 + thick * 0.4, 9.8, 10.5);
       }
     }
-    if (style.beard && !style.headgear) {
+    if (!portrait && style.beard && !style.headgear) {
       const bm = hair;
       hadd('sphere', bm, 0, -5.6, 3.0, 7.7, 5.3, 7.9);
       hadd('box', bm, 0, -3.3, 9.7, 3.8, 0.9, 1);
@@ -563,7 +620,7 @@ export class Person3D {
     });
   }
 
-  update(J, root, fx = {}, pose, time, sample, mirror = false) {
+  update(J, root, fx = {}, pose, time, sample, mirror = false, look) {
     const P = this.p;
     const b = this.style.build || 1;
     const up = norm3(sub3(J.neck, J.hip));
@@ -573,6 +630,7 @@ export class Person3D {
     const chestBase = lerp3(J.hip, J.neck, 0.4);
     const chestTop = add3(J.neck, mul3(up, -2));
     placeEllipsoidBone(P.chest, chestBase, chestTop, sideSh, this.dims.sh * 1.04, this.dims.depth);
+    if (mirror) P.chest.scale.z *= -1;
     const sideHip = orth(norm3(sub3(J.lHip, J.rHip)), up);
     const abTop = lerp3(J.hip, J.neck, 0.5);
     placeEllipsoidBone(P.abdomen, add3(J.hip, mul3(up, 4)), abTop, lerpDir(sideHip, sideSh, 0.5), 17.25 * b, 12.0 * b);
@@ -592,43 +650,50 @@ export class Person3D {
     // Reduce the forward neck lean so the eyes stay level over the guard.
     const hUp = norm3(lerp3(sub3(J.head, J.neck), [0, 12, 0], 0.4));
     const rf = [Math.sin(root.rot), 0, Math.cos(root.rot)];
-    let hf = norm3(add3(mul3(rf, 0.75), mul3(fwdBody, 0.25)));
+    // Aim at the other boxer through a slip or pivot. Limit the turn so
+    // a crossing target cannot wrench the neck out of the guard.
+    const target = look ? sub3(look, J.head) : null;
+    const line = target ? norm3([target[0], 0, target[2]]) : rf;
+    const toward = lerpDir(rf, line, clamp(dot3(line, rf), 0, 1));
+    let hf = norm3(add3(mul3(toward, 0.7), mul3(fwdBody, 0.3)));
     hf = orth(hf, hUp);
     this.head.position.set(J.head[0], J.head[1], J.head[2]);
     setBasis(this.head, hf, hUp);
     if (this.eyes && Number.isFinite(time)) {
       const f = faceMotion(time, this.expressionSeed, sample?.active, sample?.exhalation);
       const open = 1 - 0.99 * f.blink;
+      let gazeX = 0, gazeY = 0;
+      if (target) {
+        tmpV.fromArray(target).applyQuaternion(eyeRotation.copy(this.head.quaternion).invert());
+        const depth = Math.max(12, tmpV.z);
+        gazeX = clamp(tmpV.x / depth, -0.43, 0.43);
+        gazeY = clamp(tmpV.y / depth, -0.13, 0.22);
+      }
       for (const eye of this.eyes) {
-        eye.sclera.scale.y = 0.59 * open;
-        eye.iris.scale.y = 0.53 * open;
-        eye.iris.position.x = eye.side * 3.3 + f.gaze * 5;
-        eye.lid.position.y = 2.35 - 0.8 * f.blink;
+        eye.sclera.rotation.y = eye.lid.rotation.y = eye.side * 0.32;
+        eye.sclera.scale.y = 0.45 * open;
+        eye.iris.scale.y = 0.43 * open;
+        eye.iris.position.x = eye.side * 3.3 + gazeX + f.gaze * 5;
+        eye.iris.position.y = 1.5 + gazeY * open;
+        eye.iris.position.z = 8.55 - eye.side * gazeX * 0.32;
+        eye.lid.position.y = 2.02 - 0.52 * f.blink;
         eye.brow.rotation.y = eye.side * 0.42;
         eye.brow.rotation.z = eye.side * f.focus * 0.55;
         eye.brow.position.y = 3.3 - f.focus;
       }
-      this.mouth.scale.y = 0.37 + f.exhale * 1.5;
+      this.mouth.scale.y = 0.13 + f.exhale * 1.8;
     }
     // shoulders
     for (const s of ['l', 'r']) {
       const sh = J[s + 'Sh'];
-      const d = P[s + 'Delt'];
-      d.position.set(sh[0], sh[1] - 2.45, sh[2]);
-      d.scale.set(6.8 * b, 7.6 * b, 6.8 * b);
       setBone(P[s + 'Up'], sh, J[s + 'El'], 5.95 * b);
       const el = J[s + 'El'];
-      P[s + 'Elbow'].position.set(el[0], el[1], el[2]);
-      P[s + 'Elbow'].scale.setScalar(4.24 * b);
       setBone(P[s + 'Fore'], el, J[s + 'Hand'], FOREARM_RADIUS * b);
-      if (P[s + 'Sleeve']) setBone(P[s + 'Sleeve'], sh, lerp3(sh, el, 0.5), 6.4 * b);
       // legs
       const hp = J[s + 'Hip'], kn = J[s + 'Kn'], an = J[s + 'Ank'];
       setBone(P[s + 'Thigh'], hp, kn, 8.2 * b);
       setBone(P[s + 'ShortLeg'], add3(hp, [0, 4, 0]), lerp3(hp, kn, 0.55), 8.9 * b);
-      P[s + 'Knee'].position.set(kn[0], kn[1], kn[2]);
-      P[s + 'Knee'].scale.setScalar(4.7);
-      setBone(P[s + 'Shin'], kn, an, 6.2);
+      setBone(P[s + 'Shin'], kn, an, 6.2 * b);
       // shoe
       const heel = J[s + 'Heel'], toe = J[s + 'Toe'];
       const sf = norm3([toe[0] - heel[0], 0, toe[2] - heel[2]]);
@@ -1111,7 +1176,7 @@ export class Stage3D {
     const p = this.people[id];
     const key = JSON.stringify(style);
     if (p && (p.style === style || p.key === key)) return p;
-    if (p) { this.scene.remove(p.group); disposeTree(p.group); }
+    if (p) { this.scene.remove(p.group); p.portraitMap?.dispose(); disposeTree(p.group); }
     const np = this.low || this.classic ? new Person3D(style, { lowPower: this.low }) : new Human(style, { lowPower: this.low });
     np.key = key;
     this.people[id] = np;
@@ -1123,8 +1188,8 @@ export class Stage3D {
   // pose a person from RAW (unmirrored) joints; the mirror is applied by the figure itself
   _drive(p, J, root, fx, pose, mirror, look, time, sample) {
     if (p instanceof Human) { p.update(J, root, fx || {}, pose || {}, { mirror, look, time, sample }); return; }
-    if (mirror) p.update(mirrorJ(J), { ...root, x: -root.x, rot: -root.rot }, fx || {}, pose, time, sample, true);
-    else p.update(J, root, fx || {}, pose, time, sample);
+    if (mirror) p.update(mirrorJ(J), { ...root, x: -root.x, rot: -root.rot }, fx || {}, pose, time, sample, true, look && [-look[0], look[1], look[2]]);
+    else p.update(J, root, fx || {}, pose, time, sample, false, look);
   }
 
   resize(w, h) {
@@ -1595,7 +1660,10 @@ export class Stage3D {
     arms.shoulder.visible = shoulderW > 0.05;
   }
 
-  dispose() { try { this.post?.dispose(); this.renderer.dispose(); } catch (e) { /* */ } }
+  dispose() {
+    for (const p of Object.values(this.people)) p.portraitMap?.dispose();
+    try { this.post?.dispose(); this.renderer.dispose(); } catch (e) { /* */ }
+  }
 }
 
 // guard positions of my gloves in camera space (cm): x right, y up, z forward from the camera
