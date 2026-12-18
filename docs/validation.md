@@ -26,6 +26,21 @@ For runtime edits, change `js/core/version.js` before running `node tools/precac
 
 ## Latest verified runtime
 
+**corner-g107 at 6b2a3fbc** on `codex/corner-mobile`. Development only.
+
+| Build | Revision | Node tests passed | Main check |
+| --- | --- | ---: | --- |
+| g106 | b8e4fabe | 240 | Detailed lip and beard fit, shared speech timing and breathing |
+| g107 | 6b2a3fbc | 241 | Eye and lip geometry, shading, cue transitions and opacity |
+
+* Both builds passed script syntax checks, repeated precache generation, 76 layout checks and Chromium workflows. These include offline camera inference, voice download and removal, interrupted training, offline padwork and sparring, studio orbit, camera settling and tracked rig selection. All 1,766 synthetic tracking frames retained the g105 pose and punch digest. The detailed roster built all 14 models in g106. The g107 changes affect only the lightweight renderer.
+* The browser test supplies a speech cue to the stage and checks that the same coach opens and relaxes the mouth. Each build matched 202 rear camera views pixel for pixel against full rendering. An additional g107 sweep with an exaggerated mouth opening and lateral gaze matched 588 paired renders. The geometry tests cover fades, unit normals and independent actors.
+* Sampling the [bundled line](graphics-motion-research.md#a-speaking-coach-at-both-quality-settings) at 15, 24, 30 and 60 updates per second exercised all three mouth surfaces and returned to breathing. These are controlled animation samples. Verify end-to-end audio timing on phones and tablets.
+* The g107 contact sweep passed all 19,335 checks. The maximum turn in 70,560 hand intervals at 60 Hz remained 45.15°. All 80 bent-arm shots remained below 155° at the pad.
+* With the offline moving jab at 390 × 844 and pixel ratio 0.75, g107 used 118 draw calls and 23,822 triangles compared with 121 and 24,414 in g105. Both kept 13 textures after warm-up. The first g107 run measured 24 ms median and 44.1 ms at the 95th percentile. Repeat runs in order, with each pair showing median / 95th percentile in ms over 180 intervals, were g105 (25 / 40), g107 (23 / 41.05), g107 (25 / 41.1) and g105 (26 / 45). These software WebGL timings vary. Check sustained pacing and temperature on devices before changing quality defaults.
+
+## Guard, mitt and portrait checks
+
 **corner-g105 at d63afdb7** on `codex/corner-mobile`. Development only.
 
 | Build | Revision | Node tests passed | Main check |
