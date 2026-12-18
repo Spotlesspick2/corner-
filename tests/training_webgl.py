@@ -104,6 +104,8 @@ def compare_faces(page):
     # camera can still see the near brow, particularly during a turn.
     result = page.evaluate("""async () => {
         const {Person3D} = await import('./js/engine/render3d.js');
+        const {createScene, jointsAt} = await import('./js/engine/choreo.js');
+        const sc = createScene({guard: 'high'}), frame = sc.me.poseAt(1);
         const {myStyle, COACHES} = await import('./data/coaches.js');
         const T = await import('./vendor/three.min.js');
         const r = new T.WebGLRenderer({antialias: false});
@@ -121,12 +123,11 @@ def compare_faces(page):
         try {
             for (const style of [myStyle(), COACHES.eli.style]) {
                 const person = new Person3D(style, {lowPower: true});
+                person.setMouthShape({jaw: 0.8, spread: 0.3}, 1);
+                person.update(jointsAt(sc.me, 1), frame.root, {}, frame.pose, 1, frame);
+                person.head.position.set(0, 0, 0);
+                person.head.quaternion.identity();
                 scene.add(person.head);
-                for (const eye of person.eyes) {
-                    eye.brow.rotation.y = eye.side * 0.42;
-                    eye.sclera.rotation.y = eye.lid.rotation.y = eye.side * 0.32;
-                }
-                person.mouth.scale.y = 0.7;
                 for (const rear of [0.5, 0.6, 0.68, 0.75, 0.8, 0.85, 0.9, 0.95]) {
                     const radius = Math.sqrt(1 - rear * rear);
                     for (let i = 0; i < 16; i++) {

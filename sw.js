@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g106';
+const VERSION = 'corner-g107';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -192,7 +192,7 @@ const REPAIR_HASHES = [
   'sha256-1vHLqZ+9Wga+cWJItaD02OCaFZkGGArR2gZVv2+4t54=',
   'sha256-T2lY9lsioQZVEjoiwYUZ97xLe0wrufJGh/s5MkkdgcY=',
   'sha256-6C5j2VWwfo1LRKNkaUthsXZUhbhH41Sz1ntroeogee0=',
-  'sha256-qBvaKWPW1WRYVUIQJ2KLH+HrmATJCan7RSGgd3IuSmg=',
+  'sha256-Zm2sMM7kj0yG4w6u1xJlZMccwSveBNMqQAJcZjU27uk=',
   'sha256-dzmZbwIw2QASNbhI7bSVaKE2hQxZIWYFDXj9/oqXwG4=',
   'sha256-88cXyUjA9OYEl0XA92Kq51HyodSkKwGma54k4gdq+KY=',
   'sha256-aFhxZe+fWj4oWfzriGTkEM6FEy7obsYIRwLmIz5vIdM=',
@@ -212,7 +212,7 @@ const REPAIR_HASHES = [
   'sha256-HhpPiER47TICf4MBR7qJ+lZSZWpGtO7tHkdcHSgSotk=',
   'sha256-n4xekF3DDuLlVSzVlNhEfunSIc2BALv/m9+Rdl1cqtw=',
   'sha256-pbOD73iy9Ii1T65GK07TbRrqC1bjh0istYdNSx8P4Ak=',
-  'sha256-hMcmXGTSkl8qNtMP3SVWzXKq7f63BOYPNxf2EjG6SD4=',
+  'sha256-YI2yhvUqXgEZGpDn8YGyIUCmyPJlQgleWhaAFSBR+YM=',
   'sha256-LhOsf4mSA0R+u9+kLvjCSXaTyqolNyALlNHK9DHzfxk=',
   'sha256-v5xuffDWzzKpOtUeARiAtgdxhIhKOO+EDeye2N6OH5M=',
   'sha256-NgO3eLqj8Ar62YJ7KHlnQQWr5coNGiL5I+PIpfgIN5E=',

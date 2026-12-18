@@ -457,11 +457,81 @@ function lightGlove(style) {
   g.computeVertexNormals();
   return g;
 }
+// Small curved surfaces for Performance faces. A strip of colour
+// follows the eyelid or lip, so the rim closes with the opening.
+function faceOpening(rows) {
+  const width = 12;
+  const pos = [], rgb = [], idx = [];
+  const dark = new THREE.Color('#351919');
+  for (const [j, [v, tint]] of rows.entries()) {
+    const color = new THREE.Color(tint);
+    for (let i = 0; i <= width; i++) {
+      const x = 2 * i / width - 1;
+      const span = Math.max(0.035, 1 - x * x);
+      const c = color.clone().lerp(dark, Math.abs(x) ** 5);
+      pos.push(x, v * span ** 0.68, Math.sqrt(span) * (1 - 0.5 * v * v));
+      rgb.push(c.r, c.g, c.b);
+      const k = j * (width + 1) + i;
+      if (j && i) idx.push(k - width - 2, k - width - 1, k, k - width - 2, k, k - 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// The dark edge, iris, pupil and highlight share a single curved disc.
+function lightIris() {
+  const pos = [0, 0, 1], rgb = [0.001, 0.001, 0.001], idx = [];
+  const count = 12;
+  let base = 1;
+  for (const [radius, color] of [[0.38, '#080605'], [0.49, '#51351f'], [0.79, '#70452b'], [0.92, '#25170e'], [1, '#100a06']]) {
+    const c = new THREE.Color(color);
+    for (let i = 0; i < count; i++) {
+      const a = i * 2 * Math.PI / count, y = Math.sin(a) * radius;
+      const k = base + i, n = base + (i + 1) % count;
+      pos.push(Math.cos(a) * radius, y, 1 - radius * radius);
+      const shade = 0.8 - y * 0.47;
+      if (i === 4 && radius === 0.38) rgb.push(1, 0.91, 0.8);
+      else rgb.push(c.r * shade, c.g * shade, c.b * shade);
+      if (base === 1) idx.push(0, k, n);
+      else idx.push(k - count, k, n, k - count, n, n - count);
+    }
+    base += count;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 const GEO = {};
 function geo(name) {
   if (GEO[name]) return GEO[name];
   let g;
   switch (name) {
+    case 'eyeWhite': g = faceOpening([
+      [-1, '#633224'], [-0.82, '#bb9384'], [-0.45, '#e0cabe'], [0.32, '#dbc8ba'],
+      [0.62, '#957f70'], [0.76, '#3e2720'], [1, '#251710'],
+    ]); break;
+    case 'iris': g = lightIris(); break;
+    case 'quiet': g = faceOpening([
+      [-1, '#6d3029'], [-0.55, '#541b1a'], [0, '#1c0a0a'], [0.52, '#311112'], [1, '#58241d'],
+    ]); break;
+    case 'parted': case 'speaking': {
+      const shaded = name === 'parted';
+      g = faceOpening([
+        [-1, '#6d3029'], [-0.66, '#7c3a34'], [-0.42, '#351419'], [0.31, '#1c0a0a'],
+        [0.39, shaded ? '#53312b' : '#a29181'], [0.68, shaded ? '#856053' : '#d0c3ad'],
+        [0.73, '#401916'], [1, '#58241d'],
+      ]);
+      break;
+    }
     case 'foreArm': g = lathe([[0.001, -0.075], [0.73, -0.015], [0.87, 0.082], [1, 0.22], [0.95, 0.43], [0.72, 0.85], [0.6, 0.98], [0.001, 1]]); break;
     // Tracksuit legs taper across the knee and gather over the
     // trainer. Skip the separate trunks shell on this kit.
@@ -553,9 +623,6 @@ export class Person3D {
     shoe.vertexColors = true;
     const boot = style.trainers ? 'trainer' : 'boot';
     const hair = mat(style.hair || '#1b1b1b', { rough: 0.95, lambert: lam });
-    const dark = mat('#141414', { rough: 0.4, lambert: lam });
-    const white = mat('#c7b7a6', { rough: 0.4, lambert: lam });
-    const lips = mat('#351817', { rough: 0.5, lambert: lam });
     this.mats = { skin, top, trim, shorts, shoe, hair };
     const add = (geoName, m, shadow = true) => {
       const mesh = new THREE.Mesh(typeof geoName === 'string' ? geo(geoName) : geoName, m);
@@ -607,16 +674,15 @@ export class Person3D {
       const browM = style.hairStyle === 'bald' && !style.beard ? mat(shadeHex(style.skin, -0.35), { lambert: lam }) : hair;
       this.eyes = [-1, 1].map(side => ({
         side,
-        sclera: hadd('sphereLo', white, side * 3.3, 1.5, 8.13, 1.41, 0.45, 0.55),
-        iris: hadd('sphereLo', dark, side * 3.3, 1.5, 8.55, 0.49, 0.43, 0.21),
-        lid: hadd('sphereLo', skin, side * 3.3, 2.18, 8.07, 1.43, 0.36, 0.57),
+        sclera: hadd('eyeWhite', cloth, side * 3.3, 1.5, 8.21, 1.46, 0.58, 0.55),
+        iris: hadd('iris', cloth, side * 3.3, 1.5, 8.67, 0.515, 0.49, 0.21),
         brow: hadd('sphereLo', browM, side * 3.5, 3.21, 8.89, 2.12, 0.32, 0.38),
       }));
       this.speech = mouthUniforms();
-      this.mouth = hadd('sphereLo', lips, 0, -5.57, 9.38, 2.18, 0.15, 0.25);
+      this.mouth = hadd('quiet', cloth, 0, -5.57, 9.38, 2.18, 0.15, 0.25);
       for (const eye of this.eyes) {
         eye.group = new THREE.Group();
-        eye.group.add(eye.sclera, eye.iris, eye.lid, eye.brow);
+        eye.group.add(eye.sclera, eye.iris, eye.brow);
         head.add(eye.group);
       }
     }
@@ -756,14 +822,14 @@ export class Person3D {
         gazeX = clamp(tmpV.x / depth, -0.43, 0.43);
         gazeY = clamp(tmpV.y / depth, -0.13, 0.22);
       }
+      const shift = gazeX + f.gaze * 5;
       for (const eye of this.eyes) {
-        eye.sclera.rotation.y = eye.lid.rotation.y = eye.side * 0.32;
-        eye.sclera.scale.y = 0.45 * open;
-        eye.iris.scale.y = 0.43 * open;
-        eye.iris.position.x = eye.side * 3.3 + gazeX + f.gaze * 5;
+        eye.sclera.rotation.y = eye.iris.rotation.y = eye.side * 0.32;
+        eye.sclera.scale.y = 0.58 * open;
+        eye.iris.scale.y = 0.49 * open;
+        eye.iris.position.x = eye.side * 3.3 + shift;
         eye.iris.position.y = 1.5 + gazeY * open;
-        eye.iris.position.z = 8.55 - eye.side * gazeX * 0.32;
-        eye.lid.position.y = 2.02 - 0.52 * f.blink;
+        eye.iris.position.z = 8.67 - eye.side * shift * 0.32;
         eye.brow.rotation.y = eye.side * 0.42;
         eye.brow.rotation.z = eye.side * f.focus * 0.55;
         eye.brow.position.y = 3.3 - f.focus;
@@ -776,6 +842,10 @@ export class Person3D {
       const tuck = u.uTuck.value, seal = u.uSeal.value;
       const breath = f.exhale * 1.8 * Math.max(0, 1 - 8 * (jaw + round + seal));
       const aperture = (jaw * 0.78 + round * 0.19 + breath) * (1 - seal) * (1 - 0.58 * tuck);
+      // A shared material keeps the fade intact as the upper teeth
+      // come out of shadow. Breathing alone never exposes the teeth.
+      const reveal = Math.min(jaw, aperture);
+      this.mouth.geometry = geo(reveal < 0.23 ? 'quiet' : reveal < 0.45 ? 'parted' : 'speaking');
       this.mouth.scale.x = 2.18 + spread * 0.36 - round * 0.81;
       this.mouth.scale.y = 0.13 + aperture;
       this.mouth.position.y = -5.57 - aperture * 0.35 + tuck * 0.12;

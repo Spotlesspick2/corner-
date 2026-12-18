@@ -140,3 +140,40 @@ test('Performance speech rounds and spreads the lips, closes over breaths and re
   assert.ok(idle.distanceTo(show(a, {})) < 1e-6);
   new Person3D(ATHLETE_STYLE, { lowPower: true }).setMouthShape({ jaw: 1 });
 });
+
+test('Performance eyes and lips share coloured surfaces and retain opacity through a cue', () => {
+  const coach = new Person3D({ ...COACHES.eli.style, mitts: false }, { lowPower: true });
+  const player = new Person3D(myStyle(), { lowPower: true });
+  const sc = createScene({ guard: 'high' });
+  const frame = sc.me.poseAt(1), j = jointsAt(sc.me, 1);
+  const speak = (jaw, seal = 0) => {
+    coach.setMouthShape({ jaw, seal }, 1);
+    coach.update(j, frame.root, {}, frame.pose, 1, frame);
+    assert.equal(coach.mouth.material.opacity, 0.4);
+    return coach.mouth.geometry;
+  };
+  coach.setOpacity(0.4);
+  const closed = speak(0), part = speak(0.45), wide = speak(0.9);
+  assert.equal(closed, player.mouth.geometry);
+  assert.equal(speak(1, 1), closed);
+  assert.equal(speak(0.9), wide);
+  const brightest = g => Math.max(...g.attributes.color.array);
+  assert.ok(brightest(closed) < brightest(part) && brightest(part) < brightest(wide));
+  const { sclera, iris } = coach.eyes[0];
+  assert.equal(iris.geometry, player.eyes[1].iris.geometry);
+  assert.equal(sclera.geometry, player.eyes[1].sclera.geometry);
+  assert.equal(iris.rotation.y, sclera.rotation.y);
+  assert.equal(player.mouth.material.opacity, 1);
+  for (const g of [closed, part, wide, iris.geometry, sclera.geometry]) {
+    const { position, color, normal } = g.attributes;
+    assert.equal(position.count, color.count);
+    assert.ok(position.array.every(Number.isFinite) && color.array.every(Number.isFinite));
+    assert.ok(g.index.array.every(i => i < position.count));
+    for (let i = 0; i < normal.count; i++) {
+      const n = new Vector3().fromBufferAttribute(normal, i);
+      assert.ok(n.z > 0 && Math.abs(n.length() - 1) < 1e-5);
+    }
+  }
+  coach.setOpacity(1);
+  assert.equal(coach.mouth.material.opacity, 1);
+});
