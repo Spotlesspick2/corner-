@@ -704,6 +704,13 @@ export function buildMH(style, ctx) {
       const crease = bell(ex, 0.25, 1.45) * bell(dy, -1.03 + ex * 0.09, 0.19);
       c = scl3(c, 1 + face * (-0.28 * socket + 0.13 * cheek - 0.12 * hollow - 0.13 * crease));
       c = mix3(c, [c[0] * 1.09, c[1] * 0.86, c[2] * 0.79], face * (0.64 * cheek + 0.38 * socket));
+      // Model the tear trough and the folds around the mouth with
+      // diffuse colour. Pin both to the fitted eye and lip landmarks.
+      const trough = bell(ex, -0.12, 1.19) * bell(dy, -0.7 + 0.07 * ex, 0.13);
+      const mouthY = q[1] - LM.lipTop;
+      const fold = bell(ax, LM.mouthW + 0.48 - 0.42 * mouthY, 0.25) * bell(mouthY, 0.25, 1.24);
+      const chin = bell(ax, 0, 1.7) * bell(q[1], (LM.lipBot ?? LM.lipTop - 1) - 0.49, 0.32);
+      c = scl3(c, 1 - face * (0.12 * trough + 0.11 * fold + 0.16 * chin));
       // The upper and lower lids converge just below the eye centre.
       // Fall off over the surrounding skin so the crease follows the lid.
       const mid = dy + 0.24 - 0.065 * ex;
@@ -734,9 +741,13 @@ export function buildMH(style, ctx) {
       // the moustache fills the lip up to the nose, the chin and jaw below
       const tSide = clamp01((ax - LM.mouthW) / (6.2 - LM.mouthW));
       const yCheek = LM.lipTop - 0.2 + tSide * (eyeC[1] - HO[1] - 1.6 - LM.lipTop + 0.2);
-      const side = sstep(0.3, -0.3, q[1] - yCheek);
+      // A softer transition across the jaw and a narrow sideburn up
+      // to the temple. Keep the exposed parts of the lips clear.
+      const taper = 0.44 + 0.22 * tSide;
+      const side = sstep(taper, -taper, q[1] - yCheek + 0.18 * (n2 - 0.5));
+      const sideburn = beard ? sstep(5.35, 6.92, ax) * sstep(3.6, 0.32, q[1]) : 0;
       const stache = sstep(LM.mouthW + 0.4, LM.mouthW - 0.2, ax) * sstep(LM.lipTop - 0.1, LM.lipTop + 0.25, q[1]) * sstep(LM.noseBot - 0.05, LM.noseBot - 0.45, q[1]);
-      const jawZone = Math.max(side, stache) * sstep(-0.8, 1.2, q[2]) * (1 - lm) * (1 - sstep(0.3, 0.6, Mk[v * 5 + 2]) * sstep(LM.noseBot - 0.4, LM.noseBot, q[1]));
+      const jawZone = Math.max(side, stache, sideburn) * sstep(-0.8, 1.2, q[2]) * (1 - lm) * (1 - sstep(0.3, 0.6, Mk[v * 5 + 2]) * sstep(LM.noseBot - 0.4, LM.noseBot, q[1]));
       const beardA = jawZone * (beard ? 0.99 : 0.33 * (1 - darkSkin * 0.5));
       if (beardA > 0.01) {
         // fairly even cover with some patchiness; fine grain is the hair relief in the shader
@@ -752,10 +763,13 @@ export function buildMH(style, ctx) {
       const scalp = sstep(hy - 0.4, hy + 0.5, q[1]) * sstep(-9, -4, q[1] + q[2] * 0.15);
       if (hs !== 'bald' && scalp > 0.01) {
         const fade = 0.64 + 0.36 * sstep(-0.5, 4.2, q[1] - 0.25 * noise3(...q));
-        const hc = hs === 'buzz' ? mix3(skinC, hairC, 0.75) :
+        // The buzz cut used a constant skin blend from the nape to
+        // the crown. Vary density by height and soften the temple edges.
+        const density = sstep(0, 8.8, q[1] + n1 * 0.8);
+        const hc = hs === 'buzz' ? mix3(skinC, hairC, 0.56 + density * 0.39) :
           hs === 'short' && !style.headgear ? mix3(skinC, hairC, fade) : hairC;
         const grain = 0.82 + 0.3 * noise3(q[0] * 4, q[1] * 4, q[2] * 4);
-        c = mix3(c, scl3(hc, grain), scalp * (hs === 'buzz' ? 0.85 : 1));
+        c = mix3(c, scl3(hc, grain), scalp * (hs === 'buzz' ? 0.7 + density * 0.28 : 1));
         hairMask[v] = Math.max(hairMask[v], scalp);
       }
     }

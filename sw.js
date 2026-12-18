@@ -1,6 +1,6 @@
 // CORNER service worker: everything is cached so the app works offline.
 // VERSION comes from js/core/version.js and FILES from the folders: run node tools/precache.mjs after a change.
-const VERSION = 'corner-g100';
+const VERSION = 'corner-g101';
 const FILES = [
   './',
   './assets/mh/LICENSE.md',
@@ -192,7 +192,7 @@ const REPAIR_HASHES = [
   'sha256-1vHLqZ+9Wga+cWJItaD02OCaFZkGGArR2gZVv2+4t54=',
   'sha256-T2lY9lsioQZVEjoiwYUZ97xLe0wrufJGh/s5MkkdgcY=',
   'sha256-6C5j2VWwfo1LRKNkaUthsXZUhbhH41Sz1ntroeogee0=',
-  'sha256-Yr7TKd8yX2ooDk6kRXmFuoaiI/aZ6K2oAE76IZvJ8EE=',
+  'sha256-E4hrY0u9qyF4AnUVkVX1NJR8jdNmOUgrYbfXSxe+SkM=',
   'sha256-dzmZbwIw2QASNbhI7bSVaKE2hQxZIWYFDXj9/oqXwG4=',
   'sha256-88cXyUjA9OYEl0XA92Kq51HyodSkKwGma54k4gdq+KY=',
   'sha256-aFhxZe+fWj4oWfzriGTkEM6FEy7obsYIRwLmIz5vIdM=',
@@ -203,10 +203,10 @@ const REPAIR_HASHES = [
   'sha256-5zCnfX1WZagIvx6Uk6Thc8Xj94kjdh3xwhyknebLc00=',
   'sha256-OE+2PtsbOHAynOPTLupgcANbXGI60XwHCnivhjAabQ8=',
   'sha256-l8TfdokjoQQuu8+YwAt1quFibJoPGNnzIo9imSsm//M=',
-  'sha256-feaMw7xEyNAXxTo7BCHHtnLNAwBpv4j7PdmQu3bOLMw=',
+  'sha256-zCJVvLZYnPdXNLpUlL+wnRd72+11cOnPEEsnCXjZdG8=',
   'sha256-7DAziAAKrEbGkECLWjEOhlwvWsDrP1g6F8dwx6xyibg=',
   'sha256-AsT/Q0z+aya9KF8RUg+V8eR8JDQVuzsRJJ9EQH1t8OM=',
-  'sha256-mBtQURakhejtrB2i/U/ik3OtO0i6a7kWicVbkXgNRHE=',
+  'sha256-QZeFX3m2BZP0ns+ccm/5c5f5fenctOeTzmU1no8A388=',
   'sha256-2h0CoEOqKw17X3xPSEZbDyNiEcplXQKLee8IOa5GmH8=',
   'sha256-pIDMr/w74akt8G4TwV/sLHdEHI/+QDJmJaK9a2NE10w=',
   'sha256-HhpPiER47TICf4MBR7qJ+lZSZWpGtO7tHkdcHSgSotk=',
@@ -216,7 +216,7 @@ const REPAIR_HASHES = [
   'sha256-LhOsf4mSA0R+u9+kLvjCSXaTyqolNyALlNHK9DHzfxk=',
   'sha256-v5xuffDWzzKpOtUeARiAtgdxhIhKOO+EDeye2N6OH5M=',
   'sha256-NgO3eLqj8Ar62YJ7KHlnQQWr5coNGiL5I+PIpfgIN5E=',
-  'sha256-YbbxAr8UehM4m0xHcndaBJj34d9A8eYVIOUsWkNkgAM=',
+  'sha256-02WIIgw69VyISVWrMesXFP4ym9YOGOrp2PWVSxmy8e0=',
   'sha256-7Riw+1n53R8gGpkwUy30fMEF0H5ckigdl80d1MXmw3U=',
   'sha256-vyYKSjj53jg5vC9w/znSB4/7zgzFVqVgT4NumaE6y0I=',
   'sha256-YfYx6pufvv/EWMqcnVmqmVf4uznZLg0e/dAKvChvzvI=',

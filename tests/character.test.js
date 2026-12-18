@@ -141,3 +141,25 @@ test('laces contrast with the tongue on both boots within the existing geometry 
     assert.ok(light > 8 && dark > 8, side + ' lace and tongue contrast');
   }
 });
+
+test('gaze raises the upper lid through a roll and a full blink always seals', async () => {
+  const { lidFollow, mouthUniforms, mouthDepthMat, withJaw } = await import('../js/engine/human.js');
+  const { MeshBasicMaterial } = await import('../vendor/three.min.js');
+  assert.ok(lidFollow(-0.36, 0) > 0);
+  assert.ok(lidFollow(0.2, 0) < 0);
+  assert.ok(Math.abs(lidFollow(-0.36, 0.5) - 0.12) < 1e-7);
+  for (const pitch of [-0.36, -0.1, 0, 0.2]) assert.equal(Math.abs(lidFollow(pitch, 1)), 0);
+  const a = mouthUniforms(), b = mouthUniforms();
+  a.uSweat.value = 0.92;
+  assert.equal(b.uSweat.value, 0.54);
+  const base = new MeshBasicMaterial();
+  for (const m of [withJaw(base, a, 'lips'), mouthDepthMat(a, 'lips')]) {
+    const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>' };
+    m.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.uLid, a.uLid);
+    assert.equal(shader.uniforms.uSweat, a.uSweat);
+    assert.ok(shader.vertexShader.includes('lid * uLid'));
+    m.dispose();
+  }
+  base.dispose();
+});

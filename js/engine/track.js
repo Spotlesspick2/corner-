@@ -56,7 +56,6 @@ const CHAIN = {
   roll: { r: [0.5, 1], f: [0, 0.6] },
 };
 const CHAIN_TAGS = new Set(['punch', 'attack']);
-// Peak extension speed before contact, with some velocity left at the pad.
 const bodyArc = u => (4 * u * (1 - u)) ** 2;
 // Ease away from the guard without flattening the last part of a hook
 // or uppercut. Those paths must still travel across or up at contact.
@@ -64,6 +63,7 @@ function gloveArc(u) {
   const launch = Math.min(1, 4 * u);
   return Math.sin(Math.PI * u) * launch * (2 - launch);
 }
+// Peak extension speed before contact, with some velocity left at the pad.
 const punchCurve = (u) => u * u * (2.2 - 1.2 * u);
 // return to guard with a small snap past it, then settle
 const snapBack = (u) => 1 - ease(u) - 0.07 * Math.sin(Math.PI * u) * u * u;
@@ -417,7 +417,7 @@ export class Track {
         fx[f.turn] = { value: f.value, weight, previous: weight < 1 ? fx[f.turn] : null };
       }
     }
-    return { pose, root, fx, active, exhalation };
+    return { pose, root, fx, active, exhalation, fatigue: this.fatigue };
   }
 
   // Reuse the same contact windows for sound and motion. Live sparring

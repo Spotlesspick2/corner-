@@ -62,6 +62,25 @@ def check(page, url):
         coach.setOpacity(opacity);
         return valid;
     }""")
+    # A later round changes just the receiving figure. Restore the same
+    # pose after the check so the user can still scrub the paused drill.
+    assert page.evaluate("""async () => {
+        const {createScene, jointsAt} = await import('./js/engine/choreo.js');
+        const {coach, me} = window.__corner.player.view.stage.people;
+        const sc = createScene({guard: 'high'});
+        const sample = sc.coach.poseAt(1);
+        const j = jointsAt(sc.coach, 1);
+        const look = [j.head[0], j.head[1] + 80, j.head[2] + 100];
+        const old = me.mouthU.uSweat.value;
+        function draw(fatigue) {
+            const frame = {...sample, fatigue, exhalation: 1};
+            coach.update(j, frame.root, frame.fx, frame.pose, {look, sample: frame, time: 1});
+            return [coach.mouthU.uSweat.value, coach.mouthU.uLid.value, coach.mouthU.uExhale.value];
+        }
+        const early = draw(0), late = draw(1), reset = draw(0);
+        return late[0] > early[0] && late[1] > 0 && late[2] > early[2] &&
+            old === me.mouthU.uSweat.value && early.every((v,i) => v === reset[i]);
+    }""")
     frozen = page.evaluate('window.__corner.player.st')
     start = monotonic()
     page.evaluate("window.__corner.player.setCam('top')")

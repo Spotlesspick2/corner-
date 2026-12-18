@@ -1528,7 +1528,7 @@ function withNearFade(base) {
 // strength ('jaw', and with 'lips' the round/spread/tuck offsets plus the seal mask); the uniforms in U
 // (0..1) mix them, so each character's mouth moves on its own. The teeth and tongue ('parts') share U.
 export function mouthUniforms() {
-  return { uBlink: { value: 0 }, uFocus: { value: 0 }, uExhale: { value: 0 }, uJaw: { value: 0 }, uRound: { value: 0 }, uSpread: { value: 0 }, uTuck: { value: 0 }, uSeal: { value: 0 }, uTip: { value: 0 } };
+  return { uLid: { value: 0 }, uSweat: { value: 0.54 }, uBlink: { value: 0 }, uFocus: { value: 0 }, uExhale: { value: 0 }, uJaw: { value: 0 }, uRound: { value: 0 }, uSpread: { value: 0 }, uTuck: { value: 0 }, uSeal: { value: 0 }, uTip: { value: 0 } };
 }
 // the same mouth movement for the shadow pass, so a moving jaw casts its own shadow
 export function mouthDepthMat(U, kind) {
@@ -1540,10 +1540,14 @@ export function mouthDepthMat(U, kind) {
 function mouthShader(sh, U, kind) {
   Object.assign(sh.uniforms, U);
   const decl = kind === 'lips'
-    ? 'attribute vec2 expression;\nuniform float uBlink, uFocus;\nattribute vec3 jaw;\nattribute vec4 lipR;\nattribute vec3 lipS;\nattribute vec3 lipT;\nuniform float uJaw, uRound, uSpread, uTuck, uSeal;'
+    ? 'attribute vec2 expression;\nuniform float uBlink, uFocus, uLid;\nattribute vec3 jaw;\nattribute vec4 lipR;\nattribute vec3 lipS;\nattribute vec3 lipT;\nuniform float uJaw, uRound, uSpread, uTuck, uSeal;'
     : kind === 'parts' ? 'attribute vec3 jaw;\nattribute vec3 tip;\nuniform float uJaw, uTip;' : 'attribute vec3 jaw;\nuniform float uJaw;';
   const move = kind === 'lips'
-    ? 'transformed.y += expression.x * uBlink - expression.y * uFocus; transformed.z += abs(expression.x) * uBlink * 0.09; transformed += jaw * uJaw * (1.0 - uSeal * lipR.w) + lipR.xyz * uRound + lipS * uSpread + lipT * uTuck;'
+    ? `// The upper lid follows the iris. The lower lid travels less.
+       float lid = max(-expression.x, 0.0) + 0.28 * max(expression.x, 0.0);
+       transformed.y += expression.x * uBlink - expression.y * uFocus + lid * uLid;
+       transformed.z += abs(expression.x) * uBlink * 0.09;
+       transformed += jaw * uJaw * (1.0 - uSeal * lipR.w) + lipR.xyz * uRound + lipS * uSpread + lipT * uTuck;`
     : kind === 'parts' ? 'transformed += jaw * uJaw + tip * uTip;' : 'transformed += jaw * uJaw;';
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\n' + decl + '\nuniform float uExhale;')
@@ -1717,7 +1721,7 @@ function eyeTexture(iris, ir = 24) {
   // veins toward the corners
   g.strokeStyle = 'rgba(170,60,60,0.25)';
   for (let i = 0; i < 18; i++) { g.lineWidth = rand() * 1.2; g.beginPath(); const y = rand() * 128; g.moveTo(rand() < 0.5 ? 120 : 0, y); g.quadraticCurveTo(64, y + rand() * 20 - 10, 40 + rand() * 40, 64); g.stroke(); }
-  // iris at the front (u = 0.75 for a sphere facing +z)
+  // The sphere faces +z at u = 0.25.
   const cx = 64, cy = 64;
   const rg = g.createRadialGradient(cx, cy, 2, cx, cy, ir + 1);
   const ic = new THREE.Color(iris).convertLinearToSRGB();
@@ -1729,9 +1733,17 @@ function eyeTexture(iris, ir = 24) {
   g.strokeStyle = 'rgba(0,0,0,0.25)';
   for (let a = 0; a < Math.PI * 2; a += 0.15) { g.beginPath(); g.moveTo(cx + Math.cos(a) * 7 * k, cy + Math.sin(a) * 7 * k); g.lineTo(cx + Math.cos(a) * (ir - 2), cy + Math.sin(a) * (ir - 2)); g.stroke(); }
   g.fillStyle = '#060606'; g.beginPath(); g.ellipse(cx, cy, 10 * k, 10 * k, 0, 0, Math.PI * 2); g.fill();
+  // Darken the top under the brow. Leave the lower iris visible in
+  // side light and keep both catchlights inside its outer rim.
+  const shadow = g.createLinearGradient(0, cy - ir, 0, cy + ir);
+  shadow.addColorStop(0, 'rgba(32,18,12,0.52)');
+  shadow.addColorStop(0.55, 'rgba(42,24,17,0.02)');
+  shadow.addColorStop(1, 'rgba(241,182,109,0.16)');
+  g.fillStyle = shadow;
+  g.beginPath(); g.arc(cx, cy, ir - 2 * k, 0, Math.PI * 2); g.fill();
   // Small reflected softbox. Keep a dark limbal ring around the iris.
   g.fillStyle = 'rgba(255,247,226,0.85)';
-  g.beginPath(); g.ellipse(cx - 6 * k, cy - 7 * k, 3.5 * k, 2.2 * k, -0.22, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(cx - 6 * k, cy - 7 * k, 4 * k, 2.65 * k, -0.22, 0, Math.PI * 2); g.fill();
   g.fillStyle = 'rgba(174,215,239,0.5)';
   g.beginPath(); g.arc(cx + 8 * k, cy - 4 * k, 1.4 * k, 0, Math.PI * 2); g.fill();
   const t = new THREE.CanvasTexture(c);
@@ -1853,6 +1865,11 @@ export function faceMotion(t, seed, actions = [], exhalation) {
   return { blink, focus: 0.12 + 0.07 * breath + 0.22 * Math.max(effort, attention * 0.7),
     exhale: 0.012 + 0.044 * breath + 0.145 * effort,
     gaze: 0.014 * Math.sin(t * 2.8 + seed * 5) * (1 - focus) };
+}
+
+// A complete blink always closes the lids, even looking up out of a roll.
+export function lidFollow(pitch, blink) {
+  return Math.min(0.24, Math.max(-0.14, -pitch * 0.7)) * (1 - blink);
 }
 
 export class Human {
@@ -1994,6 +2011,7 @@ if (!data.eye.mh) {
       this.hands[s] = h;
     }
     this._m = new THREE.Matrix4();
+    this._target = new THREE.Vector3();
     this._v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   }
 
@@ -2060,26 +2078,34 @@ if (!data.eye.mh) {
     this._setMat(this.headGrp.matrix, F.head);
     this.headGrp.matrixWorldNeedsUpdate = true;
     let gaze = 0;
+    // The skin shader is shared but each boxer owns these uniforms.
+    // Later rounds affect the opponent without changing the other actor.
+    const fatigue = clamp01(opts.sample?.fatigue || 0);
+    this.mouthU.uSweat.value = 0.54 + 0.38 * fatigue;
+    this.mouthU.uLid.value = 0;
     if (this.data.head.expression && Number.isFinite(opts.time)) {
       const m = faceMotion(opts.time, this.expressionSeed, opts.sample?.active, opts.sample?.exhalation);
       const u = this.mouthU;
       u.uBlink.value = m.blink;
       u.uFocus.value = m.focus;
       // The speech jaw and lip seal take priority over the breath cycle.
-      u.uExhale.value = m.exhale * (1 - sstep(0, 0.12, u.uJaw.value + u.uSeal.value + u.uRound.value));
+      u.uExhale.value = (m.exhale + fatigue * (opts.sample?.exhalation || 0) * 0.06) * (1 - sstep(0, 0.12, u.uJaw.value + u.uSeal.value + u.uRound.value));
       gaze = m.gaze;
     }
     // eyes look at the target
     if (opts.look && this.eyes.length) {
       const inv = this._m.copy(this.headGrp.matrix).invert();
-      const tgt = new THREE.Vector3(...opts.look).applyMatrix4(inv);
+      const tgt = this._target.fromArray(opts.look).applyMatrix4(inv);
+      let pitchSum = 0;
       for (const e of this.eyes) {
-        const d = tgt.clone().sub(e.position);
-        const yaw = Math.max(-0.5, Math.min(0.5, Math.atan2(d.x, d.z)));
+        const x = tgt.x - e.position.x, y = tgt.y - e.position.y, z = tgt.z - e.position.z;
+        const yaw = Math.max(-0.5, Math.min(0.5, Math.atan2(x, z)));
         // chin down, eyes up through the brows: a fighter's eyes turn up as far as ~20 degrees to stay on you
-        const pitch = Math.max(-0.36, Math.min(0.2, Math.atan2(-d.y, Math.hypot(d.x, d.z))));
+        const pitch = Math.max(-0.36, Math.min(0.2, Math.atan2(-y, Math.hypot(x, z))));
+        pitchSum += pitch;
         e.rotation.set(pitch, yaw + gaze, 0);
       }
+      this.mouthU.uLid.value = lidFollow(pitchSum / this.eyes.length, this.mouthU.uBlink.value);
     }
     for (const s of ['l', 'r']) {
       const h = this.hands[s];
