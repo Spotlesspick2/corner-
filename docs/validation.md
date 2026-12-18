@@ -26,6 +26,25 @@ For runtime edits, change `js/core/version.js` before running `node tools/precac
 
 ## Latest verified runtime
 
+**corner-g112 at c4cd128f** on `codex/corner-mobile`. Development only.
+
+| Build | Revision | Node tests passed | High triangles | Median / p95 ms | Main change |
+| --- | --- | ---: | ---: | ---: | --- |
+| g108 | dde8941f | 243 | 595,542 | 351.0 / 571.65 | Angled exits and L-step sequence |
+| g109 | f0e50d22 | 244 | 600,926 | 350.0 / 504.0 | Shoulders, skin, cuffs and gym and ring light |
+| g110 | dc016d18 | 245 | 592,022 | 351.5 / 545.85 | Moving eyelid shadow and finite glove colours |
+| g111 | 50a189cc | 247 | 592,142 | 342.0 / 386.55 | Gathered leather, mitts, protector and club wall |
+| g112 | c4cd128f | 248 | 592,142 | 351.0 / 453.5 | Coach foot placement and lighter Performance wall |
+
+* All five builds passed syntax checks, repeat precache generation and Chromium tests with 76 layouts, offline restart and repair, synthetic camera input, voice, pause and resume, studio orbit, pad play, sparring and tracked rig selection. All 202 rear views matched full rendering in each run. The digest of all 1,766 synthetic tracking frames stayed the same. All 14 detailed characters built in g109 and g111.
+* The High jab used a fixed 390 × 844 viewport, pixel ratio 1, 31 draws and 30 measured intervals in software WebGL. Each build used 141 draw calls, 23 textures after warm-up and at the end, one post pass and one target. The Performance static check at 0.75 used 117 draws, 23,726 triangles and 13 textures. Its smaller mural and skipped roughness map save 9,175,040 bytes of nominal RGBA canvas storage on a cold Performance load. This calculation excludes browser copies, GPU storage and previously cached rooms. Timings vary and cannot establish phone frame rates or thermal behaviour.
+* The g112 Performance check measured a median 108 ms interval during concurrent rendering and 21 ms in isolation. In Ultra at pixel ratio 1, stepping down released the old render target exactly once and dropped the sample count from four to zero. Recovery restored four samples without advancing the paused lesson.
+* The blue pro glove fell from 48,622 triangles in g108 to 46,858 in g110 and g111. The cuff had 27 invalid colour samples before the fix. All four styles now have finite attributes, unit normals and mirrored bounds. The detailed coach’s shirt remained at 14,510 triangles. Matched High captures cover the gym, raised cue, contact, close guard and portrait layout. Test the new straps and mitt cue in sunlight on real phones.
+* Across lesson variants at their authored pace, 44 short angled boxer moves and 15 holder moves previously slipped more than 1 cm. In g108 none did. All 75 fixed pivots stayed anchored. At that stage 100 longer returns still slipped up to 22.11 cm and 10 short advances up to 1.66 cm. In g112 we sampled each scheduled movement in 100 intervals, excluding switches, at the authored pace with 0.6 s reaction, fast with 0.35 s and slow with 1.2 s. None of the 232 boxer and 1,292 holder movements per run exceeded 1 cm of accumulated planted slide. Check the extra time after a long turn in live coaching.
+* All 19,335 pad contacts passed on g108 and g112. On g112 the largest gap was 10.16 cm and minimum facing cosine was 0.726. Across 70,560 hand intervals at 60 Hz the 95th percentile and maximum turns were 20.68° and 45.15°. The largest elbow angle at contact across 80 bent-arm shots was 131.4°.
+
+## Coach speech and camera checks
+
 **corner-g107 at 6b2a3fbc** on `codex/corner-mobile`. Development only.
 
 | Build | Revision | Node tests passed | Main check |
