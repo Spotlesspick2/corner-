@@ -95,6 +95,45 @@ The sole follows a broad quartic arc with zero velocity at both ends. The extra 
 
 For the lightweight gloves, compare the thumb, back of the hand and knuckle directions to the detailed rig in both views. Check each colour panel under rotation. A side-on guard revealed skin breaking through the bottom of a long cuff. The opening now clears the forearm even at the midpoint of a polygon edge. The two gloves share one original 464-triangle geometry per boxer. No external kit art, textures or extra render passes are required.
 
+## Wrist rotation and the first 30 ms of a catch
+
+A vertical guard exposed a problem in both models. The old wrist used the projection of gravity onto the plane perpendicular to the forearm. The projection shrank to zero as the arm came upright. Close to vertical, a second reference could cancel the first one. The problem was visible as a quick turn of the thumb, even though the knuckles followed a smooth path.
+
+To reproduce the comparison, schedule a single pad hit at 1 s for each of five guards, two stances and twelve punch codes. Start the switched stance with a reflected base and keep it throughout the rep. Sample both hand frames every millisecond from 200 ms before impact to 300 ms afterwards. For two adjacent rotations use the arccosine of half the sum of the three corresponding axis dot products minus one half. This captures rotation around the forearm as well as changes in its direction.
+
+The largest 1 ms change in g101 was 36.07° on a peekaboo body jab. Transporting the hand axes from the chest to the forearm by the shortest rotation eliminated the vertical singularity. The next largest change came from the elbow straightening as the hand covered the last few millimetres. The new straight punch curve adds 0.8 u⁴ (1 − u) to the outgoing hand weight. This reaches the same endpoint with zero slope. The largest 1 ms change fell to 5.61° in g102 and to 3.93° after the distance adjustment for hooks and uppercuts in g103. The unit test checks two-millisecond increments and palm direction in both stances. The exercise rig can still supply explicit hand axes.
+
+### Rotation in the glove data
+
+For the same 6,173 accepted trials above, take the mean magnitude of three adjacent angular velocity samples centred on each offset and divide by the trial's largest magnitude within 150 ms of the panel peak. As for the force results, take medians within each participant and then across the 50 participants. The table shows percentages of the local peak. Run the existing analysis command to include windows out to ±120 ms.
+
+| Punch | −60 ms | −30 ms | Peak force | +30 ms | +60 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Left straight | 74.6 | 79.8 | 44.5 | 32.0 | 26.4 |
+| Right straight | 71.3 | 78.9 | 44.7 | 36.2 | 27.2 |
+| Left hook | 30.4 | 59.5 | 56.8 | 61.8 | 44.3 |
+| Right hook | 39.5 | 60.7 | 59.1 | 65.0 | 38.6 |
+
+The high-guard jab and cross now peak in angular speed 34 and 30 ms before their respective pad marks in the unswitched test. The hook data suggest continued movement through contact. A glove sensor also records vibration and recoil, and cannot isolate intentional wrist roll. The panel peak and the animation's catch key serve as approximate timing references. These observations support a timing choice. They do not validate the full trajectory or describe professional technique.
+
+### How much should the pad give?
+
+Watch the rear uppercut from the side. In g101 the unswitched high-guard arm reached about 163° of elbow extension at the pad. The new holder brings the pad closer so the arm reaches about 107°. For the 80 stationary hook and uppercut cases, sample elbow angles every 5 ms for the first 50 ms including the catch. Twelve cases exceeded 155° in g101. The largest angle in g103 was 131.4°. The 49 cm uppercut and 51 cm hook reach targets reflect this rig's segment lengths. These parameters apply to this animation rig alone.
+
+For each regular pad mark at the authored pace and a 0.6 s response setting, project the change in glove-to-mitt wrist separation onto the contact normal. Across 359 lead hooks the median increase at +30 ms fell from 6.71 to 2.71 cm. The glove now moves part of the way with the pad. It releases that offset by +100 ms. The camera-driven hit callback only moves the mitt. A fast uppercut–hook exposed another issue when the coach started leaning for the hook while catching the uppercut. The free hand can signal early but weight transfer waits until the first catch has completed.
+
+Check hooks, simultaneous counters and exchanges against a moving target still need expert review. The measured spacing is a joint-based proxy. It cannot establish how glove padding deforms or the pressure of contact.
+
+### Reproducing the motion checks
+
+Run `node tools/check-punch-motion.mjs`. To compare an older revision, use the same script in a separate checkout. The course pass looks at both hands around each of 1,260 pad hits. Each window covers the 12 frames before and 16 after contact at 60 Hz. Overlapping windows count once per hit. Across the resulting 70,560 hand rotations, the 95th percentile fell from 24.27° in g98 to 20.68° in g105. The largest turn in one interval fell from 82.06° to 45.15°. The script also reports single-shot angular peaks. For hooks those peaks can occur on launch or recovery, so the numbers do not demonstrate a match to the sensor trace.
+
+### Performance portraits and camera position
+
+Compare a paused close-up with Behind during a jab. Turning off both eyes together as the camera moved around the head made the near brow disappear at some angles. In the revised check the camera vector is relative to the rotated skull. A conservative test for each eye leaves the nearer brow visible, and the lip test also takes camera height into account. Retain all features on a transparent actor. A fade or seek can reveal a face without waiting for an animation tick.
+
+The moving graphics probe repeats 30 stage times at 1/60 s spacing from 200 ms before the first jab. Discard the first draw and report the median and 95th percentile. The probe is offline after service worker activation, uses a fixed camera and waits for WebGL completion. Its time includes frame scheduling. The [test log](validation.md) records both the initial slower run and the follow-up. The two original portrait maps take roughly 0.5 MiB for a pair of RGBA textures with mipmaps. No photo or remote service is involved.
+
 ## Rendering and packaging
 
 [MDN WebGL best practices](https://github.com/mdn/content/blob/main/files/en-us/web/api/webgl_api/webgl_best_practices/index.md) informed the resolution ceilings, batching and allocation checks. The colour pass now skips disabled effects. Gym activity is opt-in. Both distant partners share a draw and update at up to 15 Hz only after a healthy rendering sample. Tracking, motion reduction, battery saver and Performance suppress it. The optional activity still adds bag geometry. Check the side and first-person views on a real device before increasing defaults.
@@ -107,6 +146,6 @@ The g89 adaptive antialiasing change takes the same core to 8,058,159 bytes and 
 
 The g91 offline core totals 8,063,911 bytes. With optional downloads the runtime totals 150,237,395 bytes. The measurement utilities and test clips are outside the app.
 
-The same 120 core paths total 8,066,340 bytes in g92, 8,068,930 in g93, 8,069,557 in g94, 8,070,237 in g95, 8,069,802 in g96, 8,072,737 in g97 and 8,074,031 in g98. The latest complete runtime is 150,247,515 bytes including optional assets. The new motion tests and demonstration video are outside that download.
+The same 120 core paths total 8,066,340 bytes in g92, 8,068,930 in g93, 8,069,557 in g94, 8,070,237 in g95, 8,069,802 in g96, 8,072,737 in g97 and 8,074,031 in g98. The core grew to 8,077,239 bytes in g99. Adding the portrait module brought the count to 121 core paths. These total 8,084,156 bytes in g100, 8,086,623 in g101, 8,087,074 in g102, 8,088,485 in g103, 8,091,263 in g104 and 8,092,414 in g105. The latest complete runtime is 150,265,985 bytes including optional assets. The new motion tests and demonstration video are outside that download.
 
 CORNER is a web app. These figures do not establish the size, signing status or review eligibility of an iOS package. Current Apple guidance could not be retrieved from this network. Before a store submission, verify the actual signed build and per-device download size against [App Store Connect](https://developer.apple.com/help/app-store-connect/reference/app-uploads/maximum-build-file-sizes/) and [review guidelines](https://developer.apple.com/app-store/review/guidelines/). Measure sustained frame pacing, tracking delay, memory and heat in full rounds on both older and current phones and tablets. Validate the motion with a qualified coach before adopting tighter performance or technique thresholds.

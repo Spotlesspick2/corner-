@@ -11,10 +11,12 @@ python3 tests/browser_smoke.py
 python3 tests/studio_webgl.py  # optional, requires WebGL
 python3 tests/training_webgl.py
 python3 tests/graphics_probe.py low --dpr 0.75
+python3 tests/graphics_probe.py low --motion --dpr 0.75 --frames 91
 python3 tests/graphics_probe.py high --dpr 1
 node tools/bench-rounds.mjs
 node tools/bench-tracking.mjs
 node tools/check-roster.mjs
+node tools/check-punch-motion.mjs
 python3 tests/graphics_probe.py ultra --dpr 1
 python3 tests/graphics_probe.py high  # optional software or GPU scene comparison
 git diff --check
@@ -23,6 +25,29 @@ git diff --check
 For runtime edits, change `js/core/version.js` before running `node tools/precache.mjs`. Review generated diffs and rerun tests. Verify that the helper produces the same output a second time. There is no npm build or type-check script.
 
 ## Latest verified runtime
+
+**corner-g105 at d63afdb7** on `codex/corner-mobile`. Development only.
+
+| Build | Revision | Node tests passed | Main check |
+| --- | --- | ---: | --- |
+| g99 | 9da88cf9 | 230 | Guard height, roll, cue boundaries and pad angles |
+| g100 | 3c1d1b16 | 232 | Portrait lifecycle, garment geometry and mirrored gaze |
+| g101 | 0e019f79 | 233 | Lid travel, breath, sweat and independent expression controls |
+| g102 | 46489ffb | 234 | Glove axes and turnover timing across 120 cases |
+| g103 | 345b4130 | 236 | Holder range, follow-through and overlapping catches |
+| g104 | 606b0894 | 237 | Tracksuit fit, vertex attributes, shirt marks and shared geometry |
+| g105 | d63afdb7 | 238 | Hidden facial features, transparent views and camera angles |
+
+* The g98 baseline had 839 angular jumps above 0.01° across 3,598 start and end boundaries in 548 course variations. The largest was 90°. Sampling one microsecond either side of the same boundaries gave zero jumps above that threshold with the g99 change. All pad targets retained their original direction at contact.
+* The first g103 experiment missed the contact tolerances on 75 of 19,335 cases. Delaying the change of the coach's lean until the catch and retaining the simultaneous counter's existing timing fixed those failures. The full sweep again passed with maximum wrist-to-face gap 10.164 cm or less and minimum approach cosine 0.726 or better. See the [study](graphics-motion-research.md) for the separate motion audit.
+* The detailed character audit passed 14 builds after the face and wrist changes. The high-detail software probe at pixel ratio 1 in g101 used 141 calls, 595,542 triangles and 23 textures. The first short Performance timing run slowed from 24 ms to 28 ms in g100. Alternating three isolated 90-interval runs each gave g98 medians of 25, 25 and 23 ms and g100 medians of 21, 22 and 22 ms.
+* g99, g100, g101, g103, g104 and g105 passed the Chromium workflow checks including 76 layouts, offline camera inference, interrupted training, playback, kit replacement, padwork and sparring. Replay and the Feet camera settled while paused. The g105 tracking benchmark preserved the same SHA-256 for 1,766 synthetic frames as g99.
+* In the 390 × 844 untracked Performance scene with pixel ratio 0.75, the moving g104 jab used 125 calls and 24,974 triangles. Its three 90-interval medians were 24, 22 and 25 ms versus 23, 21 and 21 ms in g98. The timing prompted work on hidden facial features and foreground rendering.
+* The first rear-view experiment skipped visible eyebrow pixels. Testing each side separately and retaining the mouth near the edge of the face solved that in 1,176 paired renders across two head styles and two expression settings. Transparent faces keep all features. The offline regression test matched all 202 rear views with full rendering.
+* In the final moving-jab comparison, g105 used 121 calls and 24,414 triangles versus 145 calls and 27,318 triangles for g98. The portrait textures increased the texture count from 11 to 13, stable across all measured frames. Two 180-interval runs in each build gave 21 and 21 ms medians for g105 and 22 and 22 ms for g98. The 95th percentiles were 34 and 37 ms versus 35 and 34 ms. Frame pacing on physical devices remains unverified.
+* Check a full round on a low-end Android phone, an iPhone and a tablet, including tracked play, heat, camera loss and re-entry. A coach should assess uppercut distance, high-guard visibility and defence in motion. Character builds and software timing cannot establish device performance, coaching quality or realism.
+
+## Ground contact and lightweight gloves
 
 **corner-g98 at 1b6f434c** on `codex/corner-mobile`. Development only.
 
