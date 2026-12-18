@@ -1332,14 +1332,14 @@ export function buildHall(scene, low, opts = {}) {
     group: grp,
     probe: [0, 160, -200],
     lights: {
-      hemi: ['#f3dcc0', '#3a2a1e', 0.2],
+      hemi: ['#f3dcc0', '#3a2a1e', low ? 0.2 : 0.32],
       key: { type: 'spot', color: '#fff2e0', intensity: 9.5, pos: [40, 760, 160], target: [0, 0, 40], angle: 0.42, penumbra: 0.6 },
       fill: { color: '#ffe2c4', intensity: 0.5 },
       points: [
-        { pos: [0, FLOOR + 520, -900], color: '#ffc98a', intensity: 0.8, distance: 1100 },
+        { pos: [-166, 362, -520], color: '#aecfff', intensity: 3.5, distance: 1030 },
         { pos: [-850, FLOOR + 500, -300], color: '#ffc98a', intensity: 0.6, distance: 1000 },
         { pos: [850, FLOOR + 500, -300], color: '#ffc98a', intensity: 0.6, distance: 1000 },
-        { pos: [0, FLOOR + 500, 850], color: '#ffc98a', intensity: 0.55, distance: 1100 },
+        { pos: [188, 332, 620], color: '#ffe2c6', intensity: 2.85, distance: 1100 },
       ],
       envIntensity: 0.85,
       exposure: 1.0,
@@ -1579,14 +1579,16 @@ export function buildPadRoom(scene, low, opts = {}) {
     probe: [0, 160, 0],
     tick: gymLife(grp, live, FLOOR),
     lights: {
-      hemi: ['#e1edff', '#634d42', low ? 1.27 : 0.72],
-      key: { type: 'spot', color: '#fff0de', intensity: 5.15, pos: [132, 408, 184], target: [0, 0, 40], angle: 0.95, penumbra: 0.7 },
-      fill: { color: '#d6eaff', intensity: 0.78 },
+      // The warm overhead light models the front of the boxer. Let the
+      // cool window and opposite wall pick out the shoulder silhouettes.
+      hemi: ['#e1edff', '#634d42', low ? 1.27 : 0.49],
+      key: { type: 'spot', color: '#fff0de', intensity: low ? 5.15 : 5.45, pos: low ? [132, 408, 184] : [196, 422, 164], target: [0, 0, 40], angle: 0.95, penumbra: 0.7 },
+      fill: { color: '#d6eaff', intensity: low ? 0.78 : 0.49 },
       points: [
-        { pos: [-110, 290, -360], color: '#98c6ff', intensity: 1.6, distance: 830 },
-        { pos: [380, 340, 180], color: '#fff4e6', intensity: 1.25, distance: 1000 },
+        { pos: [-158, 276, -308], color: '#a4cbff', intensity: 3.15, distance: 755 },
+        { pos: [250, 280, 362], color: '#ffddbd', intensity: 2.05, distance: 790 },
       ],
-      envIntensity: 1.0,
+      envIntensity: 0.82,
       exposure: 1.0,
     },
     post: { bloom: 0, dof: 0, focus: 500, range: 900, vignette: 0.21, grain: 0.008, tint: [1.01, 1.0, 0.98], shadowTint: [0.97, 0.99, 1.03], sat: 1.02, contrast: 1.06 },

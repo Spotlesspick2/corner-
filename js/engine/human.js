@@ -1219,7 +1219,15 @@ export function gloveData(color, side, model = 'comp') {
     const dE = y - (cE + G.tilt * (z - cz0));
     const trimC = G.closure === 'lace' ? scl3(cuffC, 0.9) : binding;
     c = mix3(c, trimC, ins(1.0 - dE, 0.1));
-    c = scl3(c, 1 - 0.25 * line(dE - 1.15, 0.12));
+    // Rolled binding and a recessed seam, baked into
+    // the cuff so a quick wrist turn doesn't shimmer in the distance.
+    const lip = line(dE - 0.78, 0.15);
+    const channel = line(dE - 1.2, 0.19);
+    c = scl3(c, 1 + 0.16 * lip - 0.45 * channel);
+    if (onCuff && G.closure === 'lace') {
+      const neck = yNeck - y;
+      c = scl3(c, 1 - 0.31 * sstep(2.2, 0.15, neck) - 0.24 * line(neck - 1.3, 0.13));
+    }
     return c;
   }, 2, 0.1, (x, y, z) => {
     // the lettering and marks: on the back of the hand, and the strap tab or cuff badge
@@ -1673,14 +1681,16 @@ export function physMat(kind, opts = {}) {
           // mottling at three scales, each fading out before it would shimmer
           float f1 = 1.0 - smoothstep(0.3, 1.0, length(fwidth(vRest * 7.0)));
           float f2 = 1.0 - smoothstep(0.3, 0.9, length(fwidth(vRest * 22.0)));
-          float mt = (vnoise(vRest * 2.2) - 0.5) * 0.08 + (vnoise(vRest * 7.0 + 3.0) - 0.5) * 0.06 * f1 + (vnoise(vRest * 22.0) - 0.5) * 0.05 * f2;
+          float fleck = vnoise(vRest * 7.0 + 3.0);
+          float mt = (vnoise(vRest * 2.2) - 0.5) * 0.105 + (fleck - 0.5) * 0.14 * f1 + (vnoise(vRest * 22.0) - 0.5) * 0.07 * f2;
+          mt -= 0.23 * smoothstep(0.78, 0.93, fleck) * f1;
           float sk = 1.0 - vHair;
-          float bristle = vnoise(vRest * vec3(8.0,3.2,8.0));
-          diffuseColor.rgb *= 1.0 + vHair * (bristle - 0.5) * 0.95 * f1;
+          float bristle = vnoise(vRest * vec3(8.0,2.1,8.0));
+          diffuseColor.rgb *= 1.0 + vHair * (bristle - 0.5) * 1.65 * f1;
           diffuseColor.rgb *= 1.0 + mt * sk;
           // patches a touch redder or more olive, as real skin is
           float rd = vnoise(vRest * 0.9 + 5.0) - 0.45;
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.07, 0.95, 0.93), clamp(rd, -0.4, 0.5) * 0.6 * sk);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.09, 0.92, 0.89), clamp(rd, -0.4, 0.5) * 0.6 * sk);
         }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         {
@@ -1688,8 +1698,8 @@ export function physMat(kind, opts = {}) {
           float sw = uSweat * smoothstep(95.0, 150.0, vRest.y) * (1.0 - 0.8 * vHair);
           float pat = smoothstep(0.42, 0.8, vnoise(vRest * 0.8 + 11.0));
           float fd = 1.0 - smoothstep(0.3, 0.9, length(fwidth(vRest * 5.0)));
-          float beads = smoothstep(0.7, 0.85, vnoise(vRest * 5.0 + 2.0)) * fd;
-          roughnessFactor = mix(roughnessFactor, 0.18, clamp(sw * (0.3 + 0.5 * pat + 0.5 * beads), 0.0, 0.85));
+          float beads = smoothstep(0.68, 0.86, vnoise(vRest * 5.0 + 2.0)) * fd;
+          roughnessFactor = mix(roughnessFactor, 0.18, clamp(sw * (0.43 + 0.56 * pat + 0.75 * beads), 0.0, 0.85));
         }`);
     }
     if (rvar > 0) {
@@ -1711,14 +1721,14 @@ function mats(low) {
     return MATS[k];
   }
   MATS[k] = {
-    skin: physMat('skin', { hairAttr: true, skin: true, sweat: 0.54, rough: 0.46, wrap: 0.55, bump: 0.01, freq: 1.3, fine: 0.007, fineFreq: 9, specAA: 0.16, rvar: 0.18, rfreq: 0.35, ior: 1.4, spec: 0.75, sheen: 0.12, sheenRough: 0.6, sheenColor: '#d9a08a' }),
+    skin: physMat('skin', { hairAttr: true, skin: true, sweat: 0.54, rough: 0.48, wrap: 0.36, bump: 0.026, freq: 1.3, fine: 0.039, fineFreq: 7, specAA: 0.10, rvar: 0.17, rfreq: 0.35, ior: 1.43, spec: 0.92, sheen: 0.10, sheenRough: 0.6, sheenColor: '#d9a08a' }),
     cloth: physMat('cloth', { rough: 0.9, sheen: 0.5, sheenRough: 0.6, sheenColor: '#777777', bump: 0.04, freq: 3.5 }),
     satin: physMat('satin', { rough: 0.51, sheen: 0.65, sheenRough: 0.35, sheenColor: '#888888', bump: 0.008, freq: 1.5 }),
     boot: physMat('boot', { rough: 0.45, coat: 0.3, bump: 0.02, freq: 3 }),
     mouth: Object.assign(physMat('mouth', { rough: 0.45, coat: 0.12, coatRough: 0.35 }), { envMapIntensity: 0.06, specularIntensity: 0.25 }), // shut in by the lips: little sky reaches it
     hair: physMat('hair', { rough: 0.78, sheen: 0.3, sheenRough: 0.45, sheenColor: '#999999', bump: 0.2, freq: 4.0, stretch: [1, 0.25, 1], fine: 0.03, fineFreq: 16, specAA: 0.2, polygonOffset: true }),
     hairCurly: physMat('hairc', { rough: 0.85, sheen: 0.25, sheenRough: 0.5, sheenColor: '#999999', bump: 0.3, freq: 5.5, fine: 0.05, fineFreq: 14, specAA: 0.25, polygonOffset: true }),
-    leather: physMat('leather', { rough: 0.5, coat: 0.16, coatRough: 0.42, bump: 0.008, freq: 2.2, fine: 0.018, fineFreq: 7, rvar: 0.38, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
+    leather: physMat('leather', { rough: 0.47, coat: 0.12, coatRough: 0.39, bump: 0.023, freq: 2.2, fine: 0.052, fineFreq: 6, rvar: 0.3, rfreq: 0.8, sheen: 0.18, sheenRough: 0.55, sheenColor: '#f0d8d0' }),
     hg: physMat('hg', { rough: 0.52, coat: 0.16, coatRough: 0.4, bump: 0.02, freq: 9 }), // padded leather, not a plastic shell
   };
   return MATS[k];

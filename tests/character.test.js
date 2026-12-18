@@ -177,3 +177,25 @@ test('the detailed coach has an exposed upper lip below the moustache on the spe
   assert.ok(lip.length > 30 && Math.max(...lip) < 0.02);
   assert.ok(moustache.length > 20 && moustache.reduce((a, b) => a + b, 0) / moustache.length > 0.5);
 });
+
+test('vest shadows stay local to the cut without moving the boxer or darkening the face', () => {
+  const style = myStyle();
+  const dressed = buildHumanData(style);
+  const bare = buildHumanData({ ...style, bare: true });
+  assert.ok(dressed.top && !bare.top);
+  assert.deepEqual(dressed.body.pos, bare.body.pos);
+  const skin = dressed.body.col, ref = bare.body.col;
+  const face = new Set(dressed.head.idx);
+  let shaded = 0;
+  for (const v of new Set(dressed.body.idx)) {
+    const i = v * 3;
+    if (skin[i] === ref[i]) continue;
+    assert.ok(!face.has(v));
+    for (let k = 0; k < 3; k++) {
+      const ratio = skin[i + k] / ref[i + k];
+      assert.ok(ratio >= 0.61 && ratio <= 1);
+    }
+    shaded++;
+  }
+  assert.ok(shaded > 25 && shaded < 0.1 * skin.length / 3, 'shaded vertices ' + shaded);
+});

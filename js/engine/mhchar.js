@@ -627,8 +627,11 @@ export function buildMH(style, ctx) {
         const cap = bell(t, 0.13, 0.19) * (0.75 + 0.4 * outward);
         const flexor = bell(t, 0.56, 0.21) * Math.max(0, front);
         const extensor = bell(t, 0.46, 0.28) * Math.max(0, -front);
-        relief = 1.05 * cap + 1.18 * flexor + 0.9 * extensor;
-        shade = 0.13 * bell(t, 0.345, 0.07) + 0.1 * bell(front, 0.1, 0.21) * bell(t, 0.59, 0.25);
+        // The deltoid tapers to an insertion down the outside of the arm.
+        // A shallow groove separates its edge from the upper arm.
+        const insertion = bell(t, 0.29 + 0.15 * outward, 0.07) * Math.max(0, 1 - front * front);
+        relief = 1.31 * cap + 1.39 * flexor + 1.22 * extensor - 0.28 * insertion;
+        shade = 0.21 * insertion + 0.15 * bell(front, 0.1, 0.21) * bell(t, 0.59, 0.25);
       } else if (bone === 'Fore') {
         relief = 0.67 * bell(t, 0.24, 0.23) * (0.8 + 0.45 * outward);
         shade = 0.08 * bell(t, 0.37, 0.28) * bell(front, 0.3, 0.19);
@@ -746,7 +749,7 @@ export function buildMH(style, ctx) {
       const cheek = bell(ex, 1.25, 1.8) * bell(dy, -2.15, 1.06);
       const hollow = bell(ex, 1.45, 1.9) * bell(dy, -3.98, 1.55);
       const crease = bell(ex, 0.25, 1.45) * bell(dy, -1.03 + ex * 0.09, 0.19);
-      c = scl3(c, 1 + face * (-0.28 * socket + 0.13 * cheek - 0.12 * hollow - 0.13 * crease));
+      c = scl3(c, 1 + face * (-0.36 * socket + 0.18 * cheek - 0.20 * hollow - 0.19 * crease));
       c = mix3(c, [c[0] * 1.09, c[1] * 0.86, c[2] * 0.79], face * (0.64 * cheek + 0.38 * socket));
       // Model the tear trough and the folds around the mouth with
       // diffuse colour. Pin both to the fitted eye and lip landmarks.
@@ -755,6 +758,12 @@ export function buildMH(style, ctx) {
       const fold = bell(ax, LM.mouthW + 0.48 - 0.42 * mouthY, 0.25) * bell(mouthY, 0.25, 1.24);
       const chin = bell(ax, 0, 1.7) * bell(q[1], (LM.lipBot ?? LM.lipTop - 1) - 0.49, 0.32);
       c = scl3(c, 1 - face * (0.12 * trough + 0.11 * fold + 0.16 * chin));
+      // Bring out the root of the nose and the glabella between
+      // the brows. Stay in the fitted frame as the head turns.
+      const bridge = bell(ax, 0.96, 0.4) * bell(dy, -0.83, 1.6);
+      const furrow = bell(ax, 0.55 + 0.18 * (dy - 1.4), 0.14) * bell(dy, 1.82, 1.04);
+      const pad = bell(ex, -0.53, 1.56) * bell(dy, 0.83 - 0.06 * ex * ex, 0.39);
+      c = scl3(c, 1 - face * (0.16 * bridge + 0.18 * furrow + 0.31 * pad));
       // The upper and lower lids converge just below the eye centre.
       // Fall off over the surrounding skin so the crease follows the lid.
       const mid = dy + 0.24 - 0.065 * ex;
@@ -768,7 +777,7 @@ export function buildMH(style, ctx) {
       const foldY = 0.46 + 0.065 * ex - 0.15 * ex * ex;
       const lidFold = lid * bell(dy, foldY, 0.105);
       const inner = lid * bell(ex, -1.08, 0.32) * bell(dy, -0.31, 0.25);
-      c = scl3(c, 1 - 0.66 * lash - 0.31 * lidFold);
+      c = scl3(c, 1 - 0.78 * lash - 0.43 * lidFold);
       c = mix3(c, lipC, 0.39 * inner);
       // lips
       const rim = q[1] - seamY;
@@ -783,8 +792,8 @@ export function buildMH(style, ctx) {
       // brows: an arch above each eye, thick at the head, tapering to the tail
       const ey = eyeC[1] - HO[1];
       const bt = clamp01((ax - 0.9) / 4.4);
-      const bcY = ey + 1.19 + 0.73 * Math.sin(Math.PI * bt * 0.86) - 0.27 * bt * bt;
-      const bh = 0.46 * (1 - 0.51 * bt);
+      const bcY = ey + 1.06 + 0.78 * Math.sin(Math.PI * bt * 0.86) - 0.22 * bt * bt;
+      const bh = 0.39 * (1 - 0.54 * bt);
       const bm = sstep(bh + 0.15, bh - 0.12, Math.abs(q[1] - bcY)) * sstep(0.7, 1.2, ax) * sstep(5.8, 5.0, ax) * sstep(3, 6, q[2]);
       if (bm > 0) {
         const strand = sstep(0.35, 0.7, noise3(q[0] * 6, q[1] * 1.4, q[2] * 6));
@@ -828,7 +837,7 @@ export function buildMH(style, ctx) {
       const hy = hairlineY(q[0], q[2]);
       const scalp = sstep(hy - 0.4, hy + 0.5, q[1]) * sstep(-9, -4, q[1] + q[2] * 0.15);
       if (hs !== 'bald' && scalp > 0.01) {
-        const fade = 0.64 + 0.36 * sstep(-0.5, 4.2, q[1] - 0.25 * noise3(...q));
+        const fade = 0.58 + 0.42 * sstep(-0.5, 4.2, q[1] - 0.25 * noise3(...q));
         // The buzz cut used a constant skin blend from the nape to
         // the crown. Vary density by height and soften the temple edges.
         const density = sstep(0, 8.8, q[1] + n1 * 0.8);
@@ -840,7 +849,9 @@ export function buildMH(style, ctx) {
       }
     }
     if (hw < 0.5) {
-      const tone = contours[v];
+      // Soft occlusion where the jaw overhangs the neck.
+      const throat = bell(p[0], 0, 6.5) * bell(p[1], HO[1] - 11, 4.2) * sstep(-2, 3, p[2] - HO[2]);
+      const tone = contours[v] - 0.34 * throat;
       const warm = bell(p[1], TJ.lKn[1], 4.5) + bell(p[1], TJ.lEl[1], 3.4) * sstep(22, 30, Math.abs(p[0]));
       c = [c[0] * (1 + tone + 0.09 * warm), c[1] * (1 + tone - 0.07 * warm), c[2] * (1 + tone - 0.1 * warm)];
     }
@@ -973,6 +984,13 @@ export function buildMH(style, ctx) {
       c[v * 3] = cc[0]; c[v * 3 + 1] = cc[1]; c[v * 3 + 2] = cc[2];
     }
     kit.top = { pos: sh.pos, nrm: sh.nrm, idx: sh.idx, col: c, band: sh.edge, ...skinTop4(sh.Wt, sh.n) };
+    // Shade the narrow strip of exposed skin just inside the neck,
+    // armholes and sleeve ends. The signed cut follows every fitted kit.
+    for (let v = 0; v < nV; v++) {
+      if (g[v] < -1.8 || g[v] > 2 || headW[v] > 0.5) continue;
+      const shade = 1 - 0.38 * sstep(-1.8, 0.12, g[v]);
+      for (let k = 0; k < 3; k++) col[3 * v + k] *= shade;
+    }
     covered.top = g;
   }
   // boots: high-top boxing boots lofted from the lower leg (see boots.js); a coach's trainers stop at the ankle
