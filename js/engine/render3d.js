@@ -613,6 +613,11 @@ export class Person3D {
         brow: hadd('sphereLo', browM, side * 3.5, 3.21, 8.89, 2.12, 0.32, 0.38),
       }));
       this.mouth = hadd('sphereLo', lips, 0, -5.57, 9.38, 2.18, 0.15, 0.25);
+      for (const eye of this.eyes) {
+        eye.group = new THREE.Group();
+        eye.group.add(eye.sclera, eye.iris, eye.lid, eye.brow);
+        head.add(eye.group);
+      }
     }
     if (style.headgear) {
       const hg = mat(style.headgear, { rough: 0.45, lambert: lam, side: THREE.DoubleSide });
@@ -674,7 +679,23 @@ export class Person3D {
         this.hands[side] = { group: hg };
       }
     }
+    // Write the opaque foreground into depth before shading the room.
+    if (lam) g.traverse(o => { if (o.isMesh) o.renderOrder = -1; });
     this.dims = { sh: BONES.shoulderHalf * (style.build || 1), depth: 11.5 * (style.build || 1) };
+  }
+
+  // Keep posing hidden features so a replay seek can reveal them
+  // instantly. From an oblique rear view the near brow can still be
+  // visible. Test the two sides separately in head coordinates.
+  faceCamera(position) {
+    if (!this.eyes) return;
+    const v = tmpV.subVectors(position, this.head.position)
+      .applyQuaternion(eyeRotation.copy(this.head.quaternion).invert()).normalize();
+    const fade = this._opacity < 0.99;
+    for (const eye of this.eyes) {
+      eye.group.visible = fade || v.z + eye.side * 0.48 * v.x >= -0.89;
+    }
+    this.mouth.visible = fade || v.z > -0.56 || v.z - 0.45 * v.y >= -0.70;
   }
 
   setVisible(v) { this.group.visible = v; }
@@ -687,6 +708,7 @@ export class Person3D {
       if (!o.isMesh) return;
       const ms = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of ms) { m.transparent = !solid; m.opacity = a; m.depthWrite = solid; m.needsUpdate = true; }
+      if (this.low) o.renderOrder = solid ? -1 : 0;
       o.castShadow = solid && !this.low;
     });
   }
@@ -1208,6 +1230,10 @@ export class Stage3D {
   }
 
   _render(t) {
+    if (this.low) for (const id in this.people) {
+      const p = this.people[id];
+      if (p.group.visible) p.faceCamera(this.camera.position);
+    }
     // Only spend time on background activity after a healthy frame sample.
     // A heavy frame or a step down the quality ladder immediately stops it.
     if (this.envCfg?.tick) {

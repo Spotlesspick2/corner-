@@ -81,6 +81,64 @@ def check(page, base):
     }""")
     assert not errors, errors
     print('Tracked rig selection verified')
+    compare_faces(page)
+    assert not errors, errors
+
+
+def compare_faces(page):
+    # Isolate each head against the same background. A rear-facing
+    # camera can still see the near brow, particularly during a turn.
+    result = page.evaluate("""async () => {
+        const {Person3D} = await import('./js/engine/render3d.js');
+        const {myStyle, COACHES} = await import('./data/coaches.js');
+        const T = await import('./vendor/three.min.js');
+        const r = new T.WebGLRenderer({antialias: false});
+        const scene = new T.Scene(), camera = new T.PerspectiveCamera(3, 1, 1, 900);
+        scene.add(new T.HemisphereLight(0xffffff, 0xffffff, 2));
+        const size = 224;
+        r.setSize(size, size);
+        const gl = r.getContext();
+        const visible = new Uint8Array(size * size * 4), reference = new Uint8Array(visible.length);
+        function draw(out) {
+            r.render(scene, camera);
+            gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, out);
+        }
+        let checks = 0;
+        try {
+            for (const style of [myStyle(), COACHES.eli.style]) {
+                const person = new Person3D(style, {lowPower: true});
+                scene.add(person.head);
+                for (const eye of person.eyes) {
+                    eye.brow.rotation.y = eye.side * 0.42;
+                    eye.sclera.rotation.y = eye.lid.rotation.y = eye.side * 0.32;
+                }
+                person.mouth.scale.y = 0.7;
+                for (const rear of [0.5, 0.6, 0.68, 0.75, 0.8, 0.85, 0.9, 0.95]) {
+                    const radius = Math.sqrt(1 - rear * rear);
+                    for (let i = 0; i < 16; i++) {
+                        const a = i * Math.PI / 8;
+                        camera.position.set(radius * Math.sin(a), radius * Math.cos(a), -rear).multiplyScalar(600);
+                        camera.lookAt(0, 0, 0);
+                        person.faceCamera(camera.position);
+                        if (person.eyes.every(e => e.group.visible) && person.mouth.visible) continue;
+                        draw(visible);
+                        person.mouth.visible = true;
+                        for (const e of person.eyes) e.group.visible = true;
+                        draw(reference);
+                        if (visible.some((x, j) => x !== reference[j])) return {changed: [rear, i]};
+                        checks++;
+                    }
+                }
+                scene.remove(person.head);
+                person.portraitMap.dispose();
+            }
+            return {checks, error: gl.getError()};
+        } finally {
+            r.dispose();
+        }
+    }""")
+    assert result.get('checks', 0) >= 100 and result['error'] == 0, result
+    print('Rear views matched full rendering pixel for pixel', result['checks'])
 
 
 if __name__ == '__main__':

@@ -85,3 +85,34 @@ test('lightweight shirt trim, hems and tracksuits stay inside the shared kit geo
     }
   }
 });
+
+test('the rear view only skips features hidden behind an opaque Performance head', () => {
+  const actor = new Person3D(myStyle(), { lowPower: true });
+  const sc = createScene({ guard: 'high' });
+  scheduleRep(sc, [{ type: 'hit', punch: '2', step: 0 }], 1);
+  const t = sc.marks[0].t, frame = sc.me.poseAt(t);
+  for (const mirror of [false, true]) {
+    Stage3D.prototype._drive(actor, jointsAt(sc.me, t), frame.root, {}, frame.pose, mirror, null, t, frame);
+    const camera = (x, z) => new Vector3(x, 0, z).applyQuaternion(actor.head.quaternion).add(actor.head.position);
+    const rear = camera(0, -210);
+    actor.setOpacity(1);
+    actor.faceCamera(rear);
+    assert.ok(actor.eyes.every(e => !e.group.visible));
+    assert.equal(actor.mouth.visible, false);
+    assert.ok(actor.p.chest.renderOrder < 0);
+    for (const pos of [camera(-210, 0), camera(210, 0), camera(0, 210)]) {
+      actor.faceCamera(pos);
+      assert.ok(actor.eyes.every(e => e.group.visible) && actor.mouth.visible);
+    }
+    actor.faceCamera(camera(100, -100));
+    assert.equal(actor.eyes.find(e => e.side === 1).group.visible, true);
+    assert.equal(actor.eyes.find(e => e.side === -1).group.visible, false);
+    actor.setOpacity(0.4);
+    actor.faceCamera(rear);
+    assert.ok(actor.eyes.every(e => e.group.visible) && actor.mouth.visible);
+    assert.equal(actor.p.chest.renderOrder, 0);
+  }
+  const plain = new Person3D(ATHLETE_STYLE, { lowPower: true });
+  plain.faceCamera(new Vector3(0, 0, -210));
+  assert.equal(plain.eyes, undefined);
+});
